@@ -1,0 +1,385 @@
+"""_peer_failover.py - 4-tier peer failover, quota cooldown, and reasoning recovery helpers."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from ._mutex import FileMutexLock
+
+DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
+DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
+_LOCAL_MODEL_PREFIXES: tuple[str, ...] = ("qwen-local", "local-")  # ccba:allow-raw-model
+_SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
+_QUOTA_PATTERNS = re.compile(
+    r"subscription:free-usage-exhausted|"
+    r'"stop_reason"\s*:\s*"rate_limit"|"is_rate_limited"\s*:\s*true|'
+    r"\b(?:status\s+)?(?:402|429)\b|rate.?limit|usage.?limit|quota|"
+    r"budget\s+exceeded|insufficient.*(?:credit|quota|balance)|billing|spending.?limit",
+    re.IGNORECASE,
+)
+
+
+def is_local_model(model: str) -> bool:
+    """Return True when the model slug targets a local DGX GPU model."""
+    return str(model or "").strip().lower().startswith(_LOCAL_MODEL_PREFIXES)
+
+
+def is_same_family_model(model: str) -> bool:
+    """Return True when the model slug belongs to the same Gemini family as Antigravity."""
+    return str(model or "").strip().lower().startswith(_SAME_FAMILY_PREFIXES)
+
+
+def _env_float(name: str, default: float) -> float:
+    """Read a non-negative float from an environment variable with safe fallback."""
+    try:
+        raw = os.getenv(name, "").strip()
+        return max(0.0, float(raw)) if raw else default
+    except ValueError:
+        return default
+
+
+def is_cooldown_ignored() -> bool:
+    """Return True when CCBA_PEER_IGNORE_COOLDOWN disables cooldown filtering."""
+    return os.getenv("CCBA_PEER_IGNORE_COOLDOWN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def resolve_cooldown_path() -> Path | None:
+    """Resolve user-level quota cooldown file path, isolated under pytest unless overridden."""
+    override = os.getenv("CCBA_PEER_COOLDOWN_FILE", "").strip()
+    if override:
+        return Path(override)
+    return (
+        None
+        if os.getenv("PYTEST_CURRENT_TEST")
+        else (Path.home() / ".grok" / ".ccba_quota_cooldown.json")
+    )
+
+
+def load_active_cooldowns(now: float | None = None) -> dict[str, dict[str, Any]]:
+    """Load non-expired model quota cooldown records from disk."""
+    path = resolve_cooldown_path()
+    if (
+        path is None
+        or _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS) <= 0
+        or not path.is_file()
+    ):
+        return {}
+    now_ts = time.time() if now is None else float(now)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        k: v
+        for k, v in data.items()
+        if isinstance(v, dict) and float(v.get("expires_at", 0.0) or 0.0) > now_ts
+    }
+
+
+def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> None:
+    """Persist a quota cooldown record for a model under FileMutexLock."""
+    path, ttl = (
+        resolve_cooldown_path(),
+        _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS),
+    )
+    if path is None or ttl <= 0 or not model:
+        return
+    now_ts = time.time() if now is None else float(now)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
+        active = load_active_cooldowns(now=now_ts)
+        active[model] = {
+            "reason": reason.strip()[:200],
+            "recorded_at": now_ts,
+            "expires_at": now_ts + ttl,
+        }
+        tmp = path.with_suffix(f"{path.suffix}.tmp_{os.getpid()}_{time.time_ns()}")
+        try:
+            tmp.write_text(json.dumps(active, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+
+
+def _read_session_updates_tail(
+    session_id: str | None, session_root: Path | None = None, max_bytes: int = 65_536
+) -> str:
+    """Read bounded tail (64 KB) of ~/.grok/sessions/**/<session_id>/updates.jsonl."""
+    root = session_root or (Path.home() / ".grok" / "sessions")
+    if not session_id or not root.is_dir():
+        return ""
+    try:
+        for p in root.rglob(f"{session_id}/updates.jsonl"):
+            if p.is_file():
+                with p.open("rb") as f:
+                    if (sz := p.stat().st_size) > max_bytes:
+                        f.seek(sz - max_bytes)
+                    return f.read().decode("utf-8", errors="replace")
+    except OSError:
+        pass
+    return ""
+
+
+def classify_dispatch_failure(
+    stderr_text: str,
+    stdout_text: str,
+    returncode: int | None,
+    timed_out: bool,
+    session_id: str | None = None,
+    session_root: Path | None = None,
+) -> tuple[str, str]:
+    """Classify failed Grok CLI candidate dispatch into a reason code and concise snippet."""
+    combined = "\n".join(
+        p
+        for p in (stderr_text, stdout_text, _read_session_updates_tail(session_id, session_root))
+        if p
+    )
+    snippet = " ".join((stderr_text or stdout_text or "").split())[:200]
+    if match := _QUOTA_PATTERNS.search(combined):
+        hit = next(
+            (ln.strip() for ln in combined.splitlines() if _QUOTA_PATTERNS.search(ln)),
+            match.group(0),
+        )
+        return "QUOTA_EXHAUSTED", hit[:200]
+    if timed_out:
+        return "TIMEOUT", snippet or "subprocess timed out"
+    if returncode not in (None, 0):
+        return "PROCESS_ERROR", snippet or f"exit code {returncode}"
+    return "INVALID_VERDICT", snippet or "missing/invalid PeerVerdictBlock"
+
+
+def sync_peer_exchange_dirs(directory: Path, extra_dir: Path | None = None) -> None:
+    """Run best-effort sync cycle when directory is peer_exchange or tracks status.json."""
+    from .peer import run_sync_cycle
+
+    same = extra_dir is None or extra_dir.resolve() == directory.resolve()
+    for d in [directory] if same else [directory, extra_dir]:
+        if d is None:
+            continue
+        is_pe = d.name == "peer_exchange" or (d / "status.json").exists()
+        target = d if is_pe else (d.parent / "peer_exchange")
+        if target.is_dir():
+            try:
+                run_sync_cycle(target, auto_grok=False)
+            except Exception:
+                pass
+
+
+def populate_diag_out(
+    diag_out: dict[str, Any] | None,
+    temp_err: Any,
+    stdout_text: str,
+    proc: Any,
+    start_time: float,
+    timeout: float,
+    ok: bool,
+    session_id: str | None,
+) -> None:
+    """Populate failure diagnostics dict from subprocess stderr, returncode, and timeout state."""
+    if diag_out is None:
+        return
+    temp_err.seek(0)
+    diag_out.update(
+        {
+            "stderr": temp_err.read(),
+            "stdout": stdout_text,
+            "returncode": getattr(proc, "returncode", None),
+            "timed_out": (not ok) and (time.time() >= start_time + timeout),
+            "session_id": session_id,
+        }
+    )
+
+
+def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> None:
+    """Classify failed candidate, record quota cooldown if exhausted, and emit stderr diagnostic."""
+    reason, snippet = classify_dispatch_failure(
+        str(diag_out.get("stderr") or ""),
+        str(diag_out.get("stdout") or ""),
+        diag_out.get("returncode"),
+        bool(diag_out.get("timed_out")),
+        session_id=diag_out.get("session_id"),
+    )
+    if reason == "QUOTA_EXHAUSTED":
+        record_quota_cooldown(candidate, snippet)
+    sys.stderr.write(f"[PEER-FAILOVER] {candidate} failed ({reason}): {snippet[:140]}\n")
+
+
+def _load_validated_envelope(
+    prompt_path: Path, output_file: str | Path | None
+) -> tuple[str, Any, Path] | None:
+    """Read prompt markdown, validate YAML envelope, and resolve target output path."""
+    from .peer import parse_envelope_from_md, safe_read_and_hash
+
+    content, _ = safe_read_and_hash(prompt_path)
+    envelope = parse_envelope_from_md(content or "", prompt_path=prompt_path)
+    if not envelope or (not envelope.output_path and not output_file):
+        sys.stderr.write(
+            f"[PREFLIGHT-ENVELOPE-ERROR] Prompt '{prompt_path.name}' lacks valid YAML frontmatter (--- ... ---).\n"
+        )
+        return None
+    target_out = (
+        Path(output_file).resolve()
+        if output_file
+        else (prompt_path.parent / Path(envelope.output_path).name)
+    )
+    return (content or ""), envelope, target_out
+
+
+def prepare_invoke_context(
+    prompt_path: Path,
+    model: str | None,
+    profile: Any,
+    tier: Any,
+    max_turns: int | None,
+    timeout: float | None,
+    no_tools: bool,
+    resume_session_id: str | None,
+    fork_session: bool | None,
+    output_file: str | Path | None,
+) -> tuple[Path, dict[str, Any], list[str], str] | None:
+    """Validate prompt envelope and resolve target path, CLI options, and filtered candidates."""
+    from .peer import (
+        DEFAULT_GROK_SPEC,
+        PROFILE_SPECS,
+        _resolve_grok_profile_options,
+        _resolve_target_models,
+    )
+
+    loaded = _load_validated_envelope(prompt_path, output_file)
+    if not loaded:
+        return None
+    content, envelope, target_out = loaded
+    eff_prof = str(profile or envelope.profile or "").strip() or None
+    spec = PROFILE_SPECS.get(str(eff_prof), DEFAULT_GROK_SPEC)
+    opts = _resolve_grok_profile_options(
+        spec,
+        envelope,
+        max_turns,
+        timeout,
+        no_tools,
+        resume_session_id,
+        fork_session,
+        prompt_path,
+        effective_profile=eff_prof,
+    )
+    cands = filter_candidates_for_dispatch(
+        _resolve_target_models(model, tier, spec),
+        prompt_bytes=len(content.encode("utf-8")) if content else None,
+        explicit_model=bool(model),
+    )
+    return target_out, opts, cands, str(spec.get("model") or "")
+
+
+def run_candidates_with_failover(
+    candidates: list[str],
+    primary_model: str,
+    explicit_model: bool,
+    dispatch_fn: Any,
+) -> bool:
+    """Iterate candidate models, calling dispatch_fn(cand, diag_out, is_fb) until success."""
+    for cand in candidates:
+        diag_out: dict[str, Any] = {}
+        is_fb = (not explicit_model) and bool(primary_model) and (cand != primary_model)
+        if dispatch_fn(cand, diag_out, is_fb):
+            return True
+        handle_candidate_failure(cand, diag_out)
+    return False
+
+
+def filter_candidates_for_dispatch(
+    candidates: list[str],
+    *,
+    prompt_bytes: int | None,
+    explicit_model: bool,
+    now: float | None = None,
+) -> list[str]:
+    """Filter candidate models by prompt byte budget (local 98K guard) and active cooldowns."""
+    if not candidates:
+        return []
+    max_bytes = int(
+        _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
+    )
+    sized = (
+        ([c for c in candidates if not is_local_model(c)] or list(candidates))
+        if (not explicit_model and prompt_bytes is not None and prompt_bytes > max_bytes)
+        else list(candidates)
+    )
+    if explicit_model or is_cooldown_ignored():
+        return sized
+    cooldowns = load_active_cooldowns(now=now)
+    return [c for c in sized if c not in cooldowns] or sized
+
+
+def format_summary_model_suffix(actual_model: str, spec_primary: str) -> str:
+    """Format model and fallback/same-family tags for [PEER-SUMMARY] output."""
+    is_fb = bool(
+        actual_model != "unknown" and spec_primary and not actual_model.startswith(spec_primary)
+    )
+    tags = "".join(
+        t
+        for t, f in (
+            (" [FALLBACK]", is_fb),
+            (" [SAME-FAMILY]", is_fb and is_same_family_model(actual_model)),
+        )
+        if f
+    )
+    return f" | Model: {actual_model}{tags}"
+
+
+def recover_session_reasoning_tokens(
+    session_id: str, session_root: Path | None = None, *, min_tokens: int = 50
+) -> int:
+    """Recover estimated reasoning tokens from chat_history.jsonl when usage.json reports 0."""
+    root = session_root or (Path.home() / ".grok" / "sessions")
+    if not session_id or not root.is_dir():
+        return 0
+    texts: list[str] = []
+    try:
+        for p in root.rglob(f"{session_id}/chat_history.jsonl"):
+            if not p.is_file():
+                continue
+            with p.open("r", encoding="utf-8", errors="replace") as f:
+                if (sz := p.stat().st_size) > 2 * 1024 * 1024:
+                    f.seek(sz - 2 * 1024 * 1024)
+                    f.readline()
+                lines = f.readlines()
+            for raw in reversed(lines):
+                if not (cleaned := raw.strip(" \t\r\n\x00")):
+                    continue
+                try:
+                    d = json.loads(cleaned)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and d.get("type") == "user":
+                    break
+                if isinstance(d, dict) and d.get("type") == "reasoning":
+                    sum_t = "\n".join(
+                        str(i["text"])
+                        for i in (d.get("summary") or [])
+                        if isinstance(i, dict) and i.get("text")
+                    )
+                    joined = "\n".join(
+                        s
+                        for s in (sum_t, d.get("text"), d.get("content"))
+                        if isinstance(s, str) and s
+                    )
+                    if joined:
+                        texts.append(joined)
+            break
+    except OSError:
+        return 0
+    if not texts:
+        return 0
+    from .telemetry import TokenEstimator
+
+    est = TokenEstimator.estimate_text("\n".join(texts))
+    return est if est >= min_tokens else 0

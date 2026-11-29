@@ -32,6 +32,13 @@ from ._peer_co_review import (
     render_consensus_report_markdown,
     synthesize_verdicts,
 )
+from ._peer_failover import (
+    is_same_family_model,
+    populate_diag_out,
+    prepare_invoke_context,
+    run_candidates_with_failover,
+    sync_peer_exchange_dirs,
+)
 
 # fmt: off
 from ._peer_models import (
@@ -49,13 +56,13 @@ from ._peer_telemetry import (
 )
 from ._peer_watchdog import (
     _VERDICT_ALIASES, AUDIT_BASE_SYSTEM_PROMPT, DEFAULT_FALLBACK_AUDITOR_MODEL,
-    DEFAULT_PRIMARY_AUDITOR_MODEL, NO_TOOLS_DISALLOW_LIST, PROFILE_SPECS,
+    DEFAULT_GROK_SPEC, DEFAULT_PRIMARY_AUDITOR_MODEL, NO_TOOLS_DISALLOW_LIST, PROFILE_SPECS,
     READ_ONLY_DISALLOW_LIST, TIER_DEFAULT_MODELS, VERDICT_LATTICE_RANK, AgentIdentity,
     CostMode, EffortType, ModelTier, PeerExecutionProfile, RequestType, VerdictType,
     _build_synthesis_opts, _poll_grok_process_with_watchdog, _recover_verdict_from_chat_history,
     _resolve_grok_profile_options, _resolve_target_models, _terminate_proc_tree,
-    _unwrap_grok_json_stdout, inspect_session_liveness, is_max_turns_exhausted,
-    write_synthesis_prompt_file,
+    _unwrap_and_recover_stdout, _unwrap_grok_json_stdout, inspect_session_liveness,
+    is_max_turns_exhausted, write_synthesis_prompt_file,
 )
 # fmt: on
 from .verifier import resolve_preset_commands, verify_patch_execution
@@ -84,19 +91,6 @@ __all__ = [
 
 _SYNC_MUTEX = threading.Lock()
 _PENDING_THREADS: list[threading.Thread] = []
-
-DEFAULT_GROK_SPEC: dict[str, Any] = {
-    "model": DEFAULT_PRIMARY_AUDITOR_MODEL,
-    "fallback_model": DEFAULT_FALLBACK_AUDITOR_MODEL,
-    "max_turns": 9,
-    "tools": ["read_file", "grep", "list_dir"],
-    "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-    "deny": ["Bash", "Write", "Edit", "WebFetch"],
-    "disable_web_search": True,
-    "verbatim": True,
-    "reasoning_effort": "xhigh",
-    "timeout": 600.0,
-}
 
 
 def _clean_completed_threads() -> None:
@@ -531,6 +525,8 @@ def _finalize_grok_verdict_and_telemetry(
     expected_reasoning_effort: str | None,
     synthesize_turns: int = 1,
     parent_session_id: str | None = None,
+    *,
+    same_family_fallback: bool = False,
 ) -> bool:
     """Validates parsed verdict or anchor patch, attaches session telemetry, and writes output_file."""
     verdict = parse_verdict_from_md(stdout_text)
@@ -564,7 +560,7 @@ def _finalize_grok_verdict_and_telemetry(
             verdict.telemetry = merge_overwritten_telemetry(output_file, telemetry)
 
     _attach_verdict_lineage(verdict, prompt_path, prompt_content)
-    _enforce_single_verdict_guardrails(verdict)
+    _enforce_single_verdict_guardrails(verdict, same_family_fallback=same_family_fallback)
     _, body = extract_frontmatter(stdout_text)
     final_output = render_verdict_header(verdict) + "\n" + body.lstrip()
     atomic_write_text(output_file, final_output)
@@ -577,6 +573,8 @@ def _spawn_and_poll_grok(
     start_time: float,
     timeout: float,
     session_id: str | None,
+    *,
+    diag_out: dict[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Spawns grok subprocess with temp stdout/stderr and runs watchdog poll loop."""
     with (
@@ -600,15 +598,13 @@ def _spawn_and_poll_grok(
         if sys.platform != "win32":
             popen_kw["start_new_session"] = True
         proc = subprocess.Popen(cmd, **popen_kw)
-        return _poll_grok_process_with_watchdog(
-            proc,
-            temp_out,
-            output_file,
-            start_time,
-            timeout,
-            session_id,
-            _check_valid_output_file,
+        stdout_text, ok = _poll_grok_process_with_watchdog(
+            proc, temp_out, output_file, start_time, timeout, session_id, _check_valid_output_file
         )
+        populate_diag_out(
+            diag_out, temp_err, stdout_text, proc, start_time, timeout, ok, session_id
+        )
+        return stdout_text, ok
 
 
 def _run_single_grok_attempt(
@@ -622,68 +618,62 @@ def _run_single_grok_attempt(
     prior_duration: float = 0.0,
     synthesize_turns: int = 1,
     parent_session_id: str | None = None,
+    *,
+    diag_out: dict[str, Any] | None = None,
+    same_family_fallback: bool = False,
 ) -> bool:
     """Executes a single invocation of grok CLI and verifies output verdict (ADR-0064 / ADR-0065)."""
     start_time = time.time()
     try:
-        stdout_text, ok = _spawn_and_poll_grok(cmd, output_file, start_time, timeout, session_id)
+        stdout_text, ok = _spawn_and_poll_grok(
+            cmd, output_file, start_time, timeout, session_id, diag_out=diag_out
+        )
         if not ok:
             return False
-        stdout_text, json_sid, is_aborted = _unwrap_grok_json_stdout(stdout_text)
-        session_id = session_id or json_sid
-        if (
-            not is_aborted
-            and (not stdout_text.strip() or parse_verdict_from_md(stdout_text) is None)
-            and session_id
-        ):
-            stdout_text = (
-                _recover_verdict_from_chat_history(session_id, parse_verdict_from_md) or stdout_text
-            )
+        stdout_text, session_id = _unwrap_and_recover_stdout(
+            stdout_text, session_id, parse_verdict_from_md, diag_out
+        )
         if not stdout_text.strip():
             return False
+        dur = (time.time() - start_time) + max(0.0, prior_duration)
         return _finalize_grok_verdict_and_telemetry(
             stdout_text,
             prompt_path,
             output_file,
-            (time.time() - start_time) + max(0.0, prior_duration),
+            dur,
             session_id,
             candidate_model,
             expected_reasoning_effort,
-            synthesize_turns=synthesize_turns,
-            parent_session_id=parent_session_id,
+            synthesize_turns,
+            parent_session_id,
+            same_family_fallback=same_family_fallback,
         )
     except Exception:
         return False
 
 
-def _dispatch_grok_candidate(
+def _execute_candidate_once(
     prompt_path: Path,
     output_file: Path,
     candidate: str,
     opts: dict[str, Any],
     worktree: bool,
+    eff_sid: str,
+    *,
+    diag_out: dict[str, Any] | None,
+    is_fallback: bool,
 ) -> bool:
-    """Builds CLI command for a single candidate model and executes _run_single_grok_attempt."""
-    cand_sid, is_synth = str(uuid.uuid4()), bool(opts.get("is_synthesis_turn"))
+    """Builds CLI command and executes one single attempt for a candidate model."""
+    is_synth = bool(opts.get("is_synthesis_turn"))
     synth_prompt = write_synthesis_prompt_file(prompt_path) if is_synth else None
-    eff_sid = (
-        cand_sid
-        if (not opts["resume_session_id"] or opts["fork_session"])
-        else opts["resume_session_id"]
-    )
     cmd_kw = {
         k: v for k, v in opts.items() if k not in ("timeout", "is_synthesis_turn", "prior_duration")
     }
-    t0 = time.time()
     try:
         cmd = build_grok_cmd(
-            synth_prompt or prompt_path,
-            candidate,
-            worktree=worktree,
-            session_id=cand_sid,
-            **cmd_kw,
+            synth_prompt or prompt_path, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw
         )
-        ok = _run_single_grok_attempt(
+        return _run_single_grok_attempt(
             cmd,
             prompt_path,
             output_file,
@@ -694,28 +684,64 @@ def _dispatch_grok_candidate(
             prior_duration=float(opts.get("prior_duration", 0.0)),
             synthesize_turns=2 if is_synth else 1,
             parent_session_id=opts.get("resume_session_id") if is_synth else None,
+            diag_out=diag_out,
+            same_family_fallback=(is_fallback and is_same_family_model(candidate)),
         )
     finally:
         if synth_prompt is not None:
             synth_prompt.unlink(missing_ok=True)
+
+
+def _dispatch_grok_candidate(
+    prompt_path: Path,
+    output_file: Path,
+    candidate: str,
+    opts: dict[str, Any],
+    worktree: bool,
+    *,
+    diag_out: dict[str, Any] | None = None,
+    is_fallback: bool = False,
+) -> bool:
+    """Dispatches candidate model and triggers in-place synthesis turn on max_turns exhaustion."""
+    is_synth = bool(opts.get("is_synthesis_turn"))
+    eff_sid = (
+        str(uuid.uuid4())
+        if (not opts["resume_session_id"] or opts["fork_session"])
+        else opts["resume_session_id"]
+    )
+    t0 = time.time()
+    ok = _execute_candidate_once(
+        prompt_path,
+        output_file,
+        candidate,
+        opts,
+        worktree,
+        eff_sid,
+        diag_out=diag_out,
+        is_fallback=is_fallback,
+    )
+    if diag_out is not None and not diag_out.get("session_id"):
+        diag_out["session_id"] = eff_sid
     if ok or is_synth or not is_max_turns_exhausted(eff_sid):
         return ok
     synth_opts = {
         **_build_synthesis_opts(opts, eff_sid),
         "prior_duration": max(0.0, time.time() - t0),
     }
-    return _dispatch_grok_candidate(prompt_path, output_file, candidate, synth_opts, worktree)
+    return _dispatch_grok_candidate(
+        prompt_path,
+        output_file,
+        candidate,
+        synth_opts,
+        worktree,
+        diag_out=diag_out,
+        is_fallback=is_fallback,
+    )
 
 
-def _sync_if_peer_exchange_dir(directory: Path) -> None:
+def _sync_if_peer_exchange_dir(directory: Path, extra_dir: Path | None = None) -> None:
     """Runs best-effort sync cycle when directory is peer_exchange or tracks status.json."""
-    is_pe = directory.name == "peer_exchange" or (directory / "status.json").exists()
-    target = directory if is_pe else (directory.parent / "peer_exchange")
-    if target.is_dir():
-        try:
-            run_sync_cycle(target, auto_grok=False)
-        except Exception:
-            pass
+    sync_peer_exchange_dirs(directory, extra_dir)
 
 
 def invoke_grok_cli(
@@ -732,24 +758,29 @@ def invoke_grok_cli(
     output_file: str | Path | None = None,
 ) -> bool:
     """Invokes Grok CLI with Level-2 execution profile mapping and budget guardrails (ADR-0063 / ADR-0064)."""
-    content, _ = safe_read_and_hash(prompt_path)
-    envelope = parse_envelope_from_md(content or "", prompt_path=prompt_path)
-    if not envelope or (not envelope.output_path and not output_file):
-        msg = f"[PREFLIGHT-ENVELOPE-ERROR] Prompt '{prompt_path.name}' lacks valid YAML frontmatter (--- ... ---).\n"
-        sys.stderr.write(msg)
+    ctx = prepare_invoke_context(
+        prompt_path,
+        model,
+        profile,
+        tier,
+        max_turns,
+        timeout,
+        no_tools,
+        resume_session_id,
+        fork_session,
+        output_file,
+    )
+    if ctx is None:
         return False
-    out_name = Path(envelope.output_path).name if envelope.output_path else ""
-    target_out = Path(output_file).resolve() if output_file else (prompt_path.parent / out_name)
-    eff_prof = str(profile or envelope.profile or "").strip() or None
-    spec = PROFILE_SPECS.get(str(eff_prof), DEFAULT_GROK_SPEC)
-    pos_args = (spec, envelope, max_turns, timeout, no_tools, resume_session_id, fork_session)
-    opts = _resolve_grok_profile_options(*pos_args, prompt_path, effective_profile=eff_prof)
-    ok = any(
-        _dispatch_grok_candidate(prompt_path, target_out, cand, opts, worktree)
-        for cand in _resolve_target_models(model, tier, spec)
+    target_out, opts, cands, primary_model = ctx
+    ok = run_candidates_with_failover(
+        cands,
+        primary_model,
+        bool(model),
+        lambda c, d, fb: _dispatch_grok_candidate(
+            prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb
+        ),
     )
     if ok:
-        _sync_if_peer_exchange_dir(prompt_path.parent)
-        if target_out.parent.resolve() != prompt_path.parent.resolve():
-            _sync_if_peer_exchange_dir(target_out.parent)
+        sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
     return ok

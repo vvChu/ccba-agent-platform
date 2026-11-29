@@ -43,7 +43,8 @@ def test_peer_dispatch_dry_run_with_profile(tmp_path, capsys):
     assert ret == 0
     out = capsys.readouterr().out
     assert "[DRY-RUN] Profile: agentic_code" in out
-    assert "[DRY-RUN] Model: grok-4.7-build-fast" in out
+    assert "[DRY-RUN] Model: claude-sonnet-4-6" in out
+    assert "[DRY-RUN] Fallback Chain: claude-sonnet-4-6 -> claude-opus-4-6 -> local-coder" in out
     assert "[DRY-RUN] Max Turns: 8" in out
     assert "--max-turns 8" in out
 

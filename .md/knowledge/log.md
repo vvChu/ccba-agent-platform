@@ -2,6 +2,13 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-11-29] [adr] | Chốt Grilling (`Q1`–`Q4`) & Triển Khai Peer Failover 4 Tầng Chéo Họ, Selective Quota Cooldown & Sửa Lỗi `peer-co-review` (`feat/peer-4tier-failover-cooldown`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + Phase 2 Implementation)
+- **Affected Files**: [decisions/2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md](decisions/2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../peer_exchange/PEER_HANDSHAKE.md](../peer_exchange/PEER_HANDSHAKE.md), [../../docs/rules/execution_coordination_guardrails.md](../../docs/rules/execution_coordination_guardrails.md)
+- **Summary**: Hậu rà soát 107 models CCBA AI Gateway và kiểm chứng thực nghiệm lỗi `429 subscription:free-usage-exhausted` trên `grok-4.7` (`ae0f09d8`) cùng Canary `claude-opus-5-5-high` (`d8f30ecf`, `25.06s`, `grok usage` báo `reasoningTokens: 0` dù `chat_history.jsonl` có `type="reasoning"`), hoàn tất `/ccba-grilling` (`Q1`–`Q4`) và **Cross-Family Peer Plan Audit 2 Pass trên `claude-opus-4-6`** (`3cb70b2a` $\to$ `1cce1cf9` **`APPROVE_PLAN`**, `risk_score: 2`, `0` blocking): triển khai failover 4 tầng chéo họ trên cả 8 `PROFILE_SPECS` (xAI $\to$ Anthropic `claude-opus-5-5-high`/`4-6` $\to$ Gemini 4 `carbon`/`hydrogen`/`38-flash` $\to$ Local `qwen-local`/`local-coder` kèm ngưỡng `40,960 B` và `deep_spec_audit` fail-closed), selective quota cooldown `~/.grok/.ccba_quota_cooldown.json` (`1800s`, fail-open, bypass `--model`/`CCBA_PEER_IGNORE_COOLDOWN=1`), gỡ ép `model=spec.get("model")` trong `_peer_co_review.py`, khôi phục token suy luận từ `chat_history.jsonl` (`recover_session_reasoning_tokens >= 50`), gắn advisory `COND-SAME-FAMILY-REVIEW`, bổ sung tag `[FALLBACK]`/`[SAME-FAMILY]` và rate cards Opus/Gemini4/Grok trong `telemetry.py`.
+
+---
+
 ## [2026-11-27] [adr] | Chốt Biên Bản Grilling (`Q1`–`Q5`) & Thẩm Định Peer Audit `v2.7.1`: Hardening Cơ Chế Phối Hợp Peer Hậu Kiểm Toán `75` Lượt Thực Tế
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Peer Collaboration `v2.7.1`)
 - **Affected Files**: [decisions/2026-11-27_peer_v27_post_upgrade_hardening_resolution.md](decisions/2026-11-27_peer_v27_post_upgrade_hardening_resolution.md), [index.md](index.md), [log.md](log.md)

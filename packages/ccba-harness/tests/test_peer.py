@@ -1035,7 +1035,21 @@ def test_new_peer_profiles_specs():
     assert "code_review" in PROFILE_SPECS
     cr = PROFILE_SPECS["code_review"]
     assert cr["model"] == "grok-4.7"
-    assert cr["fallback_model"] == "grok-4.7-build-fast"
+    assert cr["fallback_model"] == "claude-opus-5-5-high"
+    assert cr["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "gemini-4-hydrogen-xhigh",
+        "local-coder",
+    ]
+    assert PROFILE_SPECS["audit_plan"]["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "gemini-4-carbon-high",
+        "qwen-local",
+    ]
+    assert PROFILE_SPECS["deep_spec_audit"]["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "gemini-4-carbon-high",
+    ]
     assert cr["max_turns"] == 8
     assert cr["reasoning_effort"] == "high"
     assert cr["timeout"] == 600.0

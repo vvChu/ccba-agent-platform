@@ -68,7 +68,7 @@ VERDICT_LATTICE_RANK: dict[VerdictType, int] = {
 }
 
 DEFAULT_PRIMARY_AUDITOR_MODEL = "grok-4.7"  # ccba:allow-raw-model
-DEFAULT_FALLBACK_AUDITOR_MODEL = "gemini-38-flash"  # ccba:allow-raw-model
+DEFAULT_FALLBACK_AUDITOR_MODEL = "claude-opus-5-5-high"  # ccba:allow-raw-model
 
 TIER_DEFAULT_MODELS: dict[str, str] = {
     "local": "qwen-local",  # ccba:allow-raw-model
@@ -90,6 +90,18 @@ READ_ONLY_DISALLOW_LIST: list[str] = [
     "image_to_video",
     "reference_to_video",
 ]
+DEFAULT_GROK_SPEC: dict[str, Any] = {
+    "model": DEFAULT_PRIMARY_AUDITOR_MODEL,
+    "fallback_model": DEFAULT_FALLBACK_AUDITOR_MODEL,
+    "max_turns": 9,
+    "tools": ["read_file", "grep", "list_dir"],
+    "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
+    "deny": ["Bash", "Write", "Edit", "WebFetch"],
+    "disable_web_search": True,
+    "verbatim": True,
+    "reasoning_effort": "xhigh",
+    "timeout": 600.0,
+}
 
 NO_TOOLS_DISALLOW_LIST: list[str] = [
     "read_file",
@@ -159,7 +171,12 @@ SYNTHESIS_FALLBACK_PROMPT: str = (
 PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "audit_plan": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-5-5-high",
+            "gemini-4-carbon-high",
+            "qwen-local",
+        ],  # ccba:allow-raw-model
         "max_turns": 9,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -171,8 +188,9 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "timeout": 900.0,
     },
     "agentic_code": {
-        "model": "grok-4.7-build-fast",  # ccba:allow-raw-model
-        "fallback_model": "claude-sonnet-4-6",  # ccba:allow-raw-model
+        "model": "claude-sonnet-4-6",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-4-6",  # ccba:allow-raw-model
+        "fallback_models": ["claude-opus-4-6", "local-coder"],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "search_replace", "list_dir"],
         "disallowed_tools": [
@@ -190,7 +208,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "patch_fast": {
         "model": "qwen-local",  # ccba:allow-raw-model
-        "fallback_model": "grok-4.7-build-fast",  # ccba:allow-raw-model
+        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_models": ["gemini-38-flash", "claude-sonnet-4-6"],  # ccba:allow-raw-model
         "max_turns": 1,
         "tools": None,
         "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
@@ -209,7 +228,12 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "code_review": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "grok-4.7-build-fast",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-5-5-high",
+            "gemini-4-hydrogen-xhigh",
+            "local-coder",
+        ],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -222,7 +246,12 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "arch_audit": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-5-5-high",
+            "gemini-4-carbon-high",
+            "qwen-local",
+        ],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -235,7 +264,12 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "audit_direct": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-4-6",  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-4-6",
+            "gemini-38-flash",
+            "local-coder",
+        ],  # ccba:allow-raw-model
         "max_turns": 3,
         "tools": None,
         "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
@@ -256,7 +290,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "deep_spec_audit": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": ["claude-opus-5-5-high", "gemini-4-carbon-high"],  # ccba:allow-raw-model
         "max_turns": 25,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -270,7 +305,12 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "signoff_diff": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-5-5-high",
+            "gemini-4-hydrogen-xhigh",
+            "local-coder",
+        ],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -335,6 +375,22 @@ def _unwrap_grok_json_stdout(stdout_text: str) -> tuple[str, str | None, bool]:
     if stop_reason is not None and stop_reason != "end_turn":
         return "", sid, True
     return str(payload.get("text") or ""), sid, False
+
+
+def _unwrap_and_recover_stdout(
+    stdout_text: str,
+    session_id: str | None,
+    parse_fn: Callable[[str], Any],
+    diag_out: dict[str, Any] | None = None,
+) -> tuple[str, str | None]:
+    """Unwrap JSON stdout and fall back to chat_history.jsonl recovery when needed."""
+    text, json_sid, is_aborted = _unwrap_grok_json_stdout(stdout_text)
+    eff_sid = session_id or json_sid
+    if diag_out is not None and eff_sid:
+        diag_out["session_id"] = eff_sid
+    if not is_aborted and eff_sid and (not text.strip() or parse_fn(text) is None):
+        text = _recover_verdict_from_chat_history(eff_sid, parse_fn) or text
+    return text, eff_sid
 
 
 def _terminate_proc_tree(proc: subprocess.Popen[Any]) -> None:
@@ -614,7 +670,7 @@ def _resolve_target_models(
     tier: ModelTier | str | None,
     spec: dict[str, Any],
 ) -> list[str]:
-    """Resolves ordered list of candidate Grok models (primary + fallback)."""
+    """Resolves ordered list of candidate Grok models (primary + fallback chain)."""
     if model:
         return [model]
     if tier and str(tier) in TIER_DEFAULT_MODELS:
@@ -622,6 +678,9 @@ def _resolve_target_models(
     if os.getenv("CCBA_GROK_MODEL"):
         return [os.environ["CCBA_GROK_MODEL"]]
     targets = [spec["model"]]
+    for fb in spec.get("fallback_models") or ():
+        if fb and fb not in targets:
+            targets.append(fb)
     fallback = spec.get("fallback_model")
     if fallback and fallback not in targets:
         targets.append(fallback)
