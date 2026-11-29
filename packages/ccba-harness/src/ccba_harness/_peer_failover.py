@@ -14,6 +14,13 @@ from ._mutex import FileMutexLock
 
 DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
 DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
+DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 7200.0
+DEFAULT_ERROR_SNIPPET_MAX_CHARS = 280
+DEFAULT_STDERR_SNIPPET_MAX_CHARS = 240
+_SUBSCRIPTION_EXHAUSTION_RE = re.compile(
+    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
+    re.IGNORECASE,
+)
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = ("qwen-local", "local-")  # ccba:allow-raw-model
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _QUOTA_PATTERNS = re.compile(
@@ -84,12 +91,28 @@ def load_active_cooldowns(now: float | None = None) -> dict[str, dict[str, Any]]
     }
 
 
+def _resolve_cooldown_ttl(reason: str) -> float:
+    """Resolve cooldown TTL, applying a longer tiered TTL for 24h subscription exhaustion."""
+    base_raw = os.getenv("CCBA_PEER_COOLDOWN_TTL", "").strip()
+    base_ttl = _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS)
+    if base_ttl <= 0:
+        return 0.0
+    if _SUBSCRIPTION_EXHAUSTION_RE.search(reason or ""):
+        sub_raw = os.getenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "").strip()
+        if sub_raw:
+            return _env_float(
+                "CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL",
+                DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS,
+            )
+        if base_raw:
+            return base_ttl
+        return DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS
+    return base_ttl
+
+
 def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> None:
     """Persist a quota cooldown record for a model under FileMutexLock."""
-    path, ttl = (
-        resolve_cooldown_path(),
-        _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS),
-    )
+    path, ttl = resolve_cooldown_path(), _resolve_cooldown_ttl(reason)
     if path is None or ttl <= 0 or not model:
         return
     now_ts = time.time() if now is None else float(now)
@@ -97,7 +120,7 @@ def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> 
     with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
         active = load_active_cooldowns(now=now_ts)
         active[model] = {
-            "reason": reason.strip()[:200],
+            "reason": reason.strip()[:DEFAULT_ERROR_SNIPPET_MAX_CHARS],
             "recorded_at": now_ts,
             "expires_at": now_ts + ttl,
         }
@@ -137,7 +160,7 @@ def _clean_error_message(upd: dict[str, Any]) -> str:
     for raw in candidates:
         cleaned = " ".join(raw.split())
         if cleaned:
-            return cleaned[:200]
+            return cleaned[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     return ""
 
 
@@ -326,16 +349,18 @@ def classify_dispatch_failure(
         )
     )
     if eff.is_quota:
-        return "QUOTA_EXHAUSTED", (eff.message or "rate_limit")[:200]
+        return "QUOTA_EXHAUSTED", (eff.message or "rate_limit")[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     if stderr_text and (match := _QUOTA_PATTERNS.search(stderr_text)):
         hit = next(
             (ln.strip() for ln in stderr_text.splitlines() if _QUOTA_PATTERNS.search(ln)),
             match.group(0),
         )
-        return "QUOTA_EXHAUSTED", hit[:200]
+        return "QUOTA_EXHAUSTED", hit[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     if json_quota := _extract_stdout_json_quota(stdout_text):
-        return "QUOTA_EXHAUSTED", json_quota[:200]
-    snippet = " ".join((stderr_text or eff.message or stdout_text or "").split())[:200]
+        return "QUOTA_EXHAUSTED", json_quota[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+    snippet = " ".join((stderr_text or eff.message or stdout_text or "").split())[
+        :DEFAULT_ERROR_SNIPPET_MAX_CHARS
+    ]
     if timed_out:
         return "TIMEOUT", snippet or "subprocess timed out"
     if returncode not in (None, 0):
@@ -410,7 +435,10 @@ def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> None:
         if signals.wasted_tokens > 0
         else ""
     )
-    sys.stderr.write(f"[PEER-FAILOVER] {candidate} failed ({reason}{wasted}): {snippet[:140]}\n")
+    sys.stderr.write(
+        f"[PEER-FAILOVER] {candidate} failed ({reason}{wasted}): "
+        f"{snippet[:DEFAULT_STDERR_SNIPPET_MAX_CHARS]}\n"
+    )
     sys.stderr.flush()
 
 
