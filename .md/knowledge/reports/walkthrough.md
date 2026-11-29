@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #937`
-## Fix(harness): Structured `updates.jsonl` Failure Classification, Cooldown Visibility & Dynamic `status.json`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #939`
+## Fix(harness): Tiered 24h Subscription Cooldown TTL & Preserved Quota `actual/limit` Snippet
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#939](https://github.com/vvChu/ccba-agent-platform/pull/939) (`b10493f0b2cd3fc5b097ccd11975d9db226b842d`, hợp nhất `2026-11-29T10:35:44Z`) | **Branch:** `fix/peer-failover-tiered-cooldown` (`d563de9b`, đã xóa local & remote) | **Base:** `feb6c142`
+> **Trạng thái chung:** ✅ **PR #939 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.93s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, `verify-patch --preset ci` `7/7 PASS`, `--preset code` `4/4 PASS`, `ccba-harness` `800 passed, 6 skipped, 81 deselected`, `mypy` `0` ERRORS (`111` files), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#939`
+
+| Thành Phần | Tệp Thay Đổi (`2` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Tiered Subscription Cooldown TTL & Snippet Bounds** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py) (`646/800` LOC) | Thêm `_resolve_cooldown_ttl(reason)`: giữ `1800s` (`CCBA_PEER_COOLDOWN_TTL`) cho burst 429 và nâng lên `7200s` (`DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS`) khi lỗi khớp `subscription:free-usage-exhausted` hoặc `rolling 24-hour window`, hỗ trợ override độc lập qua `CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL`, giữ tương thích ngược khi đặt tường minh `CCBA_PEER_COOLDOWN_TTL` và kill-switch `0`. Nới giới hạn cắt lỗi lên `280` ký tự (`DEFAULT_ERROR_SNIPPET_MAX_CHARS`) và `240` ký tự cho stderr (`DEFAULT_STDERR_SNIPPET_MAX_CHARS`) để giữ nguyên thông số `actual/limit` (như `634010/600000`) trong stderr và `.ccba_quota_cooldown.json` (giữ `[PEER-COOLDOWN]` log gọn `[:80]`). | Verified |
+| **2. Regression Unit Tests** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py) | Bổ sung `test_tiered_subscription_cooldown_ttl_and_full_quota_snippet` kiểm chứng `5` kịch bản (`1800s` vs `7200s`, override `CCBA_PEER_COOLDOWN_TTL`, override `CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL`, kill-switch `0`, và giữ nguyên `634010/600000` qua `handle_candidate_failure`). | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Scoped Verification (`d563de9b`):** `verify-patch --preset ci`: **7/7 PASS**; `verify-patch --preset code --target packages/ccba-harness/src/ccba_harness/_peer_failover.py`: **4/4 PASS**; `pytest -q packages/ccba-harness/tests`: **`800 passed, 6 skipped, 81 deselected`** (`11.99s`); `mypy packages/ccba-harness/src --follow-imports=silent`: **`0` errors (`111` files)**; `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`cumulative_streak: 8`, `tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-939` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): **PASS** (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.47s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.19s`, `ccba-legal-intel` `50.01s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.07s`, `ccba-pdf-prep` `9.78s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.31s`, `scripts` `16.95s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `30.93s`** / `31.51s` tổng).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py 939`: Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check`: `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #937`
+### Fix(harness): Structured `updates.jsonl` Failure Classification, Cooldown Visibility & Dynamic `status.json`
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#937](https://github.com/vvChu/ccba-agent-platform/pull/937) (`e6a0664d1e852538ac6c8ddee91968e2703a7508`, hợp nhất `2026-11-29T10:01:14Z`) | **Branch:** `fix/peer-failover-json-observability` (`3fe0b1f7` + `c93f9e73`, đã xóa local & remote) | **Base:** `de082d66`
 > **Trạng thái chung:** ✅ **PR #937 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `31.05s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, POST-IMPL `arch_audit` (`5b9e583a`, `APPROVE`, `risk: 2`, `0` blocking) + `C-01`/`C-02`/`C-03` HARDENING, `mypy` `0` ERRORS (`111` files), `door-triage` PASS (`ONE_WAY_DOOR`, `tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
