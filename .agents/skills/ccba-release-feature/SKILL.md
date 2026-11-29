@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.9"
+  version: "1.3.10"
   author: "CCBA Hub"
 triggers:
 - release
@@ -67,12 +67,13 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    ```bash
    git branch --show-current && gh pr view --json number,title,state,headRefName,body
    ```
+   Nếu GraphQL trả `HTTP 504`, tra cứu PR qua REST `GET repos/<owner>/<repo>/pulls?state=open&head=<owner>:<branch>` (xem Mục 5 `references/release_scripts_and_recovery.md`).
    Nếu `One-way door`, bán kính `Monorepo-wide / Spoke-affecting`, hoặc `> 200 LOC`: bắt buộc có `### Tradeoff Card (ADR-0067)` (`<= 30` dòng, neo `#L<a>-L<b>`) và chạy:
    ```bash
    python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card
    ```
 2. **Xác thực GitHub CLI & Kiểm tra CI (`gh auth status` & `gh pr checks`):**
-   - *Zero-Polling Policy:* Nếu pending -> chạy `gh pr checks --watch` rồi dừng gọi tool (Reactive Wakeup); cấm poll lặp `manage_task status`.
+   - *Zero-Polling Policy:* Nếu pending -> chạy `gh pr checks --watch` rồi dừng gọi tool (Reactive Wakeup); cấm poll lặp `manage_task status`. Nếu `gh pr checks` gặp GraphQL `HTTP 504`, kiểm tra đồng bộ qua REST `GET repos/<owner>/<repo>/commits/<sha>/check-runs` & `status` (Mục 5).
    - *Cổng Dự phòng Quota-Lock Fail-Closed:* Chỉ mô phỏng CI tại `/tmp` khi thỏa đủ 4 cổng (mọi job fail `steps == []` + failure annotation khóa thanh toán, kiểm toán REST/GraphQL non-truncated không bật `required_status_checks`, User phê duyệt, clone `/tmp` redact bí mật) — xem chi tiết tại `references/release_scripts_and_recovery.md`.
 3. **Chốt chặn Copilot Review (`reviewRequests`/`reviews`) & Hard Blocker (`audit_pr_comments.py`):**
    ```bash
@@ -85,7 +86,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    git diff --name-only origin/<default_branch>..HEAD -- 'packages/ccba-harness/.agents/skills/verify-ccba-*/SKILL.md'
    ```
    - Có chạm `verify-ccba-*/SKILL.md` (`sync_commit` / `covered_sha256`): **BẮT BUỘC `gh pr merge [PR_NUMBER] --merge --delete-branch`**, cấm `--squash`; sau pull kiểm tra `git cat-file -e <sync_commit>^{commit}` mã `0`.
-   - Mặc định còn lại: `gh pr merge --squash --delete-branch` (kiểm tra `gh api repos/{owner}/{repo} --jq .allow_auto_merge` nếu dùng `--auto`; dùng `--watch` + End Turn nếu `false`). Nếu `gh pr merge` gặp lỗi GraphQL `projectCards`, dùng REST fallback `gh api repos/{owner}/{repo}/pulls/<PR_NUMBER>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` và bỏ `git push origin --delete` nếu repo bật `delete_branch_on_merge: true`.
+   - Mặc định còn lại: `gh pr merge --squash --delete-branch` (kiểm tra `gh api repos/{owner}/{repo} --jq .allow_auto_merge` nếu dùng `--auto`; dùng `--watch` + End Turn nếu `false`). Nếu `gh pr merge` gặp lỗi GraphQL `projectCards` hoặc `HTTP 504`, dùng REST fallback `gh api repos/{owner}/{repo}/pulls/<PR_NUMBER>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` (hoặc `merge_method=merge` nếu chạm `verify-ccba-*/SKILL.md`, xem Mục 5) và bỏ `git push origin --delete` nếu repo bật `delete_branch_on_merge: true`.
 
 **Tiêu chí hoàn thành:** CI 100% xanh (hoặc Quota-Lock thỏa đủ 4 cổng fail-closed + biên lai redacted), Copilot review giải quyết xong và PR đã merge thành công.
 
@@ -115,7 +116,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    ```
 2. **Dọn nhánh remote đã merge 100% & Sync Spoke (nếu tại Hub):** Xác minh `git log origin/<default_branch>..origin/<branch>` rỗng trước khi `git push origin --delete`; chạy `python scripts/sync_spoke.py --spoke [spoke_path] --sync-item ccba-release-feature --apply`.
 3. **Đóng Issue cục bộ & Tái biên dịch Catalog:** Đặt `status: closed` tại `.md/knowledge/issues/issue-XXX.md`, cập nhật `.agents/proposals/` nếu có (`status: "merged"`, `merged_pr`, `merged_commit`, `merged_date`), và chạy `python scripts/governance/compile_catalog.py` (nếu tại Hub).
-4. **PR lưu trữ Walkthrough & Khôi phục Stash:** Kiểm tra từng đường dẫn theo logic OR (`git ls-files --error-unmatch`); nếu `is_hub=True` hoặc có file được track -> mở PR `docs/walkthrough-pr-[PR_NUMBER]` kèm `door-triage --enforce-tradeoff-card` và `validate_docs.py`; ngược lại giữ Artifact tại `<appDataDir>/brain/...`. Khôi phục `git stash pop stash@{N}` (nếu conflict dùng `git reset --merge && git clean -df`) — xem script đầy đủ tại `references/release_scripts_and_recovery.md`.
+4. **PR lưu trữ Walkthrough & Khôi phục Stash:** Kiểm tra từng đường dẫn theo logic OR (`git ls-files --error-unmatch`); nếu `is_hub=True` hoặc có file được track -> mở PR `docs/walkthrough-pr-[PR_NUMBER]` kèm `door-triage --enforce-tradeoff-card` và `validate_docs.py` (nếu `gh pr create` gặp GraphQL `504`, dùng REST `POST repos/<owner>/<repo>/pulls` kèm kiểm tra idempotency ở Mục 5); ngược lại giữ Artifact tại `<appDataDir>/brain/...`. Khôi phục `git stash pop stash@{N}` (nếu conflict dùng `git reset --merge && git clean -df`) — xem script đầy đủ tại `references/release_scripts_and_recovery.md`.
 
 **Tiêu chí hoàn thành:** Nhánh `<default_branch>` cục bộ đồng bộ, nhánh feature xóa, issue cục bộ closed, `validate_docs.py` & `door-triage` PASS (nếu tạo PR walkthrough) và stash song song được khôi phục an toàn.
 
@@ -131,4 +132,4 @@ Báo cáo rõ ràng 4 trạng thái: Feature đã merge vào `<default_branch>`,
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/release_scripts_and_recovery.md` | Chi tiết 4 cổng Quota-Lock CI Simulation, dọn nhánh remote đã merge, script PR `walkthrough.md` (`door-triage`) và khôi phục stash chống conflict |
+| `references/release_scripts_and_recovery.md` | Chi tiết 4 cổng Quota-Lock CI Simulation, dọn nhánh remote đã merge, script PR `walkthrough.md` (`door-triage`), khôi phục stash và dự phòng REST API khi GraphQL `HTTP 504` (Mục 5) |

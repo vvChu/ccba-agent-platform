@@ -61,7 +61,7 @@ gh pr create --head docs/walkthrough-pr-[PR_NUMBER] --base <default_branch> --as
 gh pr checks --watch
 ```
 
-Nếu dùng worktree cô lập, tách HEAD (`git -C <walkthrough_wt> checkout --detach && git worktree remove <walkthrough_wt> && git worktree prune`) rồi mới chạy `gh pr merge [WALKTHROUGH_PR_NUMBER] --squash && git push origin --delete docs/walkthrough-pr-[PR_NUMBER]` (hoặc REST fallback `gh api repos/{owner}/{repo}/pulls/<WALKTHROUGH_PR_NUMBER>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` khi gặp lỗi GraphQL `projectCards`, và bỏ `--delete` nếu repo bật `delete_branch_on_merge: true`).
+Nếu dùng worktree cô lập, tách HEAD (`git -C <walkthrough_wt> checkout --detach && git worktree remove <walkthrough_wt> && git worktree prune`) rồi mới chạy `gh pr merge [WALKTHROUGH_PR_NUMBER] --squash && git push origin --delete docs/walkthrough-pr-[PR_NUMBER]` (hoặc REST fallback `gh api repos/{owner}/{repo}/pulls/<WALKTHROUGH_PR_NUMBER>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` khi gặp lỗi GraphQL `projectCards` hoặc `HTTP 504`, và bỏ `--delete` nếu repo bật `delete_branch_on_merge: true`). Nếu `gh pr create` hoặc `gh pr checks` gặp lỗi GraphQL `504`, thực hiện theo **Mục 5** bên dưới.
 
 ## 4. Khôi Phục Tác Vụ Song Song Đã Stash (Bước 3.6)
 
@@ -70,4 +70,60 @@ git stash list --grep="wip: concurrent work before release PR #[PR_NUMBER]"
 git stash pop stash@{N}
 # Nếu xung đột merge khi pop lên <default_branch>, lập tức làm sạch working tree và giữ bản stash:
 git reset --merge && git clean -df
+```
+
+## 5. Dự Phòng REST API Khi GitHub GraphQL Trả `HTTP 504 Gateway Timeout`
+
+Khi `gh pr view`, `gh pr create`, `gh pr checks`, hoặc `gh pr merge` thất bại do GitHub GraphQL bị `HTTP 504 Gateway Timeout` (hoặc `502`/`503`) trong khi REST API vẫn hoạt động, chuyển sang các lệnh `gh api` dưới đây (tự giải quyết `<owner>/<repo>` từ `git remote get-url origin`, không gọi `gh repo view`).
+
+### 5.1. Phát hiện PR hiện tại theo nhánh
+
+URL-encode ký tự đặc biệt (như dấu `/` trong tên nhánh) khi truyền `head=<owner>:<branch>`:
+
+```bash
+python -c "import subprocess, urllib.parse; b = subprocess.check_output(['git', 'branch', '--show-current'], text=True).strip(); print(urllib.parse.quote(f'<owner>:{b}', safe=':'))"
+gh api --paginate "repos/<owner>/<repo>/pulls?state=open&head=<encoded_head>" --jq '.[0] | {number, title, state, head_sha: .head.sha}'
+```
+
+### 5.2. Tạo PR qua REST kèm kiểm tra Idempotency trước khi `POST`
+
+Tuân thủ **Remote Mutation Idempotency Gate**: luôn truy vấn `GET` trước để tránh tạo PR trùng lặp nếu lệnh `gh pr create` trước đó đã tạo PR trên server nhưng bị timeout khi nhận phản hồi:
+
+```bash
+# 1. Truy vấn trước trên remote; nếu đã có PR_NUMBER -> tái sử dụng, KHÔNG gọi POST:
+gh api --paginate "repos/<owner>/<repo>/pulls?state=open&head=<encoded_head>" --jq '.[0].number // empty'
+
+# 2. Chỉ tạo PR khi bước (1) trả về rỗng:
+gh api "repos/<owner>/<repo>/pulls" -X POST \
+  -f title="<pr_title>" \
+  -f head="<branch>" \
+  -f base="<default_branch>" \
+  -F body=@/tmp/pr_body.md \
+  --jq '.number'
+gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/assignees" -X POST -f "assignees[]=<owner_or_login>"
+```
+
+### 5.3. Kiểm tra trạng thái CI Checks qua REST (Fail-Closed)
+
+Truy vấn cả Check Runs (GitHub Actions) lẫn Commit Statuses (nếu có) tại `<head_sha>` (lấy qua `git rev-parse HEAD`). Chỉ coi là xanh khi mọi check đã `completed` và không có `conclusion`/`state` lỗi:
+
+```bash
+git rev-parse HEAD
+gh api --paginate "repos/<owner>/<repo>/commits/<head_sha>/check-runs" \
+  --jq '{total_count, incomplete: [.check_runs[] | select(.status != "completed") | .name], failed: [.check_runs[] | select(.status == "completed" and (.conclusion | IN("success","neutral","skipped") | not)) | {name, conclusion}]}'
+gh api "repos/<owner>/<repo>/commits/<head_sha>/status" \
+  --jq '{state, statuses: [.statuses[] | {context, state}]}'
+```
+
+### 5.4. Merge PR qua REST (`RULE-2.21` compliant)
+
+- Nếu PR có chạm `verify-ccba-*/SKILL.md`: bắt buộc `-f merge_method=merge` (cấm `squash`).
+- Mặc định các PR khác: `-f merge_method=squash`.
+
+```bash
+gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
+  -f merge_method=squash \
+  -f sha="<head_sha>"
+# Chỉ xóa nhánh remote nếu repo chưa bật delete_branch_on_merge=true:
+# gh api "repos/<owner>/<repo>" --jq '.delete_branch_on_merge'
 ```
