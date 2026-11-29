@@ -1,5 +1,38 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #935`
-## Docs(knowledge): Option 3 (`NO-GO`) Grok Claude Routing Research & M80 Gemini Thinking Learnings
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #937`
+## Fix(harness): Structured `updates.jsonl` Failure Classification, Cooldown Visibility & Dynamic `status.json`
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#937](https://github.com/vvChu/ccba-agent-platform/pull/937) (`e6a0664d1e852538ac6c8ddee91968e2703a7508`, hợp nhất `2026-11-29T10:01:14Z`) | **Branch:** `fix/peer-failover-json-observability` (`3fe0b1f7` + `c93f9e73`, đã xóa local & remote) | **Base:** `de082d66`
+> **Trạng thái chung:** ✅ **PR #937 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `31.05s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, POST-IMPL `arch_audit` (`5b9e583a`, `APPROVE`, `risk: 2`, `0` blocking) + `C-01`/`C-02`/`C-03` HARDENING, `mypy` `0` ERRORS (`111` files), `door-triage` PASS (`ONE_WAY_DOOR`, `tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#937`
+
+| Thành Phần | Tệp Thay Đổi (`12` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Structured `updates.jsonl` & Anti-False-Positive (`Q1`)** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py) (`618/800` LOC) | Thay `_read_session_updates_tail` bằng `UpdatesFailureSignals` + `6` helper `<= 50` LOC (`_clean_error_message`, `_read_jsonl_tail_events` đọc `"rb"` + `seek` + `readline()` `131_072` B + `errors="replace"` + guard `isinstance(params, dict)` `C-01`, `_slice_current_turn`, `_safe_int` `C-02`, `_extract_wasted_usage`, `_signals_from_turn_events`); cô lập lượt hiện tại, allowlist `turn_completed`/`retry_state(exhausted)`, bỏ regex `stdout` tự do + hỗ trợ JSON envelope `stopReason`/`error`, parse `updates.jsonl` 1 lần và log `wasted <N> tok / $<cost>`. | Verified |
+| **2. Verdict Aliases, Prompts & `--dry-run` (`Q2`)** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py) (`761/800` LOC), [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py) (`749/800` LOC) | Thêm `"REVISE_IMPL"`/`"REVISE_CODE"` $\to$ `"REVISE_PLAN"` vào `_VERDICT_ALIASES` (giữ nguyên `VerdictType`); thêm chỉ thị read-only & `telemetry.session_id` vào `AUDIT_BASE_SYSTEM_PROMPT` / `SYNTHESIS_FALLBACK_PROMPT` (+ `REJECT_PLAN`); tách `_apply_local_size_guard` (pure), log `[PEER-COOLDOWN]` tại `prepare_invoke_context`, tách `_print_dry_run_filter_lines` hiển thị `Size-Guard Dropped`, `Active Cooldowns`, `Effective Chain`. | Verified |
+| **3. Dynamic `status.json` & `CombinedTelemetry` (`Q3`)** | [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py) (`766/800` LOC), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py) (`787/800` LOC) | `_build_latest_verdict` đọc an toàn `getattr(verdict.telemetry, "primary_model", None)` (xử lý `CombinedTelemetry`) + thêm `"model"`; `_format_peer_auditor_name` đổi nhãn hiển thị `peers.grok.name` (`COND-08`) sang `"Peer Auditor & Gatekeeper (<model>)"` hoặc `"Peer Auditor & Gatekeeper"`; giữ nguyên `PeerVerdictTelemetry` (`extra="forbid"`) và `turn_count`. | Verified |
+| **4. Tests & Decision Log** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py), [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py), [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py), [`test_peer_telemetry.py`](../../../packages/ccba-harness/tests/test_peer_telemetry.py), [`2026-11-29_peer_failover_json_classification_and_observability_grilling_resolution.md`](../decisions/2026-11-29_peer_failover_json_classification_and_observability_grilling_resolution.md), [`index.md`](../index.md), [`log.md`](../log.md) | Bổ sung `7` nhóm regression tests + `C-01`/`C-02`/`C-03` edge-case tests (`6ceda4d2`/`b7262ad9`, adversarial false-positive, turn-scoping, oversized single-line fallback, `REVISE_IMPL`, `[PEER-COOLDOWN]`/`--dry-run`, `CombinedTelemetry` & `status.json`) và cập nhật LLM-Wiki. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Phản biện Kế hoạch & Kiểm toán Hậu Triển Khai Chéo Họ (`claude-opus-5-5-high [FALLBACK]`):**
+  - Plan Audit: Pass 1 (`0a4f0b64`, `REVISE` `3` blocking `COND-01..03` + `COND-04..09`) $\to$ Pass 2 (`5fbcaa4d`, **`APPROVE_PLAN`**, `risk: 2`, `0` blocking, `COND-P2-01..04`).
+  - Post-Impl `arch_audit` (`resume_session_id: "new"` trên `3fe0b1f7`): `5b9e583a-9c2b-402c-88ff-1cfe5c065616`, **`APPROVE`** (`risk_score: 2`, `0` blocking, `[PEER-COOLDOWN]` xác nhận trực tiếp trên `stderr`, `total_tokens: 226792`, `cost_usd: $0.5965`). Đã vá bổ sung `C-01`/`C-02`/`C-03` tại `c93f9e73`.
+- **Shift-Left & Scoped Verification (`c93f9e73`):** `verify-patch --preset code --target packages/ccba-harness`: **4/4 PASS** (`ruff check`, `ruff format --check`, `mypy` `0` errors / `111` files, `pytest packages/ccba-harness/tests -q`); `verify-patch --preset code`: **3/3 PASS** (`31.08s`); `check_ast_function_length` (`<= 50` LOC) & `check_module_size_budget` (`<= 800` LOC): **PASS**; `sanitize_review_diff.py --check`: `[PASS]`; `compile_catalog.py --check`: `[OK]`; `check_dependency_contracts.py` (`569` files): **PASS**; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-937` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): **PASS** (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.32s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.24s`, `ccba-legal-intel` `49.96s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.07s`, `ccba-pdf-prep` `9.74s`, `ccba-qc-core` `1.20s`, `mdconverter` `2.31s`, `scripts` `17.06s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `31.05s`**).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --pr 937`: Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check`: `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #935`
+### Docs(knowledge): Option 3 (`NO-GO`) Grok Claude Routing Research & M80 Gemini Thinking Learnings
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#935](https://github.com/vvChu/ccba-agent-platform/pull/935) (`74fe0de60828c08f3cb34015374620f991e1ee37`, hợp nhất `2026-11-29T08:44:22Z`) | **Branch:** `docs/gateway-404-500-research-and-learnings` (`d60f6b51` + `8173b67d`, đã xóa local & remote) | **Base:** `c47d0a30`
 > **Trạng thái chung:** ✅ **PR #935 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.92s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, `door-triage` PASS (`TWO_WAY_DOOR`, `tradeoff_card_valid: true`), `wiki_health_linter.py` 100% PASS, `compact_session_learnings.py` `9.83 KB <= 10.0 KB`, `compile_catalog.py --check` `[OK]`**
