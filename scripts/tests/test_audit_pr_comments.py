@@ -11,6 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from scripts.validation.audit_pr_comments import (
+    _is_graphql_transient_error,
+    _parse_github_repo_from_remote,
     audit_pull_request,
     fetch_inline_comments,
     fetch_pr_overview,
@@ -526,6 +528,161 @@ class TestAuditPRComments(unittest.TestCase):
         code_act, res_act = audit_pull_request(929)
         self.assertEqual(code_act, 1)
         self.assertEqual(res_act["status"], "CHANGES_RECOMMENDED")
+
+    def test_cli_help_flags_exit_zero_and_print_usage(self):
+        """-h and --help print usage and exit 0, while '--pr --help' fails closed."""
+        for flag_argv in (
+            ["audit_pr_comments.py", "--help"],
+            ["audit_pr_comments.py", "-h"],
+            ["audit_pr_comments.py", "--pr", "123", "--help"],
+        ):
+            stdout_buf = io.StringIO()
+            stderr_buf = io.StringIO()
+            with (
+                self.subTest(argv=flag_argv),
+                patch("sys.argv", flag_argv),
+                patch("sys.stdout", stdout_buf),
+                patch("sys.stderr", stderr_buf),
+                self.assertRaises(SystemExit) as cm,
+            ):
+                audit_main()
+            self.assertEqual(cm.exception.code, 0)
+            self.assertIn("usage: audit_pr_comments.py", stdout_buf.getvalue())
+            self.assertIn("--require-review", stdout_buf.getvalue())
+            self.assertIn("exit codes:", stdout_buf.getvalue())
+            self.assertEqual(stderr_buf.getvalue(), "")
+
+        with self.assertRaises(ValueError):
+            parse_cli_options(["--pr", "--help"])
+
+    def test_parse_github_repo_from_remote_variants(self):
+        """Extract owner/repo from HTTPS/SSH GitHub remotes and fail closed on invalid URLs."""
+        valid = [
+            "https://github.com/vvChu/ccba-agent-platform.git",
+            "https://github.com/vvChu/ccba-agent-platform",
+            "https://github.com/vvChu/ccba-agent-platform/",
+            "git@github.com:vvChu/ccba-agent-platform.git",
+            "ssh://git@github.com/vvChu/ccba-agent-platform.git",
+        ]
+        for url in valid:
+            with self.subTest(url=url):
+                self.assertEqual(_parse_github_repo_from_remote(url), "vvChu/ccba-agent-platform")
+
+        for bad_url in ("", "https://gitlab.com/vvChu/repo.git", "https://github.com/onlyowner"):
+            with self.subTest(bad_url=bad_url), self.assertRaises(RuntimeError):
+                _parse_github_repo_from_remote(bad_url)
+
+    def test_is_graphql_transient_error_precision(self):
+        """Transient error matcher triggers on 502/503/504/gateway timeouts, not PR #504 or 404."""
+        self.assertTrue(_is_graphql_transient_error(RuntimeError("HTTP 504: Gateway Timeout")))
+        self.assertTrue(_is_graphql_transient_error(RuntimeError("HTTP 502 Bad Gateway")))
+        self.assertTrue(_is_graphql_transient_error(RuntimeError("GraphQL request timeout")))
+        self.assertFalse(_is_graphql_transient_error(RuntimeError("HTTP 404: Not Found")))
+        self.assertFalse(_is_graphql_transient_error(RuntimeError("PR #504 not found")))
+
+    @patch("scripts.validation.audit_pr_comments.run_command")
+    def test_get_current_pr_number_graphql_504_rest_fallback(self, mock_run):
+        """Fallback to REST pulls endpoint on GraphQL 504 and URL-encode slashes in branch."""
+        calls: list[list[str]] = []
+
+        def side_effect(cmd: list[str]) -> str:
+            calls.append(cmd)
+            if cmd[:3] == ["gh", "pr", "view"]:
+                raise RuntimeError("Command gh failed: HTTP 504: Gateway Timeout")
+            if cmd == ["git", "branch", "--show-current"]:
+                return "fix/issue-943-rest"
+            if cmd == ["git", "remote", "get-url", "origin"]:
+                return "https://github.com/vvChu/ccba-agent-platform.git"
+            if cmd[:3] == ["gh", "api", "--paginate"]:
+                return '[{"number": 943}]'
+            raise AssertionError(f"Unexpected command: {cmd}")
+
+        mock_run.side_effect = side_effect
+        with patch("sys.argv", ["audit_pr_comments.py"]):
+            self.assertEqual(get_current_pr_number(), 943)
+        self.assertIn(
+            "repos/vvChu/ccba-agent-platform/pulls?state=open&head=vvChu:fix%2Fissue-943-rest",
+            calls[-1],
+        )
+
+        # Empty REST result -> 0 without --repo, RuntimeError with --repo
+        def empty_rest(cmd: list[str]) -> str:
+            if cmd[:3] == ["gh", "pr", "view"]:
+                raise RuntimeError("HTTP 504: Gateway Timeout")
+            if cmd == ["git", "branch", "--show-current"]:
+                return "main"
+            if cmd == ["git", "remote", "get-url", "origin"]:
+                return "git@github.com:vvChu/ccba-agent-platform.git"
+            return "[]"
+
+        mock_run.side_effect = empty_rest
+        with patch("sys.argv", ["audit_pr_comments.py"]):
+            self.assertEqual(get_current_pr_number(), 0)
+        with (
+            patch("sys.argv", ["audit_pr_comments.py", "--repo", "vvChu/ccba-agent-platform"]),
+            self.assertRaises(RuntimeError),
+        ):
+            get_current_pr_number()
+
+        # Detached HEAD -> fail closed RuntimeError
+        def detached_head(cmd: list[str]) -> str:
+            if cmd[:3] == ["gh", "pr", "view"]:
+                raise RuntimeError("HTTP 504: Gateway Timeout")
+            if cmd == ["git", "branch", "--show-current"]:
+                return ""
+            raise AssertionError(f"Should not reach {cmd}")
+
+        mock_run.side_effect = detached_head
+        with patch("sys.argv", ["audit_pr_comments.py"]), self.assertRaises(RuntimeError):
+            get_current_pr_number()
+
+        # Non-transient error -> do not fall back to git/REST
+        mock_run.side_effect = RuntimeError("Command gh failed: PR #504 not found")
+        with patch("sys.argv", ["audit_pr_comments.py"]), self.assertRaises(RuntimeError):
+            get_current_pr_number()
+        self.assertEqual(mock_run.call_args[0][0][:3], ["gh", "pr", "view"])
+
+    @patch("scripts.validation.audit_pr_comments.run_command")
+    def test_fetch_pr_overview_graphql_504_rest_fallback_and_audit(self, mock_run):
+        """fetch_pr_overview falls back to REST endpoints on 504 and integrates with audit_pull_request."""
+
+        def rest_clean(cmd: list[str]) -> str:
+            if cmd[:3] == ["gh", "pr", "view"]:
+                raise RuntimeError("Command gh failed: HTTP 504: Gateway Timeout")
+            if cmd == ["gh", "api", "repos/:owner/:repo/pulls/943"]:
+                return '{"number": 943, "state": "open", "title": "Fix 504", "requested_reviewers": []}'
+            if cmd == ["gh", "api", "--paginate", "repos/:owner/:repo/pulls/943/reviews"]:
+                return '[{"id": 1, "user": {"login": "coderabbitai[bot]"}, "state": "COMMENTED", "body": "Actionable comments posted: 0"}]'
+            if cmd == ["gh", "api", "--paginate", "repos/:owner/:repo/issues/943/comments"]:
+                return "[]"
+            if cmd == ["gh", "api", "--paginate", "repos/:owner/:repo/pulls/943/comments"]:
+                return "[]"
+            raise AssertionError(f"Unexpected command: {cmd}")
+
+        mock_run.side_effect = rest_clean
+        code, res = audit_pull_request(943)
+        self.assertEqual(code, 0)
+        self.assertEqual(res["status"], "CLEAN")
+        self.assertEqual(res["reviews_count"], 1)
+
+        def rest_pending(cmd: list[str]) -> str:
+            if cmd[:3] == ["gh", "pr", "view"]:
+                raise RuntimeError("HTTP 504: Gateway Timeout")
+            if cmd == ["gh", "api", "repos/vvChu/idop-ccba-way/pulls/77"]:
+                return (
+                    '{"number": 77, "state": "open", "title": "Wave 13", '
+                    '"requested_reviewers": [{"login": "copilot-pull-request-reviewer"}]}'
+                )
+            if cmd == ["gh", "api", "--paginate", "repos/vvChu/idop-ccba-way/pulls/77/reviews"]:
+                return "[]"
+            if cmd == ["gh", "api", "--paginate", "repos/vvChu/idop-ccba-way/issues/77/comments"]:
+                return "[]"
+            raise AssertionError(f"Unexpected command: {cmd}")
+
+        mock_run.side_effect = rest_pending
+        code_p, res_p = audit_pull_request(77, repo="vvChu/idop-ccba-way")
+        self.assertEqual(code_p, 2)
+        self.assertEqual(res_p["status"], "PENDING")
 
 
 if __name__ == "__main__":

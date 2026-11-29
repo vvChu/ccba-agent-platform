@@ -16,9 +16,36 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 _REPO_PATTERN = re.compile(r"^[\w.-]+/[\w.-]+$")
+_REMOTE_SLUG_RE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+)$", re.IGNORECASE)
 _ACTIONABLE_CODERABBIT_RE = re.compile(r"actionable comments posted:\s*[1-9]\d*", re.IGNORECASE)
+_GRAPHQL_TRANSIENT_RE = re.compile(
+    r"(?:\bhttp\s*(?:502|503|504)\b"
+    r"|\b(?:502|503|504)\b[^\n]*(?:gateway|unavailable|timeout)"
+    r"|gateway\s+timeout"
+    r"|bad\s+gateway"
+    r"|service\s+unavailable"
+    r"|graphql[^\n]*timeout"
+    r"|timeout[^\n]*graphql)",
+    re.IGNORECASE,
+)
+_CLI_HELP_TEXT = """usage: audit_pr_comments.py [-h] [--pr PR_NUMBER | PR_NUMBER] [--repo OWNER/REPO] [--require-review]
+
+Audit CodeRabbit and GitHub Copilot reviews and comments on a Pull Request.
+
+options:
+  -h, --help            show this help message and exit
+  --pr PR_NUMBER        Pull Request number (or pass PR_NUMBER positionally)
+  -R, --repo OWNER/REPO Target GitHub repository slug (e.g. vvChu/ccba-agent-platform)
+  --require-review      Exit with code 3 when 0 AI reviews/comments are found
+
+exit codes:
+  0  CLEAN, no active PR detected, or NO_AI_REVIEW (advisory)
+  1  CHANGES_RECOMMENDED, FETCH_ERROR, or invalid CLI usage
+  2  PENDING AI review request
+  3  NO_AI_REVIEW when --require-review is set"""
 
 
 def run_command(cmd: list[str]) -> str:
@@ -86,6 +113,9 @@ def _parse_cli_tokens(
         elif arg == "--require-review" and allow_require_review:
             require_review = True
             idx += 1
+        elif arg in ("-h", "--help"):
+            print(_CLI_HELP_TEXT)
+            raise SystemExit(0)
         elif arg.startswith("-"):
             raise ValueError(f"Unknown option: {arg}")
         else:
@@ -103,6 +133,54 @@ def parse_cli_args(argv: Sequence[str] | None = None) -> tuple[int | None, str |
     """Parse --pr / positional PR number and optional --repo / -R slug from CLI arguments."""
     pr_number, repo, _ = _parse_cli_tokens(argv, allow_require_review=False)
     return pr_number, repo
+
+
+def _is_graphql_transient_error(exc: Exception) -> bool:
+    """Return True when a gh CLI failure reflects a transient GraphQL gateway/timeout error."""
+    return bool(_GRAPHQL_TRANSIENT_RE.search(str(exc)))
+
+
+def _parse_github_repo_from_remote(remote_url: str) -> str:
+    """Extract and validate GitHub 'owner/repo' slug from an HTTPS or SSH remote URL."""
+    cleaned = remote_url.strip().rstrip("/")
+    if cleaned.endswith(".git"):
+        cleaned = cleaned[:-4]
+    match = _REMOTE_SLUG_RE.search(cleaned)
+    if not match:
+        raise RuntimeError(f"Unable to parse GitHub owner/repo from remote URL: {remote_url!r}")
+    return _validate_repo_slug(match.group(1))
+
+
+def _resolve_branch_and_repo_for_rest(repo: str | None) -> tuple[str, str]:
+    """Resolve current git branch and target 'owner/repo' slug without GraphQL."""
+    branch = run_command(["git", "branch", "--show-current"])
+    if not branch:
+        raise RuntimeError("Cannot resolve PR via REST fallback on detached HEAD.")
+    slug = (
+        _validate_repo_slug(repo)
+        if repo
+        else _parse_github_repo_from_remote(run_command(["git", "remote", "get-url", "origin"]))
+    )
+    return branch, slug
+
+
+def _get_pr_number_via_rest(repo: str | None = None) -> int:
+    """Resolve active open PR number for the current branch via GitHub REST API."""
+    branch, slug = _resolve_branch_and_repo_for_rest(repo)
+    owner, _ = slug.split("/", 1)
+    head_param = quote(f"{owner}:{branch}", safe=":")
+    raw = run_command(
+        ["gh", "api", "--paginate", f"repos/{slug}/pulls?state=open&head={head_param}"]
+    )
+    pulls = _decode_paginated_json_array(raw)
+    if not pulls:
+        if not repo:
+            return 0
+        raise RuntimeError(f"No open pull requests found via REST for {owner}:{branch} in {slug}.")
+    pr_num = pulls[0].get("number")
+    if isinstance(pr_num, bool) or not isinstance(pr_num, int) or pr_num <= 0:
+        raise RuntimeError(f"Unexpected REST pull request payload: {pulls[0]!r}")
+    return pr_num
 
 
 def get_current_pr_number(repo: str | None = None, pr_number: int | None = None) -> int:
@@ -123,6 +201,8 @@ def get_current_pr_number(repo: str | None = None, pr_number: int | None = None)
     except RuntimeError as exc:
         if not effective_repo and "no pull requests found" in str(exc).lower():
             return 0
+        if _is_graphql_transient_error(exc):
+            return _get_pr_number_via_rest(effective_repo)
         raise
     if out.isdigit() and int(out) > 0:
         return int(out)
@@ -172,13 +252,48 @@ def _decode_paginated_json_array(raw: str) -> list[dict[str, Any]]:
     return items
 
 
+def _fetch_pr_overview_via_rest(pr_number: int, repo: str | None = None) -> dict[str, Any]:
+    """Fetch PR overview (review requests, reviews, issue comments) via GitHub REST API."""
+    prefix = f"repos/{repo}" if repo else "repos/:owner/:repo"
+    pr_raw = run_command(["gh", "api", f"{prefix}/pulls/{pr_number}"])
+    if not pr_raw:
+        raise RuntimeError("Empty JSON response from gh api pulls")
+    try:
+        pr_obj = json.loads(pr_raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Invalid JSON from gh api pulls: {exc}") from exc
+    if not isinstance(pr_obj, dict):
+        raise RuntimeError("Unexpected non-object JSON from gh api pulls")
+
+    reviews = _decode_paginated_json_array(
+        run_command(["gh", "api", "--paginate", f"{prefix}/pulls/{pr_number}/reviews"])
+    )
+    comments = _decode_paginated_json_array(
+        run_command(["gh", "api", "--paginate", f"{prefix}/issues/{pr_number}/comments"])
+    )
+    requested = pr_obj.get("requested_reviewers")
+    return {
+        "reviewRequests": requested if isinstance(requested, list) else [],
+        "reviews": reviews,
+        "comments": comments,
+        "state": str(pr_obj.get("state", "")).upper(),
+        "title": str(pr_obj.get("title", "")),
+        "number": pr_obj.get("number", pr_number),
+    }
+
+
 def fetch_pr_overview(pr_number: int, repo: str | None = None) -> dict[str, Any]:
     """Fetch PR review requests, reviews, and top-level comments (fail-closed)."""
     cmd = ["gh", "pr", "view", str(pr_number)]
     if repo:
         cmd.extend(["--repo", repo])
     cmd.extend(["--json", "reviewRequests,reviews,comments,state,title,number"])
-    raw = run_command(cmd)
+    try:
+        raw = run_command(cmd)
+    except RuntimeError as exc:
+        if _is_graphql_transient_error(exc):
+            return _fetch_pr_overview_via_rest(pr_number, repo=repo)
+        raise
     if not raw:
         raise RuntimeError("Empty JSON response from gh pr view")
     try:
