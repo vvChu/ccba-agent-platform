@@ -165,7 +165,8 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
     active_profile = args.profile or (envelope.profile if envelope else None)
     spec = _peer.PROFILE_SPECS.get(str(active_profile), _peer.DEFAULT_GROK_SPEC)
-    model = _peer._resolve_target_models(args.model, args.tier, spec)[0]
+    models = _peer._resolve_target_models(args.model, args.tier, spec)
+    model = models[0]
     opts = _peer._resolve_grok_profile_options(
         spec,
         envelope,
@@ -197,6 +198,7 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     out_p = Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name)
     print(f"[DRY-RUN] Profile: {active_profile}")
     print(f"[DRY-RUN] Model: {model}")
+    print(f"[DRY-RUN] Fallback Chain: {' -> '.join(models)}")
     print(f"[DRY-RUN] Max Turns: {opts['max_turns']}")
     print(f"[DRY-RUN] Expected Output: {out_p}")
     print(f"[DRY-RUN] Command: {' '.join(cmd)}")
@@ -357,15 +359,27 @@ def run_peer_dispatch_cli(args_list: Sequence[str] | None = None) -> int:
             prompt_path, args.root, args.verify_preset, args.keep_backups, args.profile
         )
     print("[OK] Peer dispatch completed successfully with valid verdict.")
-    _print_dispatch_verdict_summary(prompt_path, args.output_file)
+    _print_dispatch_verdict_summary(
+        prompt_path, args.output_file, profile=args.profile, model=args.model
+    )
     return 0
 
 
 def _print_dispatch_verdict_summary(
-    prompt_path: Path, output_file: str | Path | None = None
+    prompt_path: Path,
+    output_file: str | Path | None = None,
+    profile: str | None = None,
+    model: str | None = None,
 ) -> None:
-    """Prints a concise one-line summary of verdict, risk, conditions, and session ID to stdout."""
-    from ccba_harness.peer import parse_envelope_from_md, parse_verdict_from_md, safe_read_and_hash
+    """Prints a concise one-line summary of verdict, risk, conditions, model, and session ID."""
+    from ccba_harness._peer_failover import format_summary_model_suffix
+    from ccba_harness.peer import (
+        DEFAULT_GROK_SPEC,
+        PROFILE_SPECS,
+        parse_envelope_from_md,
+        parse_verdict_from_md,
+        safe_read_and_hash,
+    )
 
     prompt_content, _ = safe_read_and_hash(prompt_path)
     envelope = parse_envelope_from_md(prompt_content or "", prompt_path=prompt_path)
@@ -383,9 +397,19 @@ def _print_dispatch_verdict_summary(
         return
     blocking_count = sum(1 for c in verdict.conditions if c.blocking)
     sess_id = getattr(verdict.telemetry, "session_id", "none") if verdict.telemetry else "none"
+    actual_model = (
+        str(getattr(verdict.telemetry, "primary_model", "unknown") or "unknown")
+        if verdict.telemetry
+        else "unknown"
+    )
+    eff_prof = str(profile or (envelope.profile if envelope else "") or "").strip()
+    expected_primary = str(
+        model or PROFILE_SPECS.get(eff_prof, DEFAULT_GROK_SPEC).get("model") or ""
+    )
+    suffix = format_summary_model_suffix(actual_model, expected_primary)
     print(
         f"[PEER-SUMMARY] Verdict: {verdict.verdict} | Risk: {verdict.risk_score} | "
-        f"Blocking Conditions: {blocking_count} | Session ID: {sess_id}"
+        f"Blocking Conditions: {blocking_count} | Session ID: {sess_id}{suffix}"
     )
 
 

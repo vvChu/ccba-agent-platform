@@ -50,15 +50,21 @@ output_path: ".md/peer_exchange/grok_review_peer_coordination_sync_plan.md"
 
 Lệnh dispatch Grok CLI thực tế (chọn `profile` theo bảng chuẩn `peer.PROFILE_SPECS` dưới đây):
 
-| Việc | Profile | Model | Trần |
+| Việc | Profile | Model & Chuỗi Fallback 4 Tầng (`fallback_models`) | Trần |
 |---|---|---|---|
-| Plan lớn | `audit_plan` | `grok-4.7` (`xhigh`) | 9 turns, 900s |
-| Kiến trúc vừa | `arch_audit` | `grok-4.7` (`xhigh`) | 8 turns, 600s |
-| Nghiệm thu vòng 2 | `signoff_diff` | `grok-4.7` (`high`), `fork_session` | 8 turns, 600s |
-| Review code chéo họ | `code_review` | `grok-4.7` (`high`) | 8 turns, 600s |
-| Audit khép kín (diff $\le 100$ LOC, $\le 3$ tệp) | `audit_direct` | `grok-4.7` (`high`), `--no-tools` | 3 turns, 120s |
+| Plan lớn | `audit_plan` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` $\to$ `qwen-local` | 9 turns, 900s |
+| Kiến trúc vừa | `arch_audit` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` $\to$ `qwen-local` | 8 turns, 600s |
+| Nghiệm thu vòng 2 | `signoff_diff` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-hydrogen-xhigh` $\to$ `local-coder` (`fork_session`) | 8 turns, 600s |
+| Review code chéo họ | `code_review` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-hydrogen-xhigh` $\to$ `local-coder` | 8 turns, 600s |
+| Audit khép kín (diff $\le 100$ LOC, $\le 3$ tệp) | `audit_direct` | `grok-4.7` $\to$ `claude-opus-4-6` $\to$ `gemini-38-flash` $\to$ `local-coder` (`--no-tools`) | 3 turns, 120s |
+| Spec lớn (fail-closed) | `deep_spec_audit` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` *(không fallback local)* | 25 turns, 900s |
 
-Các profile còn lại (`patch_fast`, `deep_spec_audit`, `agentic_code`) xem chi tiết tại `docs/rules/execution_coordination_guardrails.md` (§20.1); khi thông số lệch nhau thì `peer.PROFILE_SPECS` là SSOT.
+Các profile còn lại (`patch_fast`: `qwen-local -> gemini-38-flash -> claude-sonnet-4-6`, `agentic_code`: `claude-sonnet-4-6 -> claude-opus-4-6 -> local-coder`) xem chi tiết tại [`docs/rules/execution_coordination_guardrails.md`](../docs/rules/execution_coordination_guardrails.md) (§20.1); khi thông số lệch nhau thì `peer.PROFILE_SPECS` là SSOT.
+
+### 3.1. Failover 4 Tầng Chéo Họ, Quota Cooldown & Observability
+- **Selective Quota Cooldown (`~/.grok/.ccba_quota_cooldown.json`):** Chỉ ghi cooldown (`CCBA_PEER_COOLDOWN_TTL`, mặc định `1800s`, override đường dẫn bằng `CCBA_PEER_COOLDOWN_FILE`) khi phát hiện lỗi hạn ngạch (`QUOTA_EXHAUSTED` / `rate_limit` / `429`) từ `stderr`, `stdout` hoặc 64 KB cuối của `updates.jsonl`. Áp dụng fail-open nếu toàn bộ ứng viên đang cooldown; bỏ qua cooldown khi truyền `--model` tường minh hoặc `CCBA_PEER_IGNORE_COOLDOWN=1`.
+- **Ngưỡng Prompt Local (`CCBA_PEER_LOCAL_PROMPT_MAX_BYTES`):** Tự động bỏ qua Tier 4 (`qwen-local` / `local-coder`) nếu prompt vượt `40960` bytes (40 KB), trừ khi chỉ định `--model` tường minh (`deep_spec_audit` luôn fail-closed ở Tier 3).
+- **Observability & Same-Family Advisory:** `[PEER-SUMMARY]` in kèm `Model: <model> [FALLBACK] [SAME-FAMILY]`; `--dry-run` hiển thị `Fallback Chain`. Nếu fallback hạ xuống `gemini-*`, harness tự gắn `COND-SAME-FAMILY-REVIEW (blocking: false)`. Khi `grok usage` báo `reasoningTokens: 0` dưới `high`/`xhigh`, `recover_session_reasoning_tokens` quét ngược `chat_history.jsonl` (tới ranh giới `user` gần nhất) để khôi phục token suy luận thực (ngưỡng $\ge 50$).
 
 ```bash
 # 1. Pass 1 — Thẩm định Kế hoạch (phiên mới):

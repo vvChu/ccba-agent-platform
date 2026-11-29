@@ -271,7 +271,6 @@ def _run_co_review_workers(
         spec = PROFILE_SPECS.get(p_name, {})
         ok = _peer_mod.invoke_grok_cli(
             prompt_path=p_prompt,
-            model=spec.get("model"),
             profile=p_name,
             timeout=timeout if timeout is not None else spec.get("timeout"),
             worktree=worktree,

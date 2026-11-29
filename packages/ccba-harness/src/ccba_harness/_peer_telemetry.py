@@ -62,8 +62,10 @@ def _is_degraded_reasoning(expected_effort: str | None, reasoning_tokens: int) -
     return bool(expected_effort in ("high", "xhigh") and reasoning_tokens <= 0)
 
 
-def _enforce_single_verdict_guardrails(verdict: PeerVerdictBlock) -> bool:
-    """Applies degraded reasoning condition and downgrades pass verdicts if blocking conditions exist."""
+def _enforce_single_verdict_guardrails(
+    verdict: PeerVerdictBlock, *, same_family_fallback: bool = False
+) -> bool:
+    """Applies degraded reasoning, same-family advisory, and blocking downgrade guardrails."""
     modified = False
     telemetry = verdict.telemetry
     has_degraded = bool(telemetry and getattr(telemetry, "degraded_reasoning", False))
@@ -77,6 +79,18 @@ def _enforce_single_verdict_guardrails(verdict: PeerVerdictBlock) -> bool:
                 blocking=True,
                 source_profile="telemetry",
                 source_profiles=["telemetry"],
+            )
+        )
+        modified = True
+
+    if same_family_fallback and "COND-SAME-FAMILY-REVIEW" not in existing_cond_ids:
+        verdict.conditions.append(
+            PeerCondition(
+                id="COND-SAME-FAMILY-REVIEW",
+                description="Peer review executed on same-family Gemini fallback model after cross-family providers exhausted/failed.",
+                blocking=False,
+                source_profile="failover",
+                source_profiles=["failover"],
             )
         )
         modified = True
@@ -184,6 +198,12 @@ def _build_telemetry_from_usage_json(
     primary_model = str(s_data.get("primaryModelId") or fallback_model)
     inp, outp = int(s_data.get("inputTokens", 0)), int(s_data.get("outputTokens", 0))
     rsn, cached = int(s_data.get("reasoningTokens", 0)), int(s_data.get("cachedReadTokens", 0))
+    if expected_reasoning_effort in ("high", "xhigh") and last_rsn <= 0:
+        from ._peer_failover import recover_session_reasoning_tokens
+
+        recovered = recover_session_reasoning_tokens(session_id, min_tokens=50)
+        if recovered > 0:
+            last_rsn, rsn = recovered, max(rsn, recovered)
     total = int(s_data.get("totalTokens", inp + outp))
     calls = int(s_data.get("modelCalls", 1))
     cost_usd, mode_typed = _compute_session_cost(s_data, primary_model, inp, outp, cached=cached)
