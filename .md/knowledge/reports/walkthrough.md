@@ -1,5 +1,34 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #941`
-## Fix(harness): Normalize `spoke_name` to Lowercase Slug Across POSIX & Windows Paths
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #944`
+## Fix(release): Add `--help` & GraphQL `504` REST Fallback to `audit_pr_comments` & `ccba-release-feature`
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#944](https://github.com/vvChu/ccba-agent-platform/pull/944) (`a6ae52e43c2d8693316afeac525a9d158252c083`, hợp nhất `2026-11-29T14:06:11Z`, đóng [#943](https://github.com/vvChu/ccba-agent-platform/issues/943)) | **Branch:** `fix/issue-943-audit-pr-rest-fallback` (`d1aae788` + `806ecbad`, đã xóa local & remote) | **Base:** `a55f9407`
+> **Trạng thái chung:** ✅ **PR #944 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.75s`/`31.32s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 944` Exit `0`, `verify-patch --preset skill` `4/4 PASS`, `scripts/tests/` `489 passed, 3 deselected`, `mypy` `0` ERRORS, `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#944`
+
+| Thành Phần | Tệp Thay Đổi (`4` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. CLI `--help` & GraphQL `504` REST Fallback** | [`audit_pr_comments.py`](../../../scripts/validation/audit_pr_comments.py#L184-L207) (`630/800` LOC) | Bổ sung `-h`/`--help` (thoát `0`, giữ fail-closed `--pr --help`); thêm `_is_graphql_transient_error()`, `_parse_github_repo_from_remote()`, `_get_pr_number_via_rest()` (URL-encode `/` thành `%2F`, không dùng `gh repo view`, fail-closed khi detached HEAD/`404`/`PR #504 not found`) và `_fetch_pr_overview_via_rest()` cho `fetch_pr_overview()`. | Verified |
+| **2. Regression Unit Tests** | [`test_audit_pr_comments.py`](../../../scripts/tests/test_audit_pr_comments.py#L533-L686) | Bổ sung 5 unit tests (`24 passed` tổng) kiểm chứng `-h`/`--help`, parse remote HTTPS/SSH, độ chính xác matcher transient error, REST fallback `get_current_pr_number()` và tích hợp end-to-end `fetch_pr_overview()` + `audit_pull_request()` khi GraphQL `HTTP 504`. | Verified |
+| **3. Skill & Reference REST Fallback 504** | [`SKILL.md`](../../../.agents/skills/ccba-release-feature/SKILL.md#L66-L135) (`v1.3.10`, `3,535/4,000` tok) & [`release_scripts_and_recovery.md`](../../../.agents/skills/ccba-release-feature/references/release_scripts_and_recovery.md#L79-L132) | Bổ sung hướng dẫn REST fallback đồng bộ (không Bashism `$(...)`) cho phát hiện PR, tạo PR idempotent (`GET` trước `POST` + assignee), kiểm tra `check-runs`/`status` fail-closed và merge PR tuân thủ `RULE-2.21`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Scoped Verification (`d1aae788` / `806ecbad`):** `verify-patch --preset skill`: **4/4 PASS** (`4208.8 ms`); `pytest scripts/tests/ -q`: **`489 passed, 3 deselected` (`16.28s`)** (`test_audit_pr_comments.py`: **`24 passed`**); `ruff check` & `ruff format --check`: **PASS**; `mypy scripts/validation/audit_pr_comments.py`: **`0` errors**; `validate_skills.py --file .agents/skills/ccba-release-feature/SKILL.md`: **PASS** (`3,535 <= 4,000` tokens); `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-944` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): **PASS** (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.52s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.15s`, `ccba-legal-intel` `50.17s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.35s`, `ccba-ooxml` `6.92s`, `ccba-pdf-prep` `9.73s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.41s`, `scripts` `16.92s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `30.75s`** / `31.32s` tổng).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --pr 944`: Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check`: `[OK]` và Issue `#943` `CLOSED` (đã gỡ nhãn `in-progress`).
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #941`
+### Fix(harness): Normalize `spoke_name` to Lowercase Slug Across POSIX & Windows Paths
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#941](https://github.com/vvChu/ccba-agent-platform/pull/941) (`de6c0e727d84eb24bc460cd3eb9c84f0761ac2fd`, hợp nhất `2026-11-29T11:43:14Z`) | **Branch:** `fix/peer-spoke-name-slug-normalization` (`e6c8e1ed` + `46c4eec8`, đã xóa local & remote) | **Base:** `6b79e7fb`
 > **Trạng thái chung:** ✅ **PR #941 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `31.01s`/`31.57s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 941` Exit `0`, `verify-patch --preset code` `4/4 PASS`, `pytest` (`test_peer.py` + `test_peer_dispatch_cli.py`) `64 passed`, `mypy` `0` ERRORS (`111` files), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
