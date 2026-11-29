@@ -2137,7 +2137,7 @@ def test_sanitize_spoke_slug_lowercase_and_windows_paths(tmp_path: Path) -> None
 
     assert _sanitize_spoke_slug("IDOP-CCBA-WAY") == "idop-ccba-way"
     assert _sanitize_spoke_slug("My_Spoke") == "my_spoke"
-    assert _sanitize_spoke_slug(r"C:\Users\vvc\IDOP-CCBA-WAY\\") == "idop-ccba-way"
+    assert _sanitize_spoke_slug(r"D:\dev\IDOP-CCBA-WAY\\") == "idop-ccba-way"
     assert _sanitize_spoke_slug("/home/vvc/ccba/IDOP-CCBA-WAY/") == "idop-ccba-way"
 
     for invalid in (None, "", "   ", r"C:\\", "C:", "///", ".."):
