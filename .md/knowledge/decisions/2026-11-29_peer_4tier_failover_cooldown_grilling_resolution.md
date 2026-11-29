@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Triển Khai Peer Failover 4 Tầng, Quota Cooldown & Sửa Lỗi `peer-co-review`
 
-> **Ngày chốt Grilling & Triển khai:** `2026-11-29` | **Baseline Hub:** `main` @ `2b09abd4` | **Nhánh:** `feat/peer-4tier-failover-cooldown` | **Trạng thái:** `READY_FOR_COMMIT`
+> **Ngày chốt Grilling & Triển khai:** `2026-11-29` | **Baseline Hub:** `main` @ `2b09abd4` | **Nhánh:** `feat/peer-4tier-failover-cooldown` | **Trạng thái:** `COMPLETED (PR #933 @ d2bf4acc)`
 > **Biên lai Đối soát Seam ([ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md)):**
 > - `ccba-platform find-seam --in prompt,profile --out verdict,telemetry --json` $\rightarrow$ tái sử dụng Seam hiện hữu `ccba_harness.peer` (`0` Public Seam mới, `index_sha256: 29d4ee1aa2efb369ce154585cd65e1c44ec31efed8ec4096a8f603b8944b6c49`)
 > - Các module tác động: [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py), [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py), [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py), [`telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/telemetry.py).

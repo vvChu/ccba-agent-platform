@@ -1,5 +1,37 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #929` (`#928`)
-## Refactor(spoke-sync): Guarded Staged Backup Snapshots & Warn-Only Bootstrap Lockfile Drift
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #933`
+## Feat(harness): 4-Tier Cross-Family Peer Failover, Selective Quota Cooldown & Co-Review Fallback Fix
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#933](https://github.com/vvChu/ccba-agent-platform/pull/933) (`d2bf4acca087ce1793582956be69befa1f9f11b7`, hợp nhất `2026-11-29T07:47:11Z`) | **Branch:** `feat/peer-4tier-failover-cooldown` (`327d0d2a` + `b6908eda`, đã xóa remote) | **Base:** `2b09abd4`
+> **Trạng thái chung:** ✅ **PR #933 MERGED (`--squash`), CROSS-FAMILY PLAN AUDIT (`claude-opus-4-6` 2 Pass `3cb70b2a` $\to$ `1cce1cf9` `APPROVE_PLAN`, `risk_score: 2`, `0` blocking), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.99s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, LIVE CANARY `claude-opus-5-5-high` (`1c2af57c`, `reasoning_tokens: 322`, `degraded_reasoning: false`), `door-triage` PASS (`ONE_WAY_DOOR`, Tradeoff Card Valid), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#933`
+
+| Thành Phần | Tệp Thay Đổi Chính (`16` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Selective Quota Cooldown & Failover Loop** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py) (`385/800` LOC), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py) (`786/800` LOC) | Lưu cooldown chọn lọc tại `~/.grok/.ccba_quota_cooldown.json` (TTL `1800s`, ghi atomic dưới `FileMutexLock`, cô lập dưới `PYTEST_CURRENT_TEST`) chỉ cho lớp lỗi `QUOTA_EXHAUSTED` từ `stderr`/`stdout`/đuôi `64 KB` của `updates.jsonl`; fail-open khi hết ứng viên; bypass khi có `--model` hoặc `CCBA_PEER_IGNORE_COOLDOWN=1`; lọc prompt `> 40,960 B` khỏi Tier 4 local; sửa lệch `cand_sid` vs `eff_sid` trong `_execute_candidate_once` và giữ `_sync_if_peer_exchange_dir` tường minh cho strict `mypy`. | Verified |
+| **2. 4-Tier Cross-Family Profiles & Co-Review Fix** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py) (`754/800` LOC), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py) (`369/800` LOC) | Cấu hình `fallback_models` 4 tầng trên cả `8` `PROFILE_SPECS` (xAI `grok-4.7` $\to$ Anthropic `claude-opus-5-5-high`/`4-6` $\to$ Gemini 4 `carbon`/`hydrogen`/`38-flash` $\to$ Local `qwen-local`/`local-coder`, giữ `deep_spec_audit` fail-closed ở Tier 3); gỡ ép cứng `model=spec.get("model")` trong `_run_co_review_workers`. | Verified |
+| **3. Reasoning Telemetry, Advisory & FinOps** | [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py) (`755/800` LOC), [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py) (`718/800` LOC), [`telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/telemetry.py) (`760/800` LOC) | Thêm `recover_session_reasoning_tokens(min_tokens=50)` quét ngược `chat_history.jsonl` tới ranh giới `user` gần nhất; gắn `COND-SAME-FAMILY-REVIEW (blocking=False)` khi fallback sang `gemini-*`; thêm `[FALLBACK]`/`[SAME-FAMILY]` & `Fallback Chain` (không gắn `[FALLBACK]` giả khi truyền `--model`); bổ sung rate cards `grok`, `opus`, `carbon`/`hydrogen`/`neon`. | Verified |
+| **4. Tests, SOP Guardrails & Decision Log** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py) (`7` tests), [`PEER_HANDSHAKE.md`](../../peer_exchange/PEER_HANDSHAKE.md), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md), [`2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md`](../decisions/2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md) | Phủ test failover, cooldown, `updates.jsonl`, `COND-SAME-FAMILY-REVIEW`, `session_id` parity, CLI tags & rate cards; đồng bộ guardrails (`23,937 <= 24,576 B`) và đăng ký LLM-Wiki [`index.md`](../index.md) / [`log.md`](../log.md). | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Phản biện Kế hoạch Chéo Họ (`claude-opus-4-6`):** Pass 1 (`3cb70b2a`, `REVISE_PLAN`, `2` blocking `COND-01..02` + `COND-03..07`) $\to$ Pass 2 (`1cce1cf9`, **`APPROVE_PLAN`**, `Risk: 2`, `0` blocking, `COND-P2-01..04` tiếp thu 100%).
+- **Live Canary (`claude-opus-5-5-high`):** Tiền triển khai (`d8f30ecf`, `25.06s`) xác nhận `grok usage` trả `reasoningTokens: 0` dù có `type="reasoning"`; hậu triển khai (`1c2af57c-2c1d-4321-8550-6704ae7c7ad4`) khôi phục **`reasoning_tokens: 322`**, `input_tokens: 14838`, `cached_read_tokens: 13964`, `degraded_reasoning: false`, `[PEER-SUMMARY] ... | Model: claude-opus-5-5-high`.
+- **Shift-Left & Scoped Verification:** `verify-patch --preset code`: **3/3 PASSED** (`30690.2 ms`); `mypy`: `Success: no issues found in 7 source files`; `compile_catalog.py --check`: `[OK]`; `check_dependency_contracts.py` (`569` files): PASS; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-933` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): PASS (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.27s`, `ccba-diagram` `0.40s`, `ccba-harness` `13.39s`, `ccba-legal-intel` `48.90s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.35s`, `ccba-ooxml` `6.12s`, `ccba-pdf-prep` `9.68s`, `ccba-qc-core` `1.11s`, `mdconverter` `2.41s`, `scripts` `16.90s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `30.99s`**).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): PASS (`100% Hermetic`).
+- **CI & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --repo vvChu/ccba-agent-platform --pr 933` Exit `0` (CodeRabbit auto-review skipped do repo `<10★`).
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #929` (`#928`)
+### Refactor(spoke-sync): Guarded Staged Backup Snapshots & Warn-Only Bootstrap Lockfile Drift
 
 > **Pull Request Đã Hợp Nhất (`--merge --delete-branch` theo `RULE-2.21`):** [#929](https://github.com/vvChu/ccba-agent-platform/pull/929) (`1e4b5c38623c324c682831012ea8e728fecb02f4`, hợp nhất `2026-11-27T13:46:00Z`) | **Branch:** `refactor/issue-928-skip-noop-backup-bootstrap-drift` (`9bff1fde` + `0828a71a`, đã xóa local & remote) | **Base:** `1918cebd` | **Issue Đã Đóng:** [#928](https://github.com/vvChu/ccba-agent-platform/issues/928) (`CLOSED`, gỡ `in-progress`, `#issuecomment-7219921208`)  
 > **Trạng thái chung:** ✅ **PR #929 MERGED (`--merge`), GROK PLAN AUDIT PASS 3 `APPROVE` (`Risk: 2`, `0` blocking, `25c5bc42`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `31.45s`), `8/8` CI CHECKS PASS, `0` UNRESOLVED PR COMMENTS (`audit_pr_comments.py` Exit `0`), `door-triage` PASS (`ONE_WAY_DOOR`, Tradeoff Card Valid), ALL `verify-ccba-*` `sync_commit` REACHABLE (`git cat-file -e` Exit `0`), `compile_catalog.py --check` `[OK]`, ISSUE #928 CLOSED**
