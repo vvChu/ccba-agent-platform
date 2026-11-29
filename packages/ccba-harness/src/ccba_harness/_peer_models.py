@@ -180,14 +180,17 @@ def _sanitize_optional_id(v: Any) -> str | None:
 
 
 def _sanitize_spoke_slug(v: Any) -> str | None:
-    """Sanitizes spoke_name into a machine-path-free alphanumeric slug."""
+    """Sanitizes spoke_name into a lowercase, machine-path-free alphanumeric slug."""
     if v is None:
         return None
     raw = str(v).strip()
     if not raw:
         return None
-    spoke_base = Path(raw).name if ("/" in raw or "\\" in raw) else raw
-    slug = re.sub(r"[^a-zA-Z0-9_\-]", "", spoke_base).strip()
+    parts = [p for p in re.split(r"[/\\]+", raw) if p]
+    spoke_base = parts[-1] if parts else raw
+    if re.fullmatch(r"[A-Za-z]:", spoke_base):
+        return None
+    slug = re.sub(r"[^a-zA-Z0-9_\-]", "", spoke_base).strip().lower()
     return slug or None
 
 

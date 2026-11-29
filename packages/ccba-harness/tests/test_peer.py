@@ -2129,3 +2129,51 @@ def test_revise_aliases_and_readonly_prompt_directives() -> None:
         assert "telemetry.session_id" in prompt_text
         assert "output_path" in prompt_text
     assert "REJECT_PLAN" in SYNTHESIS_FALLBACK_PROMPT
+
+
+def test_sanitize_spoke_slug_lowercase_and_windows_paths(tmp_path: Path) -> None:
+    """Verify spoke_name normalizes to lowercase slug across POSIX/Windows paths and fails closed."""
+    from ccba_harness._peer_models import _sanitize_spoke_slug, resolve_spoke_slug_from_path
+
+    assert _sanitize_spoke_slug("IDOP-CCBA-WAY") == "idop-ccba-way"
+    assert _sanitize_spoke_slug("My_Spoke") == "my_spoke"
+    assert _sanitize_spoke_slug(r"C:\Users\vvc\IDOP-CCBA-WAY\\") == "idop-ccba-way"
+    assert _sanitize_spoke_slug("/home/vvc/ccba/IDOP-CCBA-WAY/") == "idop-ccba-way"
+
+    for invalid in (None, "", "   ", r"C:\\", "C:", "///", ".."):
+        assert _sanitize_spoke_slug(invalid) is None
+
+    env = PeerPromptEnvelope(
+        request_id="req-slug-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="plan",
+        subject="Slug test",
+        timestamp="2026-11-29T17:48:00+07:00",
+        output_path=".md/peer_exchange/grok_slug.md",
+        spoke_name="IDOP-CCBA-WAY",
+    )
+    assert env.spoke_name == "idop-ccba-way"
+
+    vb = PeerVerdictBlock(
+        request_id="req-slug-001",
+        verdict="APPROVE_PLAN",
+        spoke_name=r"C:\dev\My_Spoke\\",
+    )
+    assert vb.spoke_name == "my_spoke"
+
+    parsed = parse_envelope_from_md(
+        "---\n"
+        "request_id: req-slug-002\n"
+        "spoke_name: IDOP-CCBA-WAY\n"
+        "request_type: plan\n"
+        "subject: Slug parse\n"
+        "---\nBody\n"
+    )
+    assert parsed is not None and parsed.spoke_name == "idop-ccba-way"
+
+    upper_repo = tmp_path / "IDOP-CCBA-WAY"
+    (upper_repo / ".git").mkdir(parents=True)
+    prompt_path = upper_repo / ".md" / "peer_exchange" / "prompt_grok_slug.md"
+    prompt_path.parent.mkdir(parents=True)
+    assert resolve_spoke_slug_from_path(prompt_path) == "idop-ccba-way"
