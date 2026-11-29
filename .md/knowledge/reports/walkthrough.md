@@ -1,5 +1,34 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #933`
-## Feat(harness): 4-Tier Cross-Family Peer Failover, Selective Quota Cooldown & Co-Review Fallback Fix
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #935`
+## Docs(knowledge): Option 3 (`NO-GO`) Grok Claude Routing Research & M80 Gemini Thinking Learnings
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#935](https://github.com/vvChu/ccba-agent-platform/pull/935) (`74fe0de60828c08f3cb34015374620f991e1ee37`, hợp nhất `2026-11-29T08:44:22Z`) | **Branch:** `docs/gateway-404-500-research-and-learnings` (`d60f6b51` + `8173b67d`, đã xóa local & remote) | **Base:** `c47d0a30`
+> **Trạng thái chung:** ✅ **PR #935 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.92s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, `door-triage` PASS (`TWO_WAY_DOOR`, `tradeoff_card_valid: true`), `wiki_health_linter.py` 100% PASS, `compact_session_learnings.py` `9.83 KB <= 10.0 KB`, `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Tài Liệu & Tri Thức — PR `#935`
+
+| Thành Phần | Tệp Thay Đổi (`5` files) | Nội Dung Tri Thức Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Nghiên cứu Option 3 (`NO-GO`)** | [`research-route-grok-claude-via-litellm-8090.md`](../research_and_studies/research-route-grok-claude-via-litellm-8090.md) (`+127`) | Hợp nhất báo cáo `/ccba-research` phản biện kép từ commit `d129ea65`: kết luận **NO-GO** chuyển model Claude trên Grok CLI sang LiteLLM `:8090` vì `:8045` giữ nguyên native Anthropic Messages API + prompt caching và log `0ms GET /` `404` từ `xai_grok_sampler::prewarm` là vô hại. | Verified |
+| **2. Bất biến Active (`RULE-5.8`)** | [`session_learnings.md`](../session_learnings.md#L54) (`10,063` B / `9.83 KB`) | Mở rộng `RULE-5.8 [Think]` ghi nhận cơ chế dùng chung `maxOutputTokens` trên Gemini 3/4, bảng sàn `256/2k/8k/16k/32k`, cấm bơm `minimal` trên Gemini 4, cưỡng chế kép pre-call + deployment, rào guard non-Gemini và đếm `input` cho `/v1/responses`. | Verified |
+| **3. Lưu trữ Hồi cứu (`Mục 80`) & Chỉ mục** | [`session_learnings_history.md`](../archive/session_learnings_history.md#L1709), [`index.md`](../index.md#L98), [`log.md`](../log.md#L5-L8) | Ghi biên bản Mục 80 (404 prewarm + Option 2 `~/.grok/config.toml`, Option 3 `NO-GO`, HTTP 500 `dgx-spark-toolkit@5566135` / `PR #306`), đăng ký báo cáo nghiên cứu vào `index.md` và thêm nhật ký `[synthesize]` `2026-11-29`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Governance Linters:** `compact_session_learnings.py --check --max-size-kb 10.0` (`9.83 KB <= 10.0 KB`, `0` drop rule ID); `wiki_health_linter.py` (`100%` PASS); `check_hardcoded_parameters.py --dir .md/knowledge` (`0 violations`); `validate_docs.py --changed` (exit `0`, `0` hard broken-link error); `sanitize_review_diff.py --base origin/main --head HEAD --check` (`[PASS]`); `verify-patch --preset doc` (`31.2 ms`, PASS); `door-triage` (`TWO_WAY_DOOR`, `tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-935` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): PASS (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.47s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.25s`, `ccba-legal-intel` `50.44s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.02s`, `ccba-pdf-prep` `9.69s`, `ccba-qc-core` `1.15s`, `mdconverter` `2.31s`, `scripts` `16.95s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `30.92s`**).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): PASS (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --repo vvChu/ccba-agent-platform --pr 935` Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check` `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #933`
+### Feat(harness): 4-Tier Cross-Family Peer Failover, Selective Quota Cooldown & Co-Review Fallback Fix
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#933](https://github.com/vvChu/ccba-agent-platform/pull/933) (`d2bf4acca087ce1793582956be69befa1f9f11b7`, hợp nhất `2026-11-29T07:47:11Z`) | **Branch:** `feat/peer-4tier-failover-cooldown` (`327d0d2a` + `b6908eda`, đã xóa remote) | **Base:** `2b09abd4`
 > **Trạng thái chung:** ✅ **PR #933 MERGED (`--squash`), CROSS-FAMILY PLAN AUDIT (`claude-opus-4-6` 2 Pass `3cb70b2a` $\to$ `1cce1cf9` `APPROVE_PLAN`, `risk_score: 2`, `0` blocking), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.99s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, LIVE CANARY `claude-opus-5-5-high` (`1c2af57c`, `reasoning_tokens: 322`, `degraded_reasoning: false`), `door-triage` PASS (`ONE_WAY_DOOR`, Tradeoff Card Valid), `compile_catalog.py --check` `[OK]`**
