@@ -51,7 +51,7 @@
 - **RULE-5.1 [VIP]**:~/.gemini/antigravity/chrome_vip:9222;setDownloadBehavior /json/version(M25).
 - **RULE-5.2 [Win]**:hooks.json {}+IsReadOnly=$true;integration≥60s(M25).
 - **RULE-5.3 [TVPL]**:/,:,-→space(quote_plus,≠IIS %2F,M27).
-- **RULE-5.8 [Think]**:enable_thinking:False/bù max_tokens;local-instruct|local-coder.
+- **RULE-5.8 [Think]**:enable_thinking:False/bù max_tokens;local-instruct|local-coder;G3/4 maxOutputTokens chung→sàn 256/2k/8k/16k/32k(≠minimal G4,kép pre+deploy,guard gemini,đếm /v1/responses input,M80).
 - **RULE-5.9 [vLLM]**:~/.cache/vllm Inductor;--reasoning-parser&--tool-call-parser.
 - **RULE-5.11 [GH/CI]**:gh issue/pr view --json;PATCH body/issues/<id>/labels gh api(≠gh pr edit);.allow_auto_merge;HTTPS .github/workflows/*→gh auth refresh -h github.com -s workflow;CI pend/no checks→schedule(240s→60s)/--watch;pull_request_template.md;gh project field-list;sanitize_review_diff.py --base origin/main --head HEAD --check post-commit(+tests/,≠token/secret env-secret ≥8c cả context);ARM64;--dist=loadfile -n 4(≥25%,0-flake)(M62..79).
 - **RULE-5.12 [Venv]**:Linters/mypy .venv/bin/python;worktree bare CLI→PYTHONPATH=packages/ccba-harness/src;conftest.py miễn --version/--help&-c "import pytest"(M79).
