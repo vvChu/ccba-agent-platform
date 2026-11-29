@@ -37,7 +37,7 @@ from ._peer_failover import (
     populate_diag_out,
     prepare_invoke_context,
     run_candidates_with_failover,
-    sync_peer_exchange_dirs as _sync_if_peer_exchange_dir,
+    sync_peer_exchange_dirs,
 )
 
 # fmt: off
@@ -739,6 +739,11 @@ def _dispatch_grok_candidate(
     )
 
 
+def _sync_if_peer_exchange_dir(directory: Path, extra_dir: Path | None = None) -> None:
+    """Runs best-effort sync cycle when directory is peer_exchange or tracks status.json."""
+    sync_peer_exchange_dirs(directory, extra_dir)
+
+
 def invoke_grok_cli(
     prompt_path: Path,
     model: str | None = None,
@@ -777,5 +782,5 @@ def invoke_grok_cli(
         ),
     )
     if ok:
-        _sync_if_peer_exchange_dir(prompt_path.parent, target_out.parent)
+        sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
     return ok
