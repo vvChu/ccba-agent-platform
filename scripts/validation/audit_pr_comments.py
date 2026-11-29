@@ -169,7 +169,9 @@ def _get_pr_number_via_rest(repo: str | None = None) -> int:
     branch, slug = _resolve_branch_and_repo_for_rest(repo)
     owner, _ = slug.split("/", 1)
     head_param = quote(f"{owner}:{branch}", safe=":")
-    raw = run_command(["gh", "api", "--paginate", f"repos/{slug}/pulls?state=open&head={head_param}"])
+    raw = run_command(
+        ["gh", "api", "--paginate", f"repos/{slug}/pulls?state=open&head={head_param}"]
+    )
     pulls = _decode_paginated_json_array(raw)
     if not pulls:
         if not repo:
