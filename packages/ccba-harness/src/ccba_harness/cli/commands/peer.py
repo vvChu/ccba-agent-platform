@@ -157,6 +157,36 @@ def run_peer_watch_cli(args_list: Sequence[str] | None = None) -> int:
     return 0
 
 
+def _print_dry_run_filter_lines(
+    models: list[str], content: str | None, explicit_model: bool
+) -> None:
+    """Print dry-run size-guard and active cooldown diagnostics when candidate filtering applies."""
+    from ccba_harness._peer_failover import (
+        _apply_local_size_guard,
+        is_cooldown_ignored,
+        load_active_cooldowns,
+    )
+
+    p_bytes = len(content.encode("utf-8")) if content else None
+    sized = _apply_local_size_guard(models, prompt_bytes=p_bytes, explicit_model=explicit_model)
+    dropped = [m for m in models if m not in sized]
+    cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
+    active_cd = [(m, cooldowns[m]) for m in sized if m in cooldowns]
+    if not dropped and not active_cd:
+        return
+    effective = [m for m in sized if m not in cooldowns] or sized
+    if dropped:
+        print(f"[DRY-RUN] Size-Guard Dropped: {', '.join(dropped)}")
+    if active_cd:
+        now = time.time()
+        cd_str = ", ".join(
+            f"{m} ({max(0, int(float(rec.get('expires_at', 0.0)) - now))}s)" for m, rec in active_cd
+        )
+        suffix = " [FAIL-OPEN]" if len(active_cd) == len(sized) else ""
+        print(f"[DRY-RUN] Active Cooldowns: {cd_str}{suffix}")
+    print(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
+
+
 def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     """Resolves profile options via shared peer helpers and prints dry-run summary."""
     from ccba_harness import peer as _peer
@@ -199,6 +229,7 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     print(f"[DRY-RUN] Profile: {active_profile}")
     print(f"[DRY-RUN] Model: {model}")
     print(f"[DRY-RUN] Fallback Chain: {' -> '.join(models)}")
+    _print_dry_run_filter_lines(models, content, bool(args.model))
     print(f"[DRY-RUN] Max Turns: {opts['max_turns']}")
     print(f"[DRY-RUN] Expected Output: {out_p}")
     print(f"[DRY-RUN] Command: {' '.join(cmd)}")

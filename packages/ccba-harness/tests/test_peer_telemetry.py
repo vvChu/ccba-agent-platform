@@ -1309,3 +1309,75 @@ def test_resumed_audit_direct_cache_prefix_preamble_and_cost_isolation(tmp_path,
     assert tel2 is not None
     assert tel2.cost_mode == "estimated"
     assert tel2.cost_usd < 0.25
+
+
+def test_latest_verdict_model_combined_telemetry_and_dynamic_status_name(tmp_path) -> None:
+    """Verify _build_latest_verdict handles CombinedTelemetry and update_status_json formats dynamic name."""
+    from ccba_harness._peer_models import CombinedTelemetry
+    from ccba_harness._peer_telemetry import _build_latest_verdict
+
+    base_path = tmp_path / "grok_resp.md"
+    # 1. PeerVerdictTelemetry with known primary_model
+    v_known = PeerVerdictBlock(
+        request_id="req-dyn-1",
+        verdict="APPROVE_PLAN",
+        summary="Known model",
+        telemetry=PeerVerdictTelemetry(session_id="s1", primary_model="claude-opus-5-5-high"),
+    )
+    reg_known = {
+        "grok_resp.md": {
+            "role": "GROK_RESPONSE",
+            "verdict": v_known,
+            "path": base_path,
+            "mtime": 1.0,
+        }
+    }
+    lv_known = _build_latest_verdict(reg_known)
+    assert lv_known is not None and lv_known["model"] == "claude-opus-5-5-high"
+
+    status_file = tmp_path / "status.json"
+    update_status_json(status_file, reg_known, [], [])
+    status_known = json.loads(status_file.read_text(encoding="utf-8"))
+    assert (
+        status_known["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"
+    )
+    assert status_known["peers"]["grok"]["latest_verdict"]["model"] == "claude-opus-5-5-high"
+
+    # 2. CombinedTelemetry (no primary_model attr) -> model is None, no AttributeError
+    v_comb = PeerVerdictBlock(
+        request_id="req-dyn-2",
+        verdict="APPROVE",
+        summary="Combined",
+        telemetry=CombinedTelemetry(total_tokens=100),  # type: ignore[arg-type]
+    )
+    reg_comb = {
+        "grok_resp.md": {
+            "role": "GROK_RESPONSE",
+            "verdict": v_comb,
+            "path": base_path,
+            "mtime": 2.0,
+        }
+    }
+    lv_comb = _build_latest_verdict(reg_comb)
+    assert lv_comb is not None and lv_comb["model"] is None
+
+    # 3. primary_model="unknown" or telemetry=None -> model is None, fallback status name
+    v_unk = PeerVerdictBlock(
+        request_id="req-dyn-3",
+        verdict="APPROVE",
+        summary="Unknown",
+        telemetry=PeerVerdictTelemetry(session_id="s3", primary_model="unknown"),
+    )
+    reg_unk = {
+        "grok_resp.md": {"role": "GROK_RESPONSE", "verdict": v_unk, "path": base_path, "mtime": 3.0}
+    }
+    lv_unk = _build_latest_verdict(reg_unk)
+    assert lv_unk is not None and lv_unk["model"] is None
+    update_status_json(status_file, reg_unk, [], [])
+    status_unk = json.loads(status_file.read_text(encoding="utf-8"))
+    assert status_unk["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper"
+
+    # 4. No verdict -> fallback status name
+    update_status_json(status_file, {}, [], [])
+    status_empty = json.loads(status_file.read_text(encoding="utf-8"))
+    assert status_empty["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper"

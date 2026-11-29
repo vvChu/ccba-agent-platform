@@ -2106,3 +2106,26 @@ def test_invoke_grok_cli_syncs_cross_dir_output_parent(
     assert (wt_peer / "status.json").exists()
     main_status = json.loads((main_peer / "status.json").read_text(encoding="utf-8"))
     assert main_status["peers"]["grok"]["latest_verdict"]["request_id"] == "req-cross"
+
+
+def test_revise_aliases_and_readonly_prompt_directives() -> None:
+    """Verify REVISE_IMPL/REVISE_CODE aliases and read-only/REJECT_PLAN prompt directives (COND-09)."""
+    from ccba_harness._peer_watchdog import AUDIT_BASE_SYSTEM_PROMPT, SYNTHESIS_FALLBACK_PROMPT
+
+    for raw_verdict in ("REVISE_IMPL", "REVISE_CODE"):
+        md = (
+            "---\n"
+            "request_id: req-alias-001\n"
+            f"verdict: {raw_verdict}\n"
+            "summary: Needs fixes\n"
+            "---\n"
+            "Details\n"
+        )
+        vb = parse_verdict_from_md(md)
+        assert vb is not None
+        assert vb.verdict == "REVISE_PLAN"
+
+    for prompt_text in (AUDIT_BASE_SYSTEM_PROMPT, SYNTHESIS_FALLBACK_PROMPT):
+        assert "telemetry.session_id" in prompt_text
+        assert "output_path" in prompt_text
+    assert "REJECT_PLAN" in SYNTHESIS_FALLBACK_PROMPT

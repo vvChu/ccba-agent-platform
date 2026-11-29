@@ -51,8 +51,8 @@ from ._peer_models import (
 )
 from ._peer_telemetry import (
     _VERDICT_FILE_PREFIXES, _aggregate_registry_telemetry, _attach_verdict_lineage,
-    _build_latest_verdict, _enforce_single_verdict_guardrails, _is_stale_prompt,
-    extract_grok_session_telemetry, merge_overwritten_telemetry,
+    _build_latest_verdict, _enforce_single_verdict_guardrails, _format_peer_auditor_name,
+    _is_stale_prompt, extract_grok_session_telemetry, merge_overwritten_telemetry,
 )
 from ._peer_watchdog import (
     _VERDICT_ALIASES, AUDIT_BASE_SYSTEM_PROMPT, DEFAULT_FALLBACK_AUDITOR_MODEL,
@@ -306,6 +306,7 @@ def update_status_json(
     tz = datetime.timezone(datetime.timedelta(hours=7))
     now_iso = datetime.datetime.now(tz).strftime("%Y-%m-%d %H:%M:%S")
     total_tokens, total_cost_usd, by_model = _aggregate_registry_telemetry(registry)
+    latest_verdict = _build_latest_verdict(registry)
     resp_roles = ("GROK_RESPONSE", "GROK_IMPLEMENTATION")
     status_data = {
         "timestamp": now_iso,
@@ -317,10 +318,10 @@ def update_status_json(
                 "latest_request": pending_grok[-1] if pending_grok else None,
             },
             "grok": {
-                "name": "Grok 4.7 xhigh (Auditor & Gatekeeper)",
+                "name": _format_peer_auditor_name(latest_verdict),
                 "status": "in_progress" if pending_grok else "idle",
                 "pending_requests": len(pending_grok),
-                "latest_verdict": _build_latest_verdict(registry),
+                "latest_verdict": latest_verdict,
             },
         },
         "exchange_stats": {
