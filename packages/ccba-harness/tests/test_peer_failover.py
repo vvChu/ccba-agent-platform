@@ -832,3 +832,114 @@ def test_peer_cooldown_stderr_logging_and_purity(
     err_open = capsys.readouterr().err
     assert "[PEER-COOLDOWN] All candidates in cooldown" in err_open
     assert "failing open" in err_open
+
+
+def test_malformed_jsonrpc_params_usage_ints_and_empty_turn_completed_with_exhausted_retry(
+    tmp_path: Path,
+) -> None:
+    """Verify C-01/C-02/C-03: non-dict params, non-numeric usage, and empty-error turn_completed precedence."""
+    from ccba_harness._peer_failover import (
+        _extract_updates_failure_signals,
+        classify_dispatch_failure,
+    )
+
+    sess_root = tmp_path / "sessions"
+
+    # C-01 & C-02: malformed params + non-numeric usage never raise
+    sid1 = "hard1111-1111-2222-3333-444444444444"
+    (d1 := sess_root / sid1).mkdir(parents=True)
+    (d1 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"params": ["not-a-dict"]}),
+                json.dumps({"params": "str-params"}),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "rate_limit",
+                                "usage": {"totalTokens": "n/a", "inputTokens": "bad"},
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sig1 = _extract_updates_failure_signals(sid1, sess_root, candidate="grok-4.7")
+    assert sig1.is_quota is True
+    assert sig1.wasted_tokens == 0
+    assert sig1.wasted_cost_usd == 0.0
+
+    # C-03a: exhausted retry_state + non-quota turn_completed with empty error -> INVALID_VERDICT (no false cooldown)
+    sid2 = "hard2222-1111-2222-3333-444444444444"
+    (d2 := sess_root / sid2).mkdir(parents=True)
+    (d2 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "exhausted",
+                                "reason": "429 rate limit",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {"sessionUpdate": "turn_completed", "stop_reason": "end_turn"}
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        classify_dispatch_failure("", "", 0, False, session_id=sid2, session_root=sess_root)[0]
+        == "INVALID_VERDICT"
+    )
+
+    # C-03b: exhausted retry_state + quota turn_completed with empty error -> uses retry_state reason
+    sid3 = "hard3333-1111-2222-3333-444444444444"
+    (d3 := sess_root / sid3).mkdir(parents=True)
+    (d3 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "exhausted",
+                                "reason": "429 rate limit",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "rate_limit",
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    r3, s3 = classify_dispatch_failure("", "", 1, False, session_id=sid3, session_root=sess_root)
+    assert r3 == "QUOTA_EXHAUSTED"
+    assert s3 == "429 rate limit"

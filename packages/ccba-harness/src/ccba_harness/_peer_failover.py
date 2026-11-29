@@ -164,8 +164,8 @@ def _read_jsonl_tail_events(
                         obj = json.loads(line)
                     except ValueError:
                         continue
-                    if isinstance(obj, dict):
-                        upd = (obj.get("params") or {}).get("update")
+                    if isinstance(obj, dict) and isinstance(params := obj.get("params"), dict):
+                        upd = params.get("update")
                         if isinstance(upd, dict):
                             events.append(upd)
             break
@@ -189,21 +189,31 @@ def _slice_current_turn(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return events[boundary + 1 :]
 
 
+def _safe_int(value: Any) -> int:
+    """Convert raw numeric usage field to int, returning 0 on bool or malformed values."""
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _extract_wasted_usage(tc: dict[str, Any], candidate: str) -> tuple[int, float]:
     """Extract wasted tokens and USD cost from turn_completed.usage or error.data.promptUsage."""
     err = tc.get("error")
     err_data = err.get("data") if isinstance(err, dict) else None
     usage = tc.get("usage") if isinstance(tc.get("usage"), dict) else None
-    if not usage or not int(usage.get("totalTokens") or 0):
+    if not usage or not _safe_int(usage.get("totalTokens")):
         pu = err_data.get("promptUsage") if isinstance(err_data, dict) else None
         if isinstance(pu, dict):
             usage = pu
     if not isinstance(usage, dict):
         return 0, 0.0
-    inp = int(usage.get("inputTokens") or 0)
-    outp = int(usage.get("outputTokens") or 0)
-    cached = int(usage.get("cachedReadTokens") or 0)
-    total = int(usage.get("totalTokens") or (inp + outp))
+    inp = _safe_int(usage.get("inputTokens"))
+    outp = _safe_int(usage.get("outputTokens"))
+    cached = _safe_int(usage.get("cachedReadTokens"))
+    total = _safe_int(usage.get("totalTokens")) or (inp + outp)
     if total <= 0:
         return 0, 0.0
     from ._peer_telemetry import _compute_session_cost
