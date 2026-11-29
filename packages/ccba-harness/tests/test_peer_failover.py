@@ -943,3 +943,100 @@ def test_malformed_jsonrpc_params_usage_ints_and_empty_turn_completed_with_exhau
     r3, s3 = classify_dispatch_failure("", "", 1, False, session_id=sid3, session_root=sess_root)
     assert r3 == "QUOTA_EXHAUSTED"
     assert s3 == "429 rate limit"
+
+
+def test_tiered_subscription_cooldown_ttl_and_full_quota_snippet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify tiered 24h subscription cooldown TTL, env overrides, and actual/limit snippet retention."""
+    from ccba_harness._peer_failover import (
+        handle_candidate_failure,
+        load_active_cooldowns,
+        record_quota_cooldown,
+    )
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+
+    sub_msg = (
+        "API error (status 429 Too Many Requests): subscription:free-usage-exhausted: "
+        "You've used all the included free usage for model grok-4.7 for now. "
+        "Usage resets over a rolling 24-hour window — tokens (actual/limit): 634010/600000. "
+        "Upgrade to a Grok subscription for higher limits: https://grok.com/supergrok"
+    )
+    now = 1_700_000_000.0
+
+    # 1. Unset env vars: burst 429 uses 1800s; 24h subscription exhaustion uses 7200s
+    record_quota_cooldown("claude-opus-5-5-high", "HTTP 429 Too Many Requests", now=now)
+    record_quota_cooldown("grok-4.7", sub_msg, now=now)
+    assert "claude-opus-5-5-high" in load_active_cooldowns(now=now + 1700.0)
+    assert "claude-opus-5-5-high" not in load_active_cooldowns(now=now + 1900.0)
+    assert "grok-4.7" in load_active_cooldowns(now=now + 3600.0)
+    assert "grok-4.7" not in load_active_cooldowns(now=now + 7300.0)
+
+    # 2. Explicit CCBA_PEER_COOLDOWN_TTL alone governs both (preserves legacy override contract)
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "600")
+    record_quota_cooldown("grok-4.7", sub_msg, now=now)
+    assert "grok-4.7" in load_active_cooldowns(now=now + 500.0)
+    assert "grok-4.7" not in load_active_cooldowns(now=now + 650.0)
+
+    # 3. Explicit CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL overrides subscription tier independently
+    monkeypatch.setenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "3600")
+    record_quota_cooldown("claude-opus-5-5-high", "HTTP 429 Too Many Requests", now=now)
+    record_quota_cooldown("grok-4.7", sub_msg, now=now)
+    assert "claude-opus-5-5-high" not in load_active_cooldowns(now=now + 650.0)
+    assert "grok-4.7" in load_active_cooldowns(now=now + 2000.0)
+    assert "grok-4.7" not in load_active_cooldowns(now=now + 3700.0)
+
+    # 4. Master kill-switch CCBA_PEER_COOLDOWN_TTL="0" disables recording even with sub override
+    cd_zero = tmp_path / ".ccba_quota_cooldown_zero.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_zero))
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "0")
+    record_quota_cooldown("grok-4.7", sub_msg, now=now)
+    assert not cd_zero.exists()
+    assert load_active_cooldowns(now=now) == {}
+
+    # 5. Full 232-char subscription error preserves "634010/600000" in stderr and persisted reason
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+    sess_root = tmp_path / "sessions"
+    sid = "sub42911-1111-2222-3333-444444444444"
+    (sdir := sess_root / sid).mkdir(parents=True)
+    (sdir / "updates.jsonl").write_text(
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "stop_reason": "rate_limit",
+                        "error": {
+                            "code": -32003,
+                            "message": "Rate limited",
+                            "data": {"message": sub_msg},
+                        },
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    handle_candidate_failure(
+        "grok-4.7",
+        {
+            "stderr": "",
+            "stdout": "",
+            "returncode": 1,
+            "timed_out": False,
+            "session_id": sid,
+            "session_root": sess_root,
+        },
+    )
+    err = capsys.readouterr().err
+    assert "[PEER-FAILOVER] grok-4.7 failed (QUOTA_EXHAUSTED):" in err
+    assert "634010/600000" in err
+    cds = load_active_cooldowns(now=time.time())
+    assert "634010/600000" in cds["grok-4.7"]["reason"]
