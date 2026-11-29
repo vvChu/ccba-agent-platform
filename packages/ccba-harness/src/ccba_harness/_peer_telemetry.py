@@ -701,13 +701,24 @@ def _build_latest_verdict(registry: dict[str, dict[str, Any]]) -> dict[str, Any]
     grok_resps.sort(key=_sort_key_latest_exchange, reverse=True)
     top = grok_resps[0]
     verdict = top["verdict"]
+    raw_model = getattr(verdict.telemetry, "primary_model", None) if verdict.telemetry else None
+    clean_model = (
+        raw_model if isinstance(raw_model, str) and raw_model not in ("", "unknown") else None
+    )
     return {
         "request_id": verdict.request_id,
         "verdict": verdict.verdict,
         "blocking_conditions": len([c for c in verdict.conditions if c.blocking]),
         "output_path": top["path"].name,
+        "model": clean_model,
         "summary": verdict.summary,
     }
+
+
+def _format_peer_auditor_name(latest_verdict: dict[str, Any] | None) -> str:
+    """Format dynamic peer auditor display name for status.json from latest verdict model."""
+    model = latest_verdict.get("model") if isinstance(latest_verdict, dict) else None
+    return f"Peer Auditor & Gatekeeper ({model})" if model else "Peer Auditor & Gatekeeper"
 
 
 def _aggregate_registry_telemetry(

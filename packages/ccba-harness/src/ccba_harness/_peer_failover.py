@@ -8,7 +8,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from ._mutex import FileMutexLock
 
@@ -110,23 +110,189 @@ def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> 
             raise
 
 
-def _read_session_updates_tail(
-    session_id: str | None, session_root: Path | None = None, max_bytes: int = 65_536
-) -> str:
-    """Read bounded tail (64 KB) of ~/.grok/sessions/**/<session_id>/updates.jsonl."""
+class UpdatesFailureSignals(NamedTuple):
+    """Structured failure and wasted-usage signals extracted from updates.jsonl."""
+
+    is_quota: bool = False
+    message: str = ""
+    wasted_tokens: int = 0
+    wasted_cost_usd: float = 0.0
+
+
+def _clean_error_message(upd: dict[str, Any]) -> str:
+    """Extract a clean single-line error message from a structured update or envelope dict."""
+    err = upd.get("error")
+    data = err.get("data") if isinstance(err, dict) else None
+    candidates: list[str] = []
+    if isinstance(data, dict) and data.get("message") is not None:
+        candidates.append(str(data["message"]))
+    elif isinstance(data, str):
+        candidates.append(data)
+    if upd.get("reason") is not None:
+        candidates.append(str(upd["reason"]))
+    if isinstance(err, dict) and err.get("message") is not None:
+        candidates.append(str(err["message"]))
+    elif isinstance(err, str):
+        candidates.append(err)
+    for raw in candidates:
+        cleaned = " ".join(raw.split())
+        if cleaned:
+            return cleaned[:200]
+    return ""
+
+
+def _read_jsonl_tail_events(
+    session_id: str | None, session_root: Path | None = None, max_bytes: int = 131_072
+) -> list[dict[str, Any]]:
+    """Read bounded binary tail (128 KB) of updates.jsonl and parse structured update dicts."""
     root = session_root or (Path.home() / ".grok" / "sessions")
     if not session_id or not root.is_dir():
-        return ""
+        return []
+    events: list[dict[str, Any]] = []
     try:
-        for p in root.rglob(f"{session_id}/updates.jsonl"):
-            if p.is_file():
-                with p.open("rb") as f:
-                    if (sz := p.stat().st_size) > max_bytes:
-                        f.seek(sz - max_bytes)
-                    return f.read().decode("utf-8", errors="replace")
+        for p in sorted(root.rglob(f"{session_id}/updates.jsonl")):
+            if not p.is_file():
+                continue
+            with p.open("rb") as f:
+                if (sz := p.stat().st_size) > max_bytes:
+                    f.seek(sz - max_bytes)
+                    f.readline()
+                for raw_b in f:
+                    if not (line := raw_b.decode("utf-8", errors="replace").strip(" \t\r\n\x00")):
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(obj, dict):
+                        upd = (obj.get("params") or {}).get("update")
+                        if isinstance(upd, dict):
+                            events.append(upd)
+            break
     except OSError:
         pass
-    return ""
+    return events
+
+
+def _slice_current_turn(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Slice parsed update events to the active turn using user_* and turn_completed boundaries."""
+    last_user_idx = -1
+    turn_completed_indices: list[int] = []
+    for idx, evt in enumerate(events):
+        su = evt.get("sessionUpdate")
+        if isinstance(su, str) and su.startswith("user_"):
+            last_user_idx = idx
+        elif su == "turn_completed":
+            turn_completed_indices.append(idx)
+    second_last_turn_idx = turn_completed_indices[-2] if len(turn_completed_indices) >= 2 else -1
+    boundary = max(last_user_idx, second_last_turn_idx)
+    return events[boundary + 1 :]
+
+
+def _extract_wasted_usage(tc: dict[str, Any], candidate: str) -> tuple[int, float]:
+    """Extract wasted tokens and USD cost from turn_completed.usage or error.data.promptUsage."""
+    err = tc.get("error")
+    err_data = err.get("data") if isinstance(err, dict) else None
+    usage = tc.get("usage") if isinstance(tc.get("usage"), dict) else None
+    if not usage or not int(usage.get("totalTokens") or 0):
+        pu = err_data.get("promptUsage") if isinstance(err_data, dict) else None
+        if isinstance(pu, dict):
+            usage = pu
+    if not isinstance(usage, dict):
+        return 0, 0.0
+    inp = int(usage.get("inputTokens") or 0)
+    outp = int(usage.get("outputTokens") or 0)
+    cached = int(usage.get("cachedReadTokens") or 0)
+    total = int(usage.get("totalTokens") or (inp + outp))
+    if total <= 0:
+        return 0, 0.0
+    from ._peer_telemetry import _compute_session_cost
+
+    cost, _ = _compute_session_cost(usage, candidate or "unknown", inp, outp, cached=cached)
+    return total, cost
+
+
+def _is_quota_update(evt: dict[str, Any], msg: str) -> bool:
+    """Return True when a structured control event indicates rate-limit or quota exhaustion."""
+    return (
+        evt.get("stop_reason") == "rate_limit"
+        or evt.get("stopReason") == "rate_limit"
+        or evt.get("is_rate_limited") is True
+        or bool(msg and _QUOTA_PATTERNS.search(msg))
+    )
+
+
+def _signals_from_turn_events(
+    events: list[dict[str, Any]], *, candidate: str = ""
+) -> UpdatesFailureSignals:
+    """Derive failure signals from current-turn control events (ignoring tool/agent payloads)."""
+    turn_completed: list[dict[str, Any]] = []
+    exhausted_retries: list[dict[str, Any]] = []
+    legacy_evts: list[dict[str, Any]] = []
+    for evt in events:
+        su = evt.get("sessionUpdate")
+        if su == "turn_completed":
+            turn_completed.append(evt)
+        elif su == "retry_state" and evt.get("type") == "exhausted":
+            exhausted_retries.append(evt)
+        elif su is None and any(
+            k in evt for k in ("stop_reason", "is_rate_limited", "error", "reason")
+        ):
+            legacy_evts.append(evt)
+    if turn_completed:
+        tc = turn_completed[-1]
+        w_tok, w_cost = _extract_wasted_usage(tc, candidate)
+        msg = _clean_error_message(tc)
+        tc_quota = _is_quota_update(tc, msg)
+        if tc_quota and not msg and exhausted_retries:
+            msg = _clean_error_message(exhausted_retries[-1])
+        return UpdatesFailureSignals(tc_quota, msg, w_tok, w_cost)
+    if exhausted_retries:
+        ex = exhausted_retries[-1]
+        msg = _clean_error_message(ex)
+        return UpdatesFailureSignals(_is_quota_update(ex, msg), msg, 0, 0.0)
+    if legacy_evts:
+        lg = legacy_evts[-1]
+        msg = _clean_error_message(lg)
+        return UpdatesFailureSignals(_is_quota_update(lg, msg), msg, 0, 0.0)
+    return UpdatesFailureSignals()
+
+
+def _extract_updates_failure_signals(
+    session_id: str | None,
+    session_root: Path | None = None,
+    max_bytes: int = 131_072,
+    *,
+    candidate: str = "",
+) -> UpdatesFailureSignals:
+    """Extract structured current-turn failure and usage signals from updates.jsonl."""
+    events = _read_jsonl_tail_events(session_id, session_root, max_bytes=max_bytes)
+    if not events:
+        return UpdatesFailureSignals()
+    return _signals_from_turn_events(_slice_current_turn(events), candidate=candidate)
+
+
+def _extract_stdout_json_quota(stdout_text: str) -> str | None:
+    """Check structured JSON-profile stdout fields (stopReason / error) for quota exhaustion."""
+    stripped = stdout_text.strip()
+    if not stripped.startswith("{"):
+        return None
+    try:
+        payload = json.loads(stripped)
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    msg = _clean_error_message(payload)
+    if (
+        payload.get("stopReason") == "rate_limit"
+        or payload.get("stop_reason") == "rate_limit"
+        or payload.get("is_rate_limited") is True
+    ):
+        return msg or "rate_limit"
+    if msg and _QUOTA_PATTERNS.search(msg):
+        return msg
+    return None
 
 
 def classify_dispatch_failure(
@@ -136,20 +302,30 @@ def classify_dispatch_failure(
     timed_out: bool,
     session_id: str | None = None,
     session_root: Path | None = None,
+    *,
+    signals: UpdatesFailureSignals | None = None,
 ) -> tuple[str, str]:
     """Classify failed Grok CLI candidate dispatch into a reason code and concise snippet."""
-    combined = "\n".join(
-        p
-        for p in (stderr_text, stdout_text, _read_session_updates_tail(session_id, session_root))
-        if p
+    eff = (
+        signals
+        if signals is not None
+        else (
+            _extract_updates_failure_signals(session_id, session_root)
+            if session_id
+            else UpdatesFailureSignals()
+        )
     )
-    snippet = " ".join((stderr_text or stdout_text or "").split())[:200]
-    if match := _QUOTA_PATTERNS.search(combined):
+    if eff.is_quota:
+        return "QUOTA_EXHAUSTED", (eff.message or "rate_limit")[:200]
+    if stderr_text and (match := _QUOTA_PATTERNS.search(stderr_text)):
         hit = next(
-            (ln.strip() for ln in combined.splitlines() if _QUOTA_PATTERNS.search(ln)),
+            (ln.strip() for ln in stderr_text.splitlines() if _QUOTA_PATTERNS.search(ln)),
             match.group(0),
         )
         return "QUOTA_EXHAUSTED", hit[:200]
+    if json_quota := _extract_stdout_json_quota(stdout_text):
+        return "QUOTA_EXHAUSTED", json_quota[:200]
+    snippet = " ".join((stderr_text or eff.message or stdout_text or "").split())[:200]
     if timed_out:
         return "TIMEOUT", snippet or "subprocess timed out"
     if returncode not in (None, 0):
@@ -201,16 +377,31 @@ def populate_diag_out(
 
 def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> None:
     """Classify failed candidate, record quota cooldown if exhausted, and emit stderr diagnostic."""
+    sid = diag_out.get("session_id")
+    sess_root = diag_out.get("session_root")
+    signals = (
+        _extract_updates_failure_signals(sid, sess_root, candidate=candidate)
+        if sid
+        else UpdatesFailureSignals()
+    )
     reason, snippet = classify_dispatch_failure(
         str(diag_out.get("stderr") or ""),
         str(diag_out.get("stdout") or ""),
         diag_out.get("returncode"),
         bool(diag_out.get("timed_out")),
-        session_id=diag_out.get("session_id"),
+        session_id=sid,
+        session_root=sess_root,
+        signals=signals,
     )
     if reason == "QUOTA_EXHAUSTED":
         record_quota_cooldown(candidate, snippet)
-    sys.stderr.write(f"[PEER-FAILOVER] {candidate} failed ({reason}): {snippet[:140]}\n")
+    wasted = (
+        f", wasted {signals.wasted_tokens} tok / ${signals.wasted_cost_usd:.4f}"
+        if signals.wasted_tokens > 0
+        else ""
+    )
+    sys.stderr.write(f"[PEER-FAILOVER] {candidate} failed ({reason}{wasted}): {snippet[:140]}\n")
+    sys.stderr.flush()
 
 
 def _load_validated_envelope(
@@ -271,11 +462,12 @@ def prepare_invoke_context(
         prompt_path,
         effective_profile=eff_prof,
     )
-    cands = filter_candidates_for_dispatch(
-        _resolve_target_models(model, tier, spec),
-        prompt_bytes=len(content.encode("utf-8")) if content else None,
-        explicit_model=bool(model),
-    )
+    raw_cands = _resolve_target_models(model, tier, spec)
+    p_bytes = len(content.encode("utf-8")) if content else None
+    exp = bool(model)
+    sized = _apply_local_size_guard(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
+    _emit_cooldown_logs(sized, explicit_model=exp)
+    cands = filter_candidates_for_dispatch(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
     return target_out, opts, cands, str(spec.get("model") or "")
 
 
@@ -295,6 +487,44 @@ def run_candidates_with_failover(
     return False
 
 
+def _apply_local_size_guard(
+    candidates: list[str], *, prompt_bytes: int | None, explicit_model: bool
+) -> list[str]:
+    """Drop local models when prompt exceeds byte budget unless all candidates are local."""
+    if not candidates:
+        return []
+    max_bytes = int(
+        _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
+    )
+    if not explicit_model and prompt_bytes is not None and prompt_bytes > max_bytes:
+        return [c for c in candidates if not is_local_model(c)] or list(candidates)
+    return list(candidates)
+
+
+def _emit_cooldown_logs(
+    sized: list[str], *, explicit_model: bool, now: float | None = None
+) -> None:
+    """Emit [PEER-COOLDOWN] diagnostics to stderr for active cooldown skips or fail-open."""
+    if not sized or explicit_model or is_cooldown_ignored():
+        return
+    now_ts = time.time() if now is None else float(now)
+    cooldowns = load_active_cooldowns(now=now_ts)
+    active = [(c, cooldowns[c]) for c in sized if c in cooldowns]
+    if not active:
+        return
+    if len(active) == len(sized):
+        sys.stderr.write(
+            f"[PEER-COOLDOWN] All candidates in cooldown ({', '.join(sized)}); failing open.\n"
+        )
+        sys.stderr.flush()
+        return
+    for cand, rec in active:
+        rem = max(0, int(float(rec.get("expires_at", 0.0) or 0.0) - now_ts))
+        why = str(rec.get("reason") or "quota")[:80]
+        sys.stderr.write(f"[PEER-COOLDOWN] Skipping {cand} ({rem}s remaining, reason: {why})\n")
+    sys.stderr.flush()
+
+
 def filter_candidates_for_dispatch(
     candidates: list[str],
     *,
@@ -302,18 +532,11 @@ def filter_candidates_for_dispatch(
     explicit_model: bool,
     now: float | None = None,
 ) -> list[str]:
-    """Filter candidate models by prompt byte budget (local 98K guard) and active cooldowns."""
-    if not candidates:
-        return []
-    max_bytes = int(
-        _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
+    """Filter candidate models by prompt byte budget (local 40KB guard) and active cooldowns."""
+    sized = _apply_local_size_guard(
+        candidates, prompt_bytes=prompt_bytes, explicit_model=explicit_model
     )
-    sized = (
-        ([c for c in candidates if not is_local_model(c)] or list(candidates))
-        if (not explicit_model and prompt_bytes is not None and prompt_bytes > max_bytes)
-        else list(candidates)
-    )
-    if explicit_model or is_cooldown_ignored():
+    if not sized or explicit_model or is_cooldown_ignored():
         return sized
     cooldowns = load_active_cooldowns(now=now)
     return [c for c in sized if c not in cooldowns] or sized

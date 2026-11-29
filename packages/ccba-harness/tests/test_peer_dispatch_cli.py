@@ -486,3 +486,54 @@ def test_peer_dispatch_envelope_lineage_metadata(tmp_path):
                 "arbitrary_unknown_key": "not_allowed",
             }
         )
+
+
+def test_peer_dispatch_dry_run_displays_cooldown_and_size_guard(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify --dry-run displays Size-Guard Dropped, Active Cooldowns, and Effective Chain (COND-05)."""
+    from ccba_harness._peer_failover import record_quota_cooldown
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", "50")
+    record_quota_cooldown("grok-4.7", "429 rate limit")
+
+    prompt = tmp_path / "prompt_dry_filters.md"
+    envelope = PeerPromptEnvelope(
+        request_id="req-dry-filters-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="audit",
+        subject="Dry run filters",
+        timestamp="2026-11-29T16:00:00+07:00",
+        output_path="out.md",
+    )
+    prompt.write_text(render_prompt_header(envelope) + ("A" * 120), encoding="utf-8")
+
+    ret = run_peer_dispatch_cli(
+        ["--prompt-file", str(prompt), "--profile", "audit_plan", "--dry-run"]
+    )
+    assert ret == 0
+    out = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped: qwen-local" in out
+    assert "[DRY-RUN] Active Cooldowns: grok-4.7" in out
+    assert "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> gemini-4-carbon-high" in out
+
+    # Explicit --model bypasses both filters and omits filter lines
+    ret_exp = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "audit_plan",
+            "--model",
+            "grok-4.7",
+            "--dry-run",
+        ]
+    )
+    assert ret_exp == 0
+    out_exp = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped:" not in out_exp
+    assert "[DRY-RUN] Active Cooldowns:" not in out_exp
+    assert "[DRY-RUN] Effective Chain:" not in out_exp

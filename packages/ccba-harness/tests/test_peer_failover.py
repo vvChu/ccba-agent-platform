@@ -378,3 +378,457 @@ def test_dispatch_grok_candidate_session_id_parity(
     for cmd_sid, attempt_sid in recorded:
         assert cmd_sid is not None and cmd_sid == attempt_sid
     assert recorded[1][0] != "parent-sid-123"
+
+
+def test_updates_jsonl_payload_replays_6ceda4d2_and_b7262ad9(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify real 6ceda4d2/b7262ad9 payloads extract clean reason + wasted tok/$ without code pollution."""
+    from ccba_harness._peer_failover import (
+        classify_dispatch_failure,
+        handle_candidate_failure,
+        load_active_cooldowns,
+    )
+
+    sess_root = tmp_path / "sessions"
+    # 1. Session 6ceda4d2: error.data is str
+    sid_6ce = "6ceda4d2-1111-2222-3333-444444444444"
+    dir_6ce = sess_root / sid_6ce
+    dir_6ce.mkdir(parents=True)
+    (dir_6ce / "updates.jsonl").write_text(
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "stop_reason": "rate_limit",
+                        "error": {
+                            "data": "API error (status 429 Too Many Requests): subscription:free-usage-exhausted"
+                        },
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reason_6ce, snippet_6ce = classify_dispatch_failure(
+        "", "", 1, False, session_id=sid_6ce, session_root=sess_root
+    )
+    assert reason_6ce == "QUOTA_EXHAUSTED"
+    assert "subscription:free-usage-exhausted" in snippet_6ce
+
+    # 2. Session b7262ad9: > 128 KB updates.jsonl with huge tool_call_update containing 429/quota code
+    sid_b72 = "b7262ad9-1111-2222-3333-444444444444"
+    dir_b72 = sess_root / "%2Frepo" / sid_b72
+    dir_b72.mkdir(parents=True)
+    huge_py = "def check_quota():\n    # HTTP 429 rate_limit quota\n    return 'quota'\n" * 2400
+    assert len(huge_py.encode("utf-8")) > 131_072
+    lines_b72 = [
+        json.dumps({"params": {"update": {"sessionUpdate": "user_message", "text": "Audit"}}}),
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "tool_call_update",
+                        "rawOutput": huge_py,
+                    }
+                }
+            }
+        ),
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "stop_reason": "rate_limit",
+                        "error": {
+                            "data": {
+                                "message": "API rate limit reached for grok-4.7",
+                                "promptUsage": {"inputTokens": 10, "totalTokens": 10},
+                            }
+                        },
+                        "usage": {
+                            "inputTokens": 57000,
+                            "outputTokens": 1159,
+                            "totalTokens": 58159,
+                            "costUsdTicks": 895940000,
+                        },
+                    }
+                }
+            }
+        ),
+    ]
+    (dir_b72 / "updates.jsonl").write_text("\n".join(lines_b72) + "\n", encoding="utf-8")
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    diag: dict[str, Any] = {
+        "stderr": "",
+        "stdout": "",
+        "returncode": 1,
+        "timed_out": False,
+        "session_id": sid_b72,
+        "session_root": sess_root,
+    }
+    handle_candidate_failure("grok-4.7", diag)
+    err = capsys.readouterr().err
+    assert "def check_quota" not in err
+    assert "[PEER-FAILOVER] grok-4.7 failed (QUOTA_EXHAUSTED, wasted 58159 tok / $0.0896):" in err
+    assert "API rate limit reached for grok-4.7" in err
+    cds = load_active_cooldowns(now=time.time())
+    assert cds["grok-4.7"]["reason"] == "API rate limit reached for grok-4.7"
+
+    # 3. COND-07: local model preserves $0.0000 even when costUsdTicks is non-zero; promptUsage fallback & non-str error.data.message
+    sid_loc = "loc11111-1111-2222-3333-444444444444"
+    dir_loc = sess_root / sid_loc
+    dir_loc.mkdir(parents=True)
+    (dir_loc / "updates.jsonl").write_text(
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "stop_reason": "rate_limit",
+                        "error": {
+                            "data": {
+                                "message": 429,
+                                "promptUsage": {
+                                    "inputTokens": 500,
+                                    "outputTokens": 100,
+                                    "totalTokens": 600,
+                                    "costUsdTicks": 900000000,
+                                },
+                            }
+                        },
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    handle_candidate_failure(
+        "qwen-local",
+        {
+            "stderr": "",
+            "stdout": "",
+            "returncode": 1,
+            "timed_out": False,
+            "session_id": sid_loc,
+            "session_root": sess_root,
+        },
+    )
+    err_loc = capsys.readouterr().err
+    assert (
+        "[PEER-FAILOVER] qwen-local failed (QUOTA_EXHAUSTED, wasted 600 tok / $0.0000): 429"
+        in err_loc
+    )
+
+
+def test_adversarial_false_positive_and_json_envelope_quota(tmp_path: Path) -> None:
+    """Verify COND-03 & COND-P2-01: no regex on tool_call/free stdout; structured JSON stopReason caught."""
+    from ccba_harness._peer_failover import classify_dispatch_failure
+
+    sess_root = tmp_path / "sessions"
+    sid = "adv11111-1111-2222-3333-444444444444"
+    sdir = sess_root / sid
+    sdir.mkdir(parents=True)
+    (sdir / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "tool_call_update",
+                                "rawOutput": "HTTP 429 quota exceeded rate_limit",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "text": "Checking 429 quota handling",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "error",
+                                "error": {"data": {"message": "syntax check failed"}},
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reason, snippet = classify_dispatch_failure(
+        "", "", 1, False, session_id=sid, session_root=sess_root
+    )
+    assert reason == "PROCESS_ERROR"
+    assert snippet == "syntax check failed"
+
+    # Free-form stdout containing rate_limit must NOT trigger QUOTA_EXHAUSTED (COND-03)
+    assert classify_dispatch_failure("", "rate_limit", 0, False)[0] == "INVALID_VERDICT"
+    assert (
+        classify_dispatch_failure(
+            "", json.dumps({"stopReason": "end_turn", "text": "rate_limit"}), 0, False
+        )[0]
+        == "INVALID_VERDICT"
+    )
+
+    # Structured JSON envelope with stopReason=rate_limit or error quota MUST trigger QUOTA_EXHAUSTED (COND-P2-01)
+    assert (
+        classify_dispatch_failure(
+            "", json.dumps({"stopReason": "rate_limit", "text": ""}), 0, False
+        )[0]
+        == "QUOTA_EXHAUSTED"
+    )
+    r_err, s_err = classify_dispatch_failure(
+        "", json.dumps({"error": {"message": "429 quota exceeded"}}), 1, False
+    )
+    assert r_err == "QUOTA_EXHAUSTED"
+    assert "429 quota exceeded" in s_err
+
+
+def test_updates_turn_scoping_and_retry_precedence(tmp_path: Path) -> None:
+    """Verify COND-02 & COND-P2-03: prior-turn retry_state, retrying, and turn_completed precedence."""
+    from ccba_harness._peer_failover import classify_dispatch_failure
+
+    sess_root = tmp_path / "sessions"
+
+    # 1. Stale retry_state(exhausted) before user_message must not override TIMEOUT
+    sid1 = "turn1111-1111-2222-3333-444444444444"
+    (d1 := sess_root / sid1).mkdir(parents=True)
+    (d1 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "exhausted",
+                                "reason": "429 rate limit",
+                            }
+                        }
+                    }
+                ),
+                json.dumps({"params": {"update": {"sessionUpdate": "user_message", "text": "go"}}}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        classify_dispatch_failure("", "", None, True, session_id=sid1, session_root=sess_root)[0]
+        == "TIMEOUT"
+    )
+
+    # 2. Transient retry_state(retrying) + turn_completed(end_turn) + rc=0 -> INVALID_VERDICT
+    sid2 = "turn2222-1111-2222-3333-444444444444"
+    (d2 := sess_root / sid2).mkdir(parents=True)
+    (d2 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "retrying",
+                                "reason": "429 transient",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {"sessionUpdate": "turn_completed", "stop_reason": "end_turn"}
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        classify_dispatch_failure("", "", 0, False, session_id=sid2, session_root=sess_root)[0]
+        == "INVALID_VERDICT"
+    )
+
+    # 3. Exhausted retry_state followed by non-quota turn_completed -> newest turn_completed decides
+    sid3 = "turn3333-1111-2222-3333-444444444444"
+    (d3 := sess_root / sid3).mkdir(parents=True)
+    (d3 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "exhausted",
+                                "reason": "429",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "error",
+                                "error": {"message": "context too long"},
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    r3, s3 = classify_dispatch_failure("", "", 1, False, session_id=sid3, session_root=sess_root)
+    assert r3 == "PROCESS_ERROR"
+    assert s3 == "context too long"
+
+    # 4. Two turn_completed without user_* boundary: only newest turn_completed applies (COND-P2-03)
+    sid4 = "turn4444-1111-2222-3333-444444444444"
+    (d4 := sess_root / sid4).mkdir(parents=True)
+    (d4 / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "rate_limit",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {"sessionUpdate": "turn_completed", "stop_reason": "end_turn"}
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        classify_dispatch_failure("", "", 0, False, session_id=sid4, session_root=sess_root)[0]
+        == "INVALID_VERDICT"
+    )
+
+
+def test_oversized_single_line_updates_falls_back_to_stderr(tmp_path: Path) -> None:
+    """Verify COND-06: single JSONL line > 131_072 B yields empty window and falls back to stderr."""
+    from ccba_harness._peer_failover import classify_dispatch_failure
+
+    sess_root = tmp_path / "sessions"
+    sid = "over1111-1111-2222-3333-444444444444"
+    sdir = sess_root / sid
+    sdir.mkdir(parents=True)
+    single_big_line = json.dumps(
+        {
+            "params": {
+                "update": {
+                    "sessionUpdate": "turn_completed",
+                    "stop_reason": "rate_limit",
+                    "blob": "x" * 140_000,
+                }
+            }
+        }
+    )
+    (sdir / "updates.jsonl").write_text(single_big_line + "\n", encoding="utf-8")
+    assert classify_dispatch_failure(
+        "boom", "", 1, False, session_id=sid, session_root=sess_root
+    ) == ("PROCESS_ERROR", "boom")
+    assert (
+        classify_dispatch_failure(
+            "HTTP 429 quota", "", 1, False, session_id=sid, session_root=sess_root
+        )[0]
+        == "QUOTA_EXHAUSTED"
+    )
+
+
+def test_peer_cooldown_stderr_logging_and_purity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify COND-05: filter_candidates_for_dispatch is pure; prepare_invoke_context logs [PEER-COOLDOWN]."""
+    from ccba_harness._peer_failover import (
+        filter_candidates_for_dispatch,
+        prepare_invoke_context,
+        record_quota_cooldown,
+    )
+    from ccba_harness.peer import PeerPromptEnvelope, render_prompt_header
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", "50")
+    record_quota_cooldown("grok-4.7", "429 limit")
+
+    # 1. filter_candidates_for_dispatch remains pure (no stderr)
+    res = filter_candidates_for_dispatch(
+        ["grok-4.7", "claude-opus-5-5-high", "qwen-local"],
+        prompt_bytes=200,
+        explicit_model=False,
+    )
+    assert res == ["claude-opus-5-5-high"]
+    assert capsys.readouterr().err == ""
+
+    prompt = tmp_path / "prompt_grok_cd.md"
+    env = PeerPromptEnvelope(
+        request_id="req-cd-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="audit",
+        profile="audit_plan",
+        subject="Cooldown log test",
+        timestamp="2026-11-29T12:00:00+07:00",
+        output_path="grok_cd.md",
+    )
+    prompt.write_text(render_prompt_header(env) + ("X" * 100), encoding="utf-8")
+
+    # 2. prepare_invoke_context logs [PEER-COOLDOWN] for grok-4.7 only (not size-dropped qwen-local)
+    ctx = prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
+    assert ctx is not None
+    err = capsys.readouterr().err
+    assert "[PEER-COOLDOWN] Skipping grok-4.7" in err
+    assert "qwen-local" not in err
+
+    # 3. explicit model or CCBA_PEER_IGNORE_COOLDOWN suppresses [PEER-COOLDOWN]
+    prepare_invoke_context(prompt, "grok-4.7", None, None, None, None, False, None, None, None)
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("CCBA_PEER_IGNORE_COOLDOWN", "1")
+    prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
+    assert capsys.readouterr().err == ""
+    monkeypatch.delenv("CCBA_PEER_IGNORE_COOLDOWN")
+
+    # 4. Fail-open logs [PEER-COOLDOWN] failing open
+    record_quota_cooldown("claude-opus-5-5-high", "429")
+    record_quota_cooldown("gemini-4-carbon-high", "429")
+    prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
+    err_open = capsys.readouterr().err
+    assert "[PEER-COOLDOWN] All candidates in cooldown" in err_open
+    assert "failing open" in err_open

@@ -156,16 +156,21 @@ AUDIT_BASE_SYSTEM_PROMPT: str = (
     "Mark a condition blocking: true ONLY for 4 real defect classes: (1) logic or data-contract error, "
     "(2) security, data-loss, or PII leak, (3) CI/linter/OS compatibility breakage, or "
     "(4) false codebase assumption; style polish, optional hardening, or out-of-scope suggestions "
-    "MUST use blocking: false. " + BOUNDED_TOOL_BUDGET_PROMPT
+    "MUST use blocking: false. "
+    "Do not attempt to write files to disk or fabricate telemetry.session_id; "
+    "the harness saves your stdout to output_path and stamps real session telemetry automatically. "
+    + BOUNDED_TOOL_BUDGET_PROMPT
 )
 
 SYNTHESIS_FALLBACK_PROMPT: str = (
     "You are synthesizing the final peer audit verdict from evidence already gathered in this session. "
     "Emit zero tool calls. Start your response with YAML frontmatter enclosed in '---' containing "
-    "request_id, verdict (APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
+    "request_id, verdict (APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
     "risk_score (integer 1..5), conditions (list of items with id, description, and blocking), and summary, "
     "followed by your structured findings. "
-    "Double-quote YAML string values containing ': ' or backslashes."
+    "Double-quote YAML string values containing ': ' or backslashes. "
+    "Do not attempt to write files to disk or fabricate telemetry.session_id; "
+    "the harness saves your stdout to output_path and stamps real session telemetry automatically."
 )
 
 PROFILE_SPECS: dict[str, dict[str, Any]] = {
@@ -338,6 +343,8 @@ _VERDICT_ALIASES: dict[str, str] = {
     "REJECTED": "REJECT",
     "REJECTED_PLAN": "REJECT_PLAN",
     "REVISE": "REVISE_PLAN",
+    "REVISE_IMPL": "REVISE_PLAN",
+    "REVISE_CODE": "REVISE_PLAN",
     "NEEDS_REVISION": "REVISE_PLAN",
     "REQUEST_CHANGES": "REVISE_PLAN",
     "CHANGES_REQUESTED": "REVISE_PLAN",

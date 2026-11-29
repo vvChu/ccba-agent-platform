@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-11-29] [adr] | Chốt Grilling (`Q1`–`Q3`) Kế Hoạch Vá Phân Loại JSON `updates.jsonl` & Observability trong `ccba_harness.peer`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-11-29_peer_failover_json_classification_and_observability_grilling_resolution.md](decisions/2026-11-29_peer_failover_json_classification_and_observability_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Chốt `3/3` quyết định Grilling hậu giám sát thực tế Wave 13A (`6ceda4d2`, `b7262ad9`, `23b611ff`) và hoàn tất **Cross-Family Peer Plan Audit 2 Pass trên `claude-opus-5-5-high [FALLBACK]`** (`0a4f0b64` $\to$ `5fbcaa4d`, **`APPROVE_PLAN`**, `risk_score: 2`, `0` blocking, tiếp thu `COND-01..09` + `COND-P2-01..04`): (`Q1`) thay lát cắt thô 64 KB `updates.jsonl` bằng parser JSONL giới hạn (`128 KB`, bỏ dòng đầu bị cắt, cô lập lượt hiện tại, allowlist `retry_state(exhausted)`/`turn_completed`, bỏ regex trên `stdout` tự do + kiểm `stopReason` JSON envelope, trích sạch `reason` & `wasted_usage`); (`Q2`) thêm alias `REVISE_IMPL`/`REVISE_CODE` $\to$ `REVISE_PLAN`, thêm chỉ thị read-only + `REJECT_PLAN` vào system/fallback prompt, phát log `[PEER-COOLDOWN]` + `--dry-run` `Effective Chain`; (`Q3`) Phương án A in `wasted tok/$` trong `[PEER-FAILOVER]` và cập nhật động `peers.grok.name` + `latest_verdict.model` (`getattr` an toàn cho `CombinedTelemetry`) trong `status.json`. Sẵn sàng chờ `proceed` triển khai TDD.
+
 ## [2026-11-29] [synthesize] | Chẩn Đoán 404/500 AI Gateway, Nghiên Cứu Option 3 (NO-GO) & Chuẩn Hóa `RULE-5.8` (Mục 80)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [research_and_studies/research-route-grok-claude-via-litellm-8090.md](research_and_studies/research-route-grok-claude-via-litellm-8090.md), [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [index.md](index.md), [log.md](log.md)
