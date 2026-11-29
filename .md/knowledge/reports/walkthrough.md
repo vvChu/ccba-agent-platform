@@ -1,5 +1,34 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #939`
-## Fix(harness): Tiered 24h Subscription Cooldown TTL & Preserved Quota `actual/limit` Snippet
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #941`
+## Fix(harness): Normalize `spoke_name` to Lowercase Slug Across POSIX & Windows Paths
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#941](https://github.com/vvChu/ccba-agent-platform/pull/941) (`de6c0e727d84eb24bc460cd3eb9c84f0761ac2fd`, hợp nhất `2026-11-29T11:43:14Z`) | **Branch:** `fix/peer-spoke-name-slug-normalization` (`e6c8e1ed` + `46c4eec8`, đã xóa local & remote) | **Base:** `6b79e7fb`
+> **Trạng thái chung:** ✅ **PR #941 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `31.01s`/`31.57s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 941` Exit `0`, `verify-patch --preset code` `4/4 PASS`, `pytest` (`test_peer.py` + `test_peer_dispatch_cli.py`) `64 passed`, `mypy` `0` ERRORS (`111` files), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#941`
+
+| Thành Phần | Tệp Thay Đổi (`2` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Cross-Platform `spoke_name` Slug Normalization** | [`_peer_models.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_models.py#L182-L194) (`792/800` LOC) | Cập nhật `_sanitize_spoke_slug(v)`: tách đồng bộ cả `/` và `\` (`re.split(r"[/\\]+", raw)`), fail-closed thành `None` với ổ đĩa trần (`re.fullmatch(r"[A-Za-z]:", spoke_base)` cho `C:`, `C:\`), và chuẩn hóa `.lower()` về lowercase slug sạch đường dẫn máy cho `PeerPromptEnvelope`, `PeerVerdictBlock`, `parse_envelope_from_md` và `resolve_spoke_slug_from_path` (chấm dứt lệch `"IDOP-CCBA-WAY"` vs `"idop-ccba-way"`). | Verified |
+| **2. Regression Unit Tests** | [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L2134-L2178) | Bổ sung `test_sanitize_spoke_slug_lowercase_and_windows_paths` kiểm chứng chữ hoa/hỗn hợp, đường dẫn POSIX (`/home/.../IDOP-CCBA-WAY/`), đường dẫn Windows (`D:\dev\IDOP-CCBA-WAY\\` vượt qua `check_spoke_leakage.py`), trường hợp fail-closed (`None`, `""`, `"C:\\"`, `"C:"`, `"///"`, `".."`), và `resolve_spoke_slug_from_path` trên thư mục `.git` viết hoa. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Scoped Verification (`e6c8e1ed` / `46c4eec8`):** `verify-patch --preset code --target packages/ccba-harness/src/ccba_harness/_peer_models.py`: **4/4 PASS**; `pytest packages/ccba-harness/tests/test_peer.py packages/ccba-harness/tests/test_peer_dispatch_cli.py -q`: **`64 passed`**; `ruff check` & `ruff format --check`: **PASS**; `mypy packages/ccba-harness/src --follow-imports=silent`: **`0` errors (`111` files)**; `scripts/governance/check_spoke_leakage.py`: **`0` violations**; `scripts/governance/compile_catalog.py --check`: **`[OK]`**; `scripts/governance/check_dependency_contracts.py` (`569` files): **PASS**; `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`cumulative_streak: 9`, `tradeoff_card_valid: true`).
+- **Thực chiến trên Spoke `IDOP-CCBA-WAY` (Wave 13C `WF-ARCH-59`):** Cả `prompt_grok_wave13c_catalog_batch_seeder_impl_review.md` và `grok_wave13c_catalog_batch_seeder_impl_review.md` tự chuẩn hóa thành `spoke_name: idop-ccba-way` (với `arch_audit` `APPROVE`, `risk: 2`, `0` blocking, kết hợp cooldown 2h `d563de9b`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-941` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): **PASS** (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.52s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.34s`, `ccba-legal-intel` `48.77s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.37s`, `ccba-pdf-prep` `9.98s`, `ccba-qc-core` `1.11s`, `mdconverter` `2.61s`, `scripts` `17.01s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `31.01s`** / `31.57s` tổng).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --pr 941`: Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check`: `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #939`
+### Fix(harness): Tiered 24h Subscription Cooldown TTL & Preserved Quota `actual/limit` Snippet
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#939](https://github.com/vvChu/ccba-agent-platform/pull/939) (`b10493f0b2cd3fc5b097ccd11975d9db226b842d`, hợp nhất `2026-11-29T10:35:44Z`) | **Branch:** `fix/peer-failover-tiered-cooldown` (`d563de9b`, đã xóa local & remote) | **Base:** `feb6c142`
 > **Trạng thái chung:** ✅ **PR #939 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.93s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, `verify-patch --preset ci` `7/7 PASS`, `--preset code` `4/4 PASS`, `ccba-harness` `800 passed, 6 skipped, 81 deselected`, `mypy` `0` ERRORS (`111` files), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
