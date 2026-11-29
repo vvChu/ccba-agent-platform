@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-11-29] [synthesize] | Chẩn Đoán 404/500 AI Gateway, Nghiên Cứu Option 3 (NO-GO) & Chuẩn Hóa `RULE-5.8` (Mục 80)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [research_and_studies/research-route-grok-claude-via-litellm-8090.md](research_and_studies/research-route-grok-claude-via-litellm-8090.md), [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất báo cáo `/ccba-research` Option 3 (`NO-GO` định tuyến Claude trên Grok CLI qua `:8090`), mở rộng `RULE-5.8 [Think]` với sàn `maxOutputTokens` cho Gemini 3/4 và lưu hồi cứu Mục 80 (`dgx-spark-toolkit@5566135`, nhánh `fix/gemini-thinking-max-tokens-floor`).
+
 ## [2026-11-29] [adr] | Chốt Grilling (`Q1`–`Q4`) & Triển Khai Peer Failover 4 Tầng Chéo Họ, Selective Quota Cooldown & Sửa Lỗi `peer-co-review` (`feat/peer-4tier-failover-cooldown`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + Phase 2 Implementation)
 - **Affected Files**: [decisions/2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md](decisions/2026-11-29_peer_4tier_failover_cooldown_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../peer_exchange/PEER_HANDSHAKE.md](../peer_exchange/PEER_HANDSHAKE.md), [../../docs/rules/execution_coordination_guardrails.md](../../docs/rules/execution_coordination_guardrails.md)

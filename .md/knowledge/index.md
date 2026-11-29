@@ -95,6 +95,7 @@
 - [research_and_studies/ai_gateway_quota_matrix_and_routing_architecture.md](research_and_studies/ai_gateway_quota_matrix_and_routing_architecture.md): Ma trận Quota và Kiến trúc Định tuyến AI Gateway Server Spark.
 - [research_and_studies/research-issue-232-federated-rag-adversarial.md](research_and_studies/research-issue-232-federated-rag-adversarial.md): Báo cáo Phản biện Kép (Dual-Agent Adversarial) cho Issue #232 — Federated Cross-Spoke Legal RAG Engine.
 - [research_and_studies/research-ccba-ai-module-architecture.md](research_and_studies/research-ccba-ai-module-architecture.md): Báo cáo Nghiên cứu Kiến trúc & Phân tích Đối kháng Module `ccba-ai` (ADR-0035, ADR-0055).
+- [research_and_studies/research-route-grok-claude-via-litellm-8090.md](research_and_studies/research-route-grok-claude-via-litellm-8090.md): Báo cáo Nghiên cứu Phản biện Kép Option 3 — Đánh giá định tuyến model Claude trên Grok CLI qua LiteLLM AI Gateway (`:8090`) so với Antigravity Tools (`:8045`) (Kết luận `NO-GO`).
 
 ---
 
