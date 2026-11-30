@@ -388,3 +388,259 @@ def test_cli_generic_spoke_profile_and_spoke_backward_compat(
     assert compact_main() == 1
     learnings.write_text(SPOKE_COMPACTED_TEMPLATE, encoding="utf-8")
     assert compact_main() == 0
+
+
+def test_upsert_rule_live_format_prefix_deprecated_subbullets_and_byte_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify --upsert-rule on live format (no '---'), prefix guard, [OLD M23-38], sub-bullets, and 10,240B exact cap."""
+    live_text = (
+        "# CCBA Active Invariants\n\n"
+        "## Miền 1. Kiến Trúc\n"
+        "- **RULE-1.1 [ADR 0057]**: Old base\n"
+        "- *[OLD M23-38] RULE-1.2[ADR 0053 Single-Writer],RULE-1.3[ADR 0035]*\n"
+        "- **RULE-1.10 [KISS]**: Must stay untouched\n\n"
+        "## Miền 6. UCG\n"
+        "- **RULE-6.1 [Aliases]**: " + " ".join(REQUIRED_INVARIANTS) + "\n"
+    )
+    target = tmp_path / "session_learnings.md"
+    target.write_text(live_text, encoding="utf-8")
+
+    # 1. Upsert RULE-1.1 does NOT touch RULE-1.10
+    r1 = tmp_path / "r1.md"
+    r1.write_text("- **RULE-1.1 [ADR 0057]**: Updated base\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-1.1",
+            "--text-file",
+            str(r1),
+        ],
+    )
+    assert compact_main() == 0
+    after_r1 = target.read_text(encoding="utf-8")
+    assert "- **RULE-1.1 [ADR 0057]**: Updated base\n" in after_r1
+    assert "- **RULE-1.10 [KISS]**: Must stay untouched" in after_r1
+
+    # 2. Deprecated RULE-1.2 ([OLD M23-38]) is rejected unless --allow-deprecated-upsert
+    r2 = tmp_path / "r2.md"
+    r2.write_text("- **RULE-1.2 [ADR 0053]**: Revived\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-1.2",
+            "--text-file",
+            str(r2),
+        ],
+    )
+    assert compact_main() == 1
+
+    # 3. Mismatched first line in --text-file is rejected
+    bad_tf = tmp_path / "bad.md"
+    bad_tf.write_text("- **RULE-9.9**: Wrong ID\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-1.1",
+            "--text-file",
+            str(bad_tf),
+        ],
+    )
+    assert compact_main() == 1
+
+    # 4. Insert new RULE-6.2 into Domain 6 at EOF (no '---' present)
+    r62 = tmp_path / "r62.md"
+    r62.write_text("- **RULE-6.2 [UCG]**: Inserted at EOF\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-6.2",
+            "--domain",
+            "6",
+            "--text-file",
+            str(r62),
+        ],
+    )
+    assert compact_main() == 0
+    assert target.read_text(encoding="utf-8").endswith("- **RULE-6.2 [UCG]**: Inserted at EOF\n")
+
+    # 5. Missing domain heading fails closed
+    r51 = tmp_path / "r51.md"
+    r51.write_text("- **RULE-5.1**: Missing domain\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-5.1",
+            "--domain",
+            "5",
+            "--text-file",
+            str(r51),
+        ],
+    )
+    assert compact_main() == 1
+
+    # 6. Exact 10,240-byte overflow check (10,241 bytes MUST fail with +1 bytes)
+    pad_needed = 10241 - len(target.read_bytes()) - len(b"- **RULE-6.3**: \n")
+    r63 = tmp_path / "r63.md"
+    r63.write_text(f"- **RULE-6.3**: {'a' * pad_needed}\n", encoding="utf-8")
+    capsys.readouterr()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-6.3",
+            "--domain",
+            "6",
+            "--text-file",
+            str(r63),
+        ],
+    )
+    assert compact_main() == 1
+    assert "+1 bytes" in capsys.readouterr().err
+
+    # 7. Multi-line Spoke bullet block replaces contiguous indented sub-bullets cleanly
+    spoke_f = tmp_path / "spoke.md"
+    spoke_f.write_text(SPOKE_COMPACTED_TEMPLATE, encoding="utf-8")
+    r_sub = tmp_path / "r_sub.md"
+    r_sub.write_text(
+        "- **RULE-1.1 [Updated — ADR 0031 & ADR 0035]**:\n  - *Single sub-bullet*\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "spoke",
+            "--file",
+            str(spoke_f),
+            "--upsert-rule",
+            "RULE-1.1",
+            "--text-file",
+            str(r_sub),
+        ],
+    )
+    assert compact_main() == 0
+    spoke_out = spoke_f.read_text(encoding="utf-8")
+    assert "Tier 3" not in spoke_out
+    assert "Single sub-bullet" in spoke_out
+
+
+def test_append_entry_history_log_dedupe_and_crlf_preservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify --append-entry --entry-target history|log, heading checks, dedupe, and CRLF preservation."""
+    kb = tmp_path / ".md" / "knowledge"
+    arch = kb / "archive"
+    arch.mkdir(parents=True)
+    learnings = kb / "session_learnings.md"
+    learnings.write_text("# Active\n", encoding="utf-8")
+
+    hist = arch / "session_learnings_history.md"
+    with hist.open("w", encoding="utf-8", newline="") as fh:
+        fh.write("# History\r\n\r\n## 1. Old Entry\r\n- Old\r\n")
+
+    log_f = kb / "log.md"
+    with log_f.open("w", encoding="utf-8", newline="") as fh:
+        fh.write("# Log\r\n\r\n> Desc\r\n\r\n## [2026-11-29] [adr] | Earlier\r\n- Detail\r\n")
+
+    new_hist = tmp_path / "h_entry.md"
+    new_hist.write_text("## 2. New Entry\n- Added safely\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(learnings),
+            "--archive-dir",
+            str(arch),
+            "--append-entry",
+            "--entry-target",
+            "history",
+            "--text-file",
+            str(new_hist),
+        ],
+    )
+    assert compact_main() == 0
+    with hist.open("r", encoding="utf-8", newline="") as fh:
+        hist_raw = fh.read()
+    assert "\r\n" in hist_raw and "\n" not in hist_raw.replace("\r\n", "")
+    assert hist_raw.endswith("## 2. New Entry\r\n- Added safely\r\n")
+
+    # Duplicate heading rejected
+    assert compact_main() == 1
+
+    # Missing '## ' heading rejected
+    no_h = tmp_path / "no_heading.md"
+    no_h.write_text("Not a heading\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(learnings),
+            "--append-entry",
+            "--entry-target",
+            "log",
+            "--text-file",
+            str(no_h),
+        ],
+    )
+    assert compact_main() == 1
+
+    # Valid log prepend before first ## [YYYY-MM-DD], preserving CRLF
+    new_log = tmp_path / "l_entry.md"
+    new_log.write_text("## [2026-11-30] [adr] | Latest\n- Summary\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(learnings),
+            "--append-entry",
+            "--entry-target",
+            "log",
+            "--text-file",
+            str(new_log),
+        ],
+    )
+    assert compact_main() == 0
+    with log_f.open("r", encoding="utf-8", newline="") as fh:
+        log_raw = fh.read()
+    assert "\r\n" in log_raw and "\n" not in log_raw.replace("\r\n", "")
+    assert log_raw.index("## [2026-11-30] [adr] | Latest") < log_raw.index(
+        "## [2026-11-29] [adr] | Earlier"
+    )

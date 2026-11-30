@@ -16,9 +16,11 @@ from __future__ import annotations
 import argparse
 import datetime
 import math
+import os
 import re
 import shutil
 import sys
+import tempfile
 from collections.abc import Collection
 from pathlib import Path
 
@@ -290,10 +292,11 @@ def _rebase_archive_links(content: str, source_file: Path, archive_dir: Path) ->
 
 
 def _is_rule_deprecated(rule: str, text: str) -> bool:
-    """Return True when rule is marked [DEPRECATED] on the same line (prefix or suffix)."""
+    """Return True when rule is marked [DEPRECATED] or [OLD ...] on the same line."""
     escaped = re.escape(rule)
     token = rf"\b{escaped}(?![.\-\/][\w\d])\b"
-    pattern = rf"(?m)(?:^|[^\n])*(?:{token}[^\n]*?[\[\(]DEPRECATED[\]\)]|[\[\(]DEPRECATED[\]\)][^\n]*?{token})"
+    marker = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
+    pattern = rf"(?m)(?:^|[^\n])*(?:{token}[^\n]*?{marker}|{marker}[^\n]*?{token})"
     return bool(re.search(pattern, text, re.IGNORECASE))
 
 
@@ -459,10 +462,178 @@ def run_compact(
     return _report_compaction_result(old_size, file_path.stat().st_size, max_size_kb)
 
 
+def _read_preserve_eol(path: Path) -> tuple[str, str]:
+    """Read UTF-8 text without newline translation and detect dominant line ending."""
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        content = fh.read()
+    return content, ("\r\n" if "\r\n" in content else "\n")
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Atomically write UTF-8 text preserving exact line endings via same-dir temp file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False
+        ) as fh:
+            fh.write(text)
+            tmp_path = Path(fh.name)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _find_indented_block_end(norm_text: str, line_end: int) -> int:
+    """Advance past contiguous indented sub-bullet lines immediately following a rule line."""
+    pos = line_end
+    while pos < len(norm_text) and norm_text[pos] == "\n":
+        nxt_start = pos + 1
+        nxt_end = norm_text.find("\n", nxt_start)
+        if nxt_end == -1:
+            nxt_end = len(norm_text)
+        nxt_line = norm_text[nxt_start:nxt_end]
+        if re.match(r"^[ \t]+\S", nxt_line):
+            pos = nxt_end
+        else:
+            break
+    return pos
+
+
+def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) -> str | None:
+    """Insert a new rule bullet inside `## Miền <domain>.` before separator/next heading/EOF."""
+    dom_m = re.search(rf"(?m)^##\s+Miền\s+{domain}\.[^\n]*", norm_source)
+    if dom_m is None:
+        return None
+    next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])
+    dom_end = dom_m.end() + next_dom.start() if next_dom else len(norm_source)
+    span = norm_source[dom_m.end() : dom_end]
+    rule_pat = re.compile(rf"(?m)^-\s+\*\*RULE-{domain}\.\d+(?![0-9.])\b[^\n]*")
+    last_m = None
+    for m in rule_pat.finditer(span):
+        last_m = m
+    if last_m is not None:
+        insert_at = _find_indented_block_end(norm_source, dom_m.end() + last_m.end())
+        return norm_source[:insert_at] + "\n" + new_block + norm_source[insert_at:]
+    sep_m = re.search(r"(?m)^---\s*$", span)
+    if sep_m is not None:
+        insert_at = dom_m.end() + sep_m.start()
+        return norm_source[:insert_at] + new_block + "\n\n" + norm_source[insert_at:]
+    prefix = norm_source[:dom_end].rstrip("\n")
+    suffix = "\n\n" + norm_source[dom_end:].lstrip("\n") if dom_end < len(norm_source) else "\n"
+    return prefix + "\n\n" + new_block + suffix
+
+
+def run_upsert_rule(
+    file_path: Path,
+    rule_id: str,
+    text_file: Path,
+    *,
+    domain: int | None = None,
+    max_size_kb: float = SOFT_TARGET_SIZE_KB,
+    invariants: list[str] | None = None,
+    allow_deprecated: bool = False,
+) -> int:
+    """Atomically upsert or insert a RULE-X.Y block with exact UTF-8 byte budget enforcement."""
+    if not re.fullmatch(r"RULE-\d+\.\d+", rule_id):
+        print(f"[Error] Invalid rule ID '{rule_id}' (expected RULE-X.Y).", file=sys.stderr)
+        return 1
+    if not file_path.is_file() or not text_file.is_file():
+        print("[Error] Target session_learnings or --text-file not found.", file=sys.stderr)
+        return 1
+    raw_lines = text_file.read_text(encoding="utf-8").replace("\r\n", "\n").strip("\n").splitlines()
+    if not raw_lines or not re.match(rf"^-\s+\*\*{re.escape(rule_id)}(?![0-9.])\b", raw_lines[0]):
+        print(
+            f"[Error] First line of --text-file must start with '- **{rule_id}'.", file=sys.stderr
+        )
+        return 1
+    new_block = "\n".join(raw_lines)
+    source_text, eol = _read_preserve_eol(file_path)
+    norm_source = source_text.replace("\r\n", "\n")
+    if _is_rule_deprecated(rule_id, norm_source) and not allow_deprecated:
+        print(
+            f"[Error] Refusing upsert for deprecated {rule_id} (pass --allow-deprecated-upsert).",
+            file=sys.stderr,
+        )
+        return 1
+
+    existing_m = re.search(rf"(?m)^-\s+\*\*{re.escape(rule_id)}(?![0-9.])\b[^\n]*", norm_source)
+    if existing_m is not None:
+        block_end = _find_indented_block_end(norm_source, existing_m.end())
+        updated_norm = norm_source[: existing_m.start()] + new_block + norm_source[block_end:]
+    else:
+        if domain is None or not (1 <= domain <= 6):
+            print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
+            return 1
+        updated_norm = _insert_new_rule_in_domain(norm_source, domain, new_block)
+        if updated_norm is None:
+            print(f"[Error] Heading '## Miền {domain}.' not found in {file_path}.", file=sys.stderr)
+            return 1
+
+    final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
+    max_bytes = int(round(max_size_kb * 1024))
+    new_bytes = len(final_text.encode("utf-8"))
+    if new_bytes > max_bytes:
+        print(
+            f"[Error] Upsert exceeds {max_bytes} B budget by +{new_bytes - max_bytes} bytes ({new_bytes} B).",
+            file=sys.stderr,
+        )
+        return 1
+    if missing := verify_invariants(final_text, invariants):
+        print(f"[Error] Upsert missing required invariants: {missing}", file=sys.stderr)
+        return 1
+    if dropped := find_dropped_rules(source_text, final_text):
+        print(f"[Error] Upsert would drop active rules: {dropped}", file=sys.stderr)
+        return 1
+    _atomic_write_text(file_path, final_text)
+    print(f"[OK] Upserted {rule_id} ({new_bytes} / {max_bytes} B).")
+    return 0
+
+
+def run_append_entry(entry_target: str, text_file: Path, target_path: Path) -> int:
+    """Append to session_learnings_history.md or prepend newest-first into log.md safely."""
+    if not text_file.is_file():
+        print(f"[Error] --text-file not found: {text_file}", file=sys.stderr)
+        return 1
+    entry_norm = text_file.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    if not entry_norm or not entry_norm.splitlines()[0].startswith("## "):
+        print(
+            "[Error] Entry --text-file must start with a '## ' markdown heading.", file=sys.stderr
+        )
+        return 1
+    heading = entry_norm.splitlines()[0].strip()
+    if target_path.is_file():
+        src, eol = _read_preserve_eol(target_path)
+        norm = src.replace("\r\n", "\n")
+        if any(ln.strip() == heading for ln in norm.splitlines()):
+            print(
+                f"[Error] Duplicate heading already exists in {target_path.name}: {heading}",
+                file=sys.stderr,
+            )
+            return 1
+    else:
+        norm, eol = "", "\n"
+
+    if entry_target == "log":
+        anchor = re.search(r"(?m)^## \[\d{4}-\d{2}-\d{2}\]", norm)
+        if anchor is not None:
+            updated = norm[: anchor.start()] + entry_norm + "\n\n" + norm[anchor.start() :]
+        else:
+            updated = (norm.rstrip("\n") + "\n\n" if norm.strip() else "") + entry_norm + "\n"
+    else:
+        updated = (norm.rstrip("\n") + "\n\n" if norm.strip() else "") + entry_norm + "\n"
+
+    _atomic_write_text(target_path, (updated.rstrip("\n") + "\n").replace("\n", eol))
+    print(f"[OK] Recorded entry '{heading}' into {target_path.name}.")
+    return 0
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Build argument parser for compact_session_learnings CLI."""
     parser = argparse.ArgumentParser(
-        description="Session Learnings Memory Compaction Engine (ADR-0030, ADR-0057)."
+        description="Session Learnings Memory Compaction & Mutation Engine (ADR-0030, ADR-0057)."
     )
     parser.add_argument(
         "--profile",
@@ -476,8 +647,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-size-kb",
         type=float,
-        default=DEFAULT_MAX_SIZE_KB,
-        help=f"Maximum size allowed in KB (default: {DEFAULT_MAX_SIZE_KB}).",
+        default=None,
+        help=f"Maximum size allowed in KB (default: {SOFT_TARGET_SIZE_KB} for upsert, {DEFAULT_MAX_SIZE_KB} for check/compact).",
     )
     parser.add_argument(
         "--max-lines",
@@ -493,6 +664,27 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         type=str,
         default="",
         help="Comma-separated active RULE-X.Y IDs explicitly permitted to drop during --compact.",
+    )
+    parser.add_argument(
+        "--upsert-rule", type=str, default=None, help="Rule ID (e.g. RULE-2.5) to upsert."
+    )
+    parser.add_argument(
+        "--domain", type=int, default=None, help="Domain number 1..6 when inserting a new rule."
+    )
+    parser.add_argument(
+        "--text-file", type=Path, default=None, help="UTF-8 text file for upsert/append."
+    )
+    parser.add_argument(
+        "--allow-deprecated-upsert", action="store_true", help="Allow upserting deprecated rule ID."
+    )
+    parser.add_argument(
+        "--append-entry", action="store_true", help="Append/prepend a structured entry."
+    )
+    parser.add_argument(
+        "--entry-target",
+        choices=["history", "log"],
+        default=None,
+        help="Target for --append-entry.",
     )
     return parser
 
@@ -523,6 +715,43 @@ def _resolve_profile_targets(
     return target_file, target_archive, COMPACTED_WORKING_MEMORY_TEMPLATE, REQUIRED_INVARIANTS
 
 
+def _dispatch_mutation_modes(
+    args: argparse.Namespace,
+    target_file: Path,
+    target_archive: Path,
+    target_invariants: list[str],
+) -> int | None:
+    """Handle --upsert-rule and --append-entry modes, returning None when neither is requested."""
+    if args.upsert_rule:
+        if args.text_file is None:
+            print("[Error] --text-file is required with --upsert-rule.", file=sys.stderr)
+            return 1
+        budget = args.max_size_kb if args.max_size_kb is not None else SOFT_TARGET_SIZE_KB
+        return run_upsert_rule(
+            target_file,
+            args.upsert_rule,
+            args.text_file,
+            domain=args.domain,
+            max_size_kb=budget,
+            invariants=target_invariants,
+            allow_deprecated=args.allow_deprecated_upsert,
+        )
+    if args.append_entry:
+        if args.text_file is None or args.entry_target is None:
+            print(
+                "[Error] --entry-target and --text-file are required with --append-entry.",
+                file=sys.stderr,
+            )
+            return 1
+        dest = (
+            target_archive / "session_learnings_history.md"
+            if args.entry_target == "history"
+            else target_file.parent / "log.md"
+        )
+        return run_append_entry(args.entry_target, args.text_file, dest)
+    return None
+
+
 def main() -> int:
     """CLI Entrypoint for compact_session_learnings."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -532,14 +761,19 @@ def main() -> int:
 
     args = _build_arg_parser().parse_args()
     target_file, target_archive, target_template, target_invariants = _resolve_profile_targets(args)
+    if (
+        mut_rc := _dispatch_mutation_modes(args, target_file, target_archive, target_invariants)
+    ) is not None:
+        return mut_rc
 
+    budget = args.max_size_kb if args.max_size_kb is not None else DEFAULT_MAX_SIZE_KB
     if args.check:
         max_lines = (
             args.max_lines
             if args.max_lines is not None
             else (DEFAULT_SPOKE_MAX_LINES if args.profile == "generic-spoke" else None)
         )
-        return run_check(target_file, args.max_size_kb, target_invariants, max_lines=max_lines)
+        return run_check(target_file, budget, target_invariants, max_lines=max_lines)
     if args.compact:
         if args.profile == "generic-spoke":
             print(
@@ -552,12 +786,12 @@ def main() -> int:
         return run_compact(
             target_file,
             target_archive,
-            args.max_size_kb,
+            budget,
             target_template,
             target_invariants,
             allowed_rule_drops=allowed_ids,
         )
-    run_stats(target_file, args.max_size_kb)
+    run_stats(target_file, budget)
     return 0
 
 

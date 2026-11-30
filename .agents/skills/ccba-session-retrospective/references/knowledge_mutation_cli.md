@@ -1,0 +1,45 @@
+# Công cụ Ghi Tri thức Tất định (`compact_session_learnings.py`)
+
+Tài liệu tham chiếu này hướng dẫn cập nhật trực tiếp [session_learnings.md](../../../../.md/knowledge/session_learnings.md), [session_learnings_history.md](../../../../.md/knowledge/archive/session_learnings_history.md) và [log.md](../../../../.md/knowledge/log.md) qua [compact_session_learnings.py](../../../../scripts/governance/compact_session_learnings.py) để tránh lỗi lệch chuỗi khi sửa thủ công bằng `edit_file`.
+
+---
+
+## 1. Cập nhật hoặc Chèn Quy tắc (`--upsert-rule`)
+
+Ghi nguyên tử 1 khối `RULE-X.Y` (bao gồm sub-bullets thụt lề nếu có), tự kiểm tra trần UTF-8 exact `10,240` bytes (`--max-size-kb 10.0` mặc định cho upsert), `REQUIRED_INVARIANTS` và `ZeroDeletionGuard` trước khi ghi.
+
+```bash
+# Lưu nội dung rule vào file tạm (dòng đầu bắt buộc dạng '- **RULE-X.Y ...')
+python scripts/governance/compact_session_learnings.py \
+  --upsert-rule RULE-2.5 \
+  --domain 2 \
+  --text-file .md/scratch/rule_2_5.md
+```
+
+- **Quy tắc neo & bảo vệ:**
+  - Nếu `RULE-X.Y` đã tồn tại: thay trọn khối bullet của đúng ID đó (neo đuôi để `RULE-1.1` không đụng `RULE-1.10`).
+  - Nếu `RULE-X.Y` chưa tồn tại: bắt buộc truyền `--domain <1..6>`, chèn sau bullet cuối cùng của Miền tương ứng (hoặc trước dấu phân cách / heading tiếp theo / cuối tệp).
+  - Nếu `RULE-X.Y` nằm trên dòng `[DEPRECATED]` hoặc `[OLD ...]`: từ chối mặc định (trừ khi truyền `--allow-deprecated-upsert`).
+  - Nếu vượt trần `10,240` bytes: dừng an toàn (fail-closed) và in rõ số byte dư (`+N bytes`) để nén câu chữ trước khi ghi lại.
+  - Tại Spoke: truyền thêm `--profile spoke` hoặc `--profile generic-spoke --file .md/knowledge/session_learnings.md`.
+
+---
+
+## 2. Ghi Nhật ký Lịch sử & Mutation Log (`--append-entry`)
+
+```bash
+# Ghi mục hồi cứu mới vào cuối archive/session_learnings_history.md
+python scripts/governance/compact_session_learnings.py \
+  --append-entry \
+  --entry-target history \
+  --text-file .md/scratch/history_entry.md
+
+# Chèn nhật ký mới vào đầu danh sách sự kiện trong log.md (trước mục YYYY-MM-DD đầu tiên)
+python scripts/governance/compact_session_learnings.py \
+  --append-entry \
+  --entry-target log \
+  --text-file .md/scratch/log_entry.md
+```
+
+- **Điều kiện đầu vào:** Dòng đầu của `--text-file` bắt buộc là heading Markdown `## ...`; nếu heading đã tồn tại trong tệp đích thì từ chối ghi trùng.
+- Mọi thao tác đọc/ghi giữ nguyên chuẩn kết thúc dòng gốc (LF hoặc CRLF) qua ghi tạm nguyên tử cùng thư mục.
