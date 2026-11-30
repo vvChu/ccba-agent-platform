@@ -448,6 +448,27 @@ def test_scan_spoke_telemetry_fail_closed_no_data_and_parse_error(tmp_path: Path
     assert res_html_err.is_online is False
     assert res_html_err.budget_status == "PARSE_ERROR"
 
+    # Empty 0-session / 0-token placeholder summary -> NO_DATA when no HTML, and falls back to HTML if present
+    zero_spoke = tmp_path / "zero_placeholder"
+    (zero_spoke / ".md" / "data").mkdir(parents=True)
+    (zero_spoke / ".md" / "data" / "telemetry_summary.json").write_text(
+        json.dumps({"total_sessions": 0, "total_tokens": 0, "is_online": True}), encoding="utf-8"
+    )
+    res_zero = scan_spoke_telemetry({"name": "ZeroPlaceholder", "path": str(zero_spoke)})
+    assert res_zero.is_online is False
+    assert res_zero.budget_status == "NO_DATA"
+
+    (zero_spoke / ".md" / "reports").mkdir(parents=True)
+    (zero_spoke / ".md" / "reports" / "swarm_telemetry_dashboard.html").write_text(
+        '<script id="telemetry-data" type="application/json">'
+        '{"total_swarm_tokens": 12000, "total_subagents": 3}</script>',
+        encoding="utf-8",
+    )
+    res_zero_html = scan_spoke_telemetry({"name": "ZeroWithHtml", "path": str(zero_spoke)})
+    assert res_zero_html.is_online is True
+    assert res_zero_html.total_tokens == 12000
+    assert res_zero_html.budget_status == "Compliant"
+
 
 def test_fleet_export_maskara_privacy_and_zero_path_leakage(tmp_path: Path) -> None:
     """Verify COND-PII-EXPORT & COND-SPOKE-HASH: zero project_name/path and Maskara redaction."""

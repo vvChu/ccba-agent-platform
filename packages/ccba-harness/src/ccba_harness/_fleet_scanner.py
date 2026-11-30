@@ -396,38 +396,59 @@ def _resolve_budget_status(tot_tok: int, budget_limit: int) -> str:
     return "Compliant"
 
 
+def _is_empty_summary_payload(data: dict[str, Any]) -> bool:
+    """Return True when a telemetry summary is an unpopulated 0-session/0-token placeholder."""
+    sessions = int(data.get("total_sessions", 0) or 0)
+    tokens = int(data.get("total_tokens", 0) or 0)
+    return sessions == 0 and tokens == 0
+
+
+def _try_parse_summary_json(
+    summary_file: Path,
+    meta: tuple[str, str, bool, str],
+) -> tuple[SpokeTelemetrySummary | None, bool]:
+    """Parse `.md/data/telemetry_summary.json`, flagging empty 0-session/0-token placeholders."""
+    hashed_id, project_type, is_sandbox, last_sync = meta
+    try:
+        data = json.loads(summary_file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None, False
+        if _is_empty_summary_payload(data):
+            return None, True
+        tot_tok = int(data.get("total_tokens", 0))
+        b_limit = int(data.get("budget_limit_tokens", DEFAULT_SPOKE_BUDGET_TOKENS))
+        return (
+            SpokeTelemetrySummary(
+                spoke_id=hashed_id,
+                project_name="",
+                project_path="",
+                project_type=sanitize_telemetry_text(project_type),
+                is_sandbox=is_sandbox,
+                is_online=True,
+                last_sync=sanitize_telemetry_text(last_sync),
+                total_sessions=int(data.get("total_sessions", 1)),
+                total_tokens=tot_tok,
+                prompt_tokens=int(data.get("prompt_tokens", 0)),
+                completion_tokens=int(data.get("completion_tokens", 0)),
+                total_cost_usd=float(data.get("total_cost_usd", 0.0)),
+                tool_counts=_sanitize_tool_count_map(data.get("tool_counts", {})),
+                tool_error_counts=_sanitize_tool_count_map(data.get("tool_error_counts", {})),
+                budget_limit_tokens=b_limit,
+                budget_status=_resolve_budget_status(tot_tok, b_limit),
+            ),
+            False,
+        )
+    except Exception:
+        return None, False
+
+
 def _parse_summary_json(
     summary_file: Path,
     meta: tuple[str, str, bool, str],
 ) -> SpokeTelemetrySummary | None:
     """Parse pre-compiled `.md/data/telemetry_summary.json` into a SpokeTelemetrySummary."""
-    hashed_id, project_type, is_sandbox, last_sync = meta
-    try:
-        data = json.loads(summary_file.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return None
-        tot_tok = int(data.get("total_tokens", 0))
-        b_limit = int(data.get("budget_limit_tokens", DEFAULT_SPOKE_BUDGET_TOKENS))
-        return SpokeTelemetrySummary(
-            spoke_id=hashed_id,
-            project_name="",
-            project_path="",
-            project_type=sanitize_telemetry_text(project_type),
-            is_sandbox=is_sandbox,
-            is_online=True,
-            last_sync=sanitize_telemetry_text(last_sync),
-            total_sessions=int(data.get("total_sessions", 1)),
-            total_tokens=tot_tok,
-            prompt_tokens=int(data.get("prompt_tokens", 0)),
-            completion_tokens=int(data.get("completion_tokens", 0)),
-            total_cost_usd=float(data.get("total_cost_usd", 0.0)),
-            tool_counts=_sanitize_tool_count_map(data.get("tool_counts", {})),
-            tool_error_counts=_sanitize_tool_count_map(data.get("tool_error_counts", {})),
-            budget_limit_tokens=b_limit,
-            budget_status=_resolve_budget_status(tot_tok, b_limit),
-        )
-    except Exception:
-        return None
+    parsed, _ = _try_parse_summary_json(summary_file, meta)
+    return parsed
 
 
 def _parse_swarm_dashboard_html(
@@ -501,10 +522,11 @@ def scan_spoke_telemetry(spoke_dict: dict[str, Any]) -> SpokeTelemetrySummary:
     parse_failed = False
     summary_file = p / ".md" / "data" / "telemetry_summary.json"
     if summary_file.exists():
-        parsed_summary = _parse_summary_json(summary_file, meta)
+        parsed_summary, is_empty_placeholder = _try_parse_summary_json(summary_file, meta)
         if parsed_summary is not None:
             return parsed_summary
-        parse_failed = True
+        if not is_empty_placeholder:
+            parse_failed = True
 
     report_html = p / ".md" / "reports" / "swarm_telemetry_dashboard.html"
     if report_html.exists():
