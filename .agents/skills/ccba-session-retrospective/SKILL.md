@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.4"
+  version: "1.7.5"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -79,7 +79,7 @@ Trước khi đúc kết `RULE-X.Y`, sử dụng đúng vai trò 3 nguồn bằn
 - **Tiêu chí hoàn thành:** Lập danh sách tri thức mới kèm dẫn chứng cụ thể từ codebase (tên class, tên module, mã lỗi) và phân loại chuẩn vào đúng Miền Kiến Trúc, tuân thủ nghiêm ngặt Tiered Memory Model.
 
 ### Bước 2: Cập nhật Knowledge Base, Mutation Log & Ma Trận ADR
-- Ghi nhận các quy tắc cô đọng `RULE-X.Y` mới vào [`.md/knowledge/session_learnings.md`](../../../.md/knowledge/session_learnings.md) dưới đúng Miền Kiến Trúc tương ứng.
+- Ghi quy tắc cô đọng `RULE-X.Y` vào [`.md/knowledge/session_learnings.md`](../../../.md/knowledge/session_learnings.md) theo đúng Miền; ưu tiên công cụ `--upsert-rule` / `--append-entry` trong [`references/knowledge_mutation_cli.md`](references/knowledge_mutation_cli.md) thay cho `edit_file` trực tiếp lên `session_learnings.md`, `session_learnings_history.md` và `log.md`.
 - **Kiểm tra Kích thước Bộ nhớ Làm việc & Chống Nén Mất Ngữ Cảnh (Anti-Lossy-Compression Guardrail):**
   ```bash
   # Tại Hub:
@@ -87,11 +87,10 @@ Trước khi đúc kết `RULE-X.Y`, sử dụng đúng vai trò 3 nguồn bằn
   # Tại Spoke:
   python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/governance/compact_session_learnings.py" --file .md/knowledge/session_learnings.md --stats
   ```
-  Nếu kích thước vượt quá hoặc tiệm cận $10.0\text{ KB}$ (10,240 bytes) hoặc trần 115 dòng (tại Spoke), thực hiện nén câu chữ tại chỗ trong `session_learnings.md` và lưu trữ bug narratives chi tiết vào [`.md/knowledge/archive/session_learnings_history.md`](../../../.md/knowledge/archive/session_learnings_history.md).
-  * **Cấm Ghi đè Mù quáng bằng Khuôn mẫu Tĩnh (`RULE-2.22`):** Tuyệt đối không chạy `compact_session_learnings.py --compact` để ghi đè `session_learnings.md` bằng khuôn mẫu tĩnh nếu tệp hiện hành đã tích lũy các mục `RULE-\d+\.\d+` mới hơn khuôn mẫu (`find_dropped_rules` sẽ chặn với mã thoát `1`, trừ khi liệt kê tường minh qua `--allow-rule-drop-ids`). Luôn nén câu chữ trực tiếp trên tập `RULE-X.Y` hiện hành để bảo toàn 100% định danh cho `ZeroDeletionGuard`.
-  * **Bất biến Bảo toàn Điều kiện Biên (Scope Qualifier Preservation):** Khi rút gọn một `RULE-X.Y`, **bắt buộc** giữ nguyên phạm vi áp dụng cụ thể (tên cờ CLI như `--deny`, tên module, hoặc hệ điều hành) và đối chiếu chéo với bản ghi gốc trong `session_learnings_history.md`. Tuyệt đối không lược bỏ phạm vi hẹp khiến quy tắc bị khái quát hóa quá mức (over-generalization) và xung đột với các ADR nền tảng (như ADR-0060).
-- Ghi nhận nhật ký dòng thời gian vào [`.md/knowledge/log.md`](../../../.md/knowledge/log.md) theo chuẩn `## [YYYY-MM-DD] [operation] | Title` nếu phiên làm việc có nạp/sửa đổi/ban hành tài liệu mới.
-- Cập nhật mục lục danh mục [`.md/knowledge/index.md`](../../../.md/knowledge/index.md) nếu có thêm tệp tài liệu mới.
+  Nếu kích thước tiệm cận/vượt $10.0\text{ KB}$ (10,240 bytes) hoặc 115 dòng (Spoke), nén tại chỗ trong `session_learnings.md` và lưu bug narratives chi tiết vào [`.md/knowledge/archive/session_learnings_history.md`](../../../.md/knowledge/archive/session_learnings_history.md).
+  * **Cấm Ghi đè Mù quáng (`RULE-2.22`):** Không chạy `compact_session_learnings.py --compact` ghi đè bằng khuôn mẫu tĩnh khi tệp đã có `RULE-\d+\.\d+` mới hơn (`find_dropped_rules` chặn mã `1` nếu thiếu `--allow-rule-drop-ids`); nén tại chỗ để giữ 100% định danh cho `ZeroDeletionGuard`.
+  * **Bảo toàn Điều kiện Biên (Scope Qualifier Preservation):** Khi rút gọn `RULE-X.Y`, giữ nguyên phạm vi áp dụng (tên cờ CLI như `--deny`, module, OS) và đối chiếu `session_learnings_history.md`, tránh khái quát quá mức xung đột ADR nền tảng (ADR-0060).
+- Ghi nhật ký vào [`.md/knowledge/log.md`](../../../.md/knowledge/log.md) (`## [YYYY-MM-DD] [operation] | Title`) và đăng ký tệp mới vào [`.md/knowledge/index.md`](../../../.md/knowledge/index.md) (nếu có).
 - **Đồng bộ ADR Traceability Matrix:**
   ```bash
   # Hub:
@@ -210,6 +209,7 @@ Khi thực thi các tác vụ chuyên sâu hoặc gặp ma sát công cụ, Agen
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
 | `references/agent_environment_diagnostics.md` | Hướng dẫn 7 tiêu chí chẩn đoán và tối ưu hóa môi trường làm việc của Agent (Navigation, Guardrails, Context Pressure, Tool Economy) |
+| `references/knowledge_mutation_cli.md` | Cú pháp CLI `--upsert-rule` và `--append-entry` cho `session_learnings.md`, `history` và `log.md` |
 
 ---
 *Tạo bởi CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng*
