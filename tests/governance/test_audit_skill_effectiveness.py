@@ -305,3 +305,102 @@ def test_cli_json_and_pr909_dry_run_git_regression_guards(
     )
     assert proc.returncode == 0
     assert "Skill Effectiveness Pre/Post A/B Audit" in proc.stdout
+
+
+def test_terminal_archetype_metrics_and_sync_ledger_quiet_window(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify terminal archetype KPIs and --sync-ledger early return, warnings, and quiet window."""
+    events = [
+        {
+            **_make_event(
+                conv="c10",
+                turn=1,
+                created_at="2026-11-26T10:00:00Z",
+                invoked_skill="ccba-release-feature",
+                probe_violations=["TOOL_FRICTION"],
+            ),
+            "tool_counts": {"run_command": 8, "read_file": 4},
+        },
+        _make_event(
+            conv="c11",
+            turn=1,
+            created_at="2026-11-26T11:00:00Z",
+            invoked_skill="ccba-release-feature",
+        ),
+        _make_event(
+            conv="c11",
+            turn=2,
+            created_at="2026-11-26T11:05:00Z",
+            invoked_skill="ccba-release-feature",
+        ),
+    ]
+    rep = evaluate_skill_effectiveness(
+        events, skill="ccba-release-feature", cutoff=DEFAULT_PR909_CUTOFF_UTC, use_git=False
+    )
+    assert rep["skill_archetype"] == "terminal"
+    assert rep["post"]["confirmed"]["tool_friction_turns"] == 1
+    assert rep["post"]["confirmed"]["clean_exit_rate"] == round(2 / 3, 4)
+    assert rep["post"]["confirmed"]["same_skill_retry_rate"] == round(1 / 3, 4)
+    assert rep["post"]["confirmed"]["median_tool_calls"] == 0.0
+    md = render_markdown_report(rep)
+    assert "Archetype: `terminal`" in md
+    assert "Clean Exit Rate" in md
+
+    brain = tmp_path / "brain"
+    t_path = brain / "conv-s1" / ".system_generated" / "logs" / "transcript.jsonl"
+    t_path.parent.mkdir(parents=True)
+    t_path.write_text(
+        json.dumps(
+            {
+                "step_index": 1,
+                "type": "USER_INPUT",
+                "created_at": "2026-11-26T09:00:00Z",
+                "content": "<USER_REQUEST>/ccba-ask check</USER_REQUEST>",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ledger = tmp_path / "ledger.jsonl"
+
+    # Quiet window 360 skips fresh file and warns to stderr
+    rc1 = main(
+        [
+            "--sync-ledger",
+            "--ledger",
+            str(ledger),
+            "--transcript-dir",
+            str(brain),
+            "--quiet-minutes",
+            "360",
+            "--format",
+            "json",
+        ]
+    )
+    assert rc1 == 0
+    cap1 = capsys.readouterr()
+    assert "[WARN]" in cap1.err
+    out1 = json.loads(cap1.out)
+    assert out1["active_skipped"] == 1
+    assert out1["new_events_written"] == 0
+
+    # Quiet window 0 syncs idempotently
+    rc2 = main(
+        [
+            "--sync-ledger",
+            "--ledger",
+            str(ledger),
+            "--transcript-dir",
+            str(brain),
+            "--quiet-minutes",
+            "0",
+            "--format",
+            "json",
+        ]
+    )
+    assert rc2 == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["files_scanned"] == 1
+    assert out2["new_events_written"] == 1
+    assert ledger.is_file()
