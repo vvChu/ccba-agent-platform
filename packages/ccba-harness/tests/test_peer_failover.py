@@ -834,6 +834,56 @@ def test_peer_cooldown_stderr_logging_and_purity(
     assert "failing open" in err_open
 
 
+def test_peer_cooldown_stderr_preserves_240_char_quota_snippet_and_single_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify _emit_cooldown_logs preserves >80-char quota snippets, normalizes newlines, and falls back."""
+    import json
+    import time
+
+    from ccba_harness._peer_failover import (
+        DEFAULT_STDERR_SNIPPET_MAX_CHARS,
+        _emit_cooldown_logs,
+        record_quota_cooldown,
+    )
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+
+    long_reason = (
+        "API error (status 429 Too Many Requests): subscription:free-usage-exhausted:\n"
+        "You've used all the included free usage for model grok-4.7 for now.   "
+        "Usage resets over a rolling 24-hour window — tokens (actual/limit): 634010/600000. "
+        + ("X" * 120)
+    )
+    record_quota_cooldown("grok-4.7", long_reason)
+    _emit_cooldown_logs(["grok-4.7", "claude-opus-5-5-high"], explicit_model=False)
+    err = capsys.readouterr().err.strip()
+    assert err.startswith("[PEER-COOLDOWN] Skipping grok-4.7 ")
+    assert "\n" not in err
+    assert "tokens (actual/limit): 634010/600000." in err
+    reason_part = err.split("reason: ", 1)[1].rstrip(")")
+    assert len(reason_part) == DEFAULT_STDERR_SNIPPET_MAX_CHARS
+
+    # Whitespace-only stored reason falls back cleanly to "quota"
+    now_ts = time.time()
+    cd_file.write_text(
+        json.dumps(
+            {
+                "grok-4.7": {
+                    "reason": "   \n\t  ",
+                    "recorded_at": now_ts,
+                    "expires_at": now_ts + 600.0,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    _emit_cooldown_logs(["grok-4.7", "claude-opus-5-5-high"], explicit_model=False, now=now_ts)
+    err_ws = capsys.readouterr().err.strip()
+    assert "reason: quota)" in err_ws
+
+
 def test_malformed_jsonrpc_params_usage_ints_and_empty_turn_completed_with_exhausted_retry(
     tmp_path: Path,
 ) -> None:
