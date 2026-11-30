@@ -4,7 +4,7 @@ description: Tác nhân Quản lý Tài liệu Kỹ thuật và API của CCBA P
 applies_to:
 - Phần mềm
 bundle: _software
-scope: universal
+scope: hub
 posture: seam-exempt
 tier: kernel
 disable-model-invocation: true
@@ -30,6 +30,9 @@ triggers:
 # Kỹ năng: Quản lý Tài liệu Kỹ thuật (Docs Manager)
 
 Kỹ năng này đóng vai trò là một **Technical Writer QA** chuyên biệt, chịu trách nhiệm duy trì tính nhất quán, bảo mật và chính xác của tài liệu kỹ thuật so với thực tế mã nguồn (codebase).
+
+> [!NOTE]
+> Kỹ năng này mang phạm vi `scope: hub` (tránh phình ngân sách token tại các Spoke). Trên Spoke phần mềm, ưu tiên chạy `scripts/validate_docs.py` và `/ccba-codebase-design` để kiểm soát độ trôi tài liệu.
 
 Agent **bắt buộc** phải thực thi theo đúng quy trình 5 pha sau đây:
 
