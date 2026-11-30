@@ -558,7 +558,9 @@ def _emit_cooldown_logs(
         return
     for cand, rec in active:
         rem = max(0, int(float(rec.get("expires_at", 0.0) or 0.0) - now_ts))
-        why = str(rec.get("reason") or "quota")[:80]
+        why = (" ".join(str(rec.get("reason") or "").split()) or "quota")[
+            :DEFAULT_STDERR_SNIPPET_MAX_CHARS
+        ]
         sys.stderr.write(f"[PEER-COOLDOWN] Skipping {cand} ({rem}s remaining, reason: {why})\n")
     sys.stderr.flush()
 
