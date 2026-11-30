@@ -1,5 +1,36 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #949`
-## Fix(governance): Support `--root`/CWD in `wiki_health_linter` & Dynamic Paths for `DocumentAuditor`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 1 (`PR #952` & `PR #953`)
+## Feat(telemetry+retrospective): Harden Skill Telemetry, Effectiveness Probes & Knowledge Mutation CLI
+
+> **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
+> - [#952](https://github.com/vvChu/ccba-agent-platform/pull/952) (`d76b464fc9eb9dacfaddeefd27cb83264de311cd`, hợp nhất `2026-11-30T23:05:48Z`) | **Branch:** `feat/skill-telemetry-hardening-pr1` (`29b77c81`, đã xóa local & remote) | **Base:** `f61e880d`
+> - [#953](https://github.com/vvChu/ccba-agent-platform/pull/953) (`394c2b25bf8483f258109706637f742e79e91132`, hợp nhất `2026-11-30T23:10:08Z`) | **Branch:** `feat/retrospective-upsert-cli-pr2` (`727525da` -> rebase-sync `5505ac2d`, đã xóa local & remote) | **Base:** `d76b464f`
+>
+> **Trạng thái chung:** ✅ **PR #952 & PR #953 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS TRÊN CẢ HAI (`12/12` TARGETS; `root-tests` `#952`: `635 passed, 1 skipped, 10 deselected` `30.69s`/`31.21s`; `#953`: `636 passed, 1 skipped, 10 deselected` `30.29s`/`30.86s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0` cho cả 2 PR, `verify-patch --preset ci` `7/7 PASS`, `scripts/tests/` `492 passed, 1 skipped, 3 deselected`, `mypy` `0` ERRORS, GPI `#953` `12.00` (`Tier 2B`, `ALLOWED`), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — Wave 1 (`PR #952` & `PR #953`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Nightly Skill Ledger & Fleet `NO_DATA` Fix (`#952`)** | [`_fleet_scanner.py`](../../../packages/ccba-harness/src/ccba_harness/_fleet_scanner.py#L399-L420), [`run_nightly_tuner.sh`](../../../scripts/cron/run_nightly_tuner.sh) & [`audit_skill_effectiveness.py`](../../../scripts/governance/audit_skill_effectiveness.py) | Nối `--sync-ledger` (`--quiet-minutes 360`) vào `run_nightly_tuner.sh` Phase 2 để đồng bộ `.md/telemetry/skill_invocations.jsonl` (`3,326` events / `604` transcripts); sửa `_is_empty_summary_payload()` / `_try_parse_summary_json()` rơi qua HTML fallback trước khi kết luận `NO_DATA`, khử ghost `0-session / Compliant` across `6/6` Spokes. | Verified |
+| **2. Behavioral Probes & Terminal/Router KPIs (`#952`)** | [`_turn_probes.py`](../../../packages/ccba-harness/src/ccba_harness/evals/_turn_probes.py), [`_turn_stream.py`](../../../packages/ccba-harness/src/ccba_harness/evals/_turn_stream.py#L281-L329), [`miner.py`](../../../packages/ccba-harness/src/ccba_harness/evals/miner.py) & [`skill_effectiveness_config.yaml`](../../../scripts/governance/skill_effectiveness_config.yaml) | Chuẩn hóa `_turn_stream` schema v2 (`implicit_skill_reads`, `subagent_skill_reads`, giữ default `min_quiet_minutes=0.0`), tách stateless probes về `_turn_probes.py` qua `miner.__all__`, externalize phân loại Terminal vs Router ra YAML, allowlist `.system_generated/scratch/` cho `ccba-code-review`, tách `TOOL_FRICTION` khỏi `UNEXPECTED_TOOL_ERROR` (`40` unit tests + Quyết sách Grilling `2026-11-30`). | Verified |
+| **3. Byte-Exact Upsert/Append CLI & L3 Reference (`#953`)** | [`compact_session_learnings.py`](../../../scripts/governance/compact_session_learnings.py#L529-L615), [`SKILL.md`](../../../.agents/skills/ccba-session-retrospective/SKILL.md) & [`knowledge_mutation_cli.md`](../../../.agents/skills/ccba-session-retrospective/references/knowledge_mutation_cli.md) | Bổ sung `--upsert-rule` (trần chính xác `10,240` bytes, active invariant + dropped-rule guard) và `--append-entry --entry-target history\|log` cùng I/O nguyên tử `newline=""` & `_is_rule_deprecated` nhận `[OLD ...]`; trích xuất cú pháp CLI sang Level-3 `knowledge_mutation_cli.md`, nâng `ccba-session-retrospective` lên `v1.7.5` (`6,517 / 6,584` tokens, `16` tests PASS). | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left Verification (cả `WT1` & `WT2`):** `verify-patch --preset ci` **7/7 PASS** (`ruff check`, `ruff format --check`, `mypy` `0` errors, `pytest`, `validate_skills.py --enforce-gpi` `77/77`, `compile_catalog.py --check`, `sync_hub_adr_matrix.py --check`); `pytest scripts/tests/ -q`: **`492 passed, 1 skipped, 3 deselected`**; `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: cả hai đều `ONE_WAY_DOOR` (`tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release (tuần tự trên isolated worktree `WT1` & `WT2` — Cổng 0.1–0.3):**
+  - **PR `#952` (`29b77c81`):** Cổng 0.1 **PASS**; Cổng 0.2 `run_isolated_tests.py --all --stress` **12/12 targets PASS** (`ccba-ai` `5.12s`, `ccba-diagram` `0.35s`, `ccba-harness` `12.65s`, `ccba-legal-intel` `52.03s`, `ccba-maskara` `0.30s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `5.97s`, `ccba-pdf-prep` `9.69s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.31s`, `scripts` `16.71s`, `root-tests` **`635 passed, 1 skipped, 10 deselected` in `30.69s`** / `31.21s` tổng); Cổng 0.3 **PASS** (`100% Hermetic`).
+  - **PR `#953` (`727525da`):** Cổng 0.1 **PASS**; Cổng 0.2 `run_isolated_tests.py --all --stress` **12/12 targets PASS** (`ccba-ai` `4.97s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.05s`, `ccba-legal-intel` `51.27s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.27s`, `ccba-pdf-prep` `9.69s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.41s`, `scripts` `16.65s`, `root-tests` **`636 passed, 1 skipped, 10 deselected` in `30.29s`** / `30.86s` tổng); Cổng 0.3 **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** cho cả `#952` (`29b77c81`) và `#953` (`5505ac2d` sau đồng bộ `main`); `audit_pr_comments.py --pr 952` & `--pr 953`: Exit `0` (`CodeRabbit SKIPPED`, `0` reviews); đã gỡ nhãn `in-progress`, xóa sạch worktrees & nhánh local/remote.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #949`
+### Fix(governance): Support `--root`/CWD in `wiki_health_linter` & Dynamic Paths for `DocumentAuditor`
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#949](https://github.com/vvChu/ccba-agent-platform/pull/949) (`43716d736860abb2564f7ff2e8f59f0cb665e52b`, hợp nhất `2026-11-30T11:20:21Z`, đóng [#948](https://github.com/vvChu/ccba-agent-platform/issues/948)) | **Branch:** `fix/issue-948-wiki-health-linter-spoke-root` (`7e4877cf`, đã xóa local & remote) | **Base:** `6632f038`
 > **Trạng thái chung:** ✅ **PR #949 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.80s`/`31.43s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 949` Exit `0`, `verify-patch --preset code` `5/5 PASS`, `scripts/tests/` `493 passed, 3 deselected`, `mypy` `0` ERRORS, `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
