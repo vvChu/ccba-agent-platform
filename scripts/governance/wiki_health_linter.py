@@ -11,6 +11,7 @@ Created by CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng.
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -34,10 +35,23 @@ class WikiHealthLinter(BaseAuditor):
     """Deep Sub-Auditor for verifying .md/knowledge LLM-Wiki integrity and invariants."""
 
     def __init__(self, project_root: Path | None = None) -> None:
+        """Initialize WikiHealthLinter with an optional project root."""
         super().__init__(project_root=project_root)
-        self.knowledge_dir = self.project_root / ".md" / "knowledge"
-        self.index_file = self.knowledge_dir / "index.md"
-        self.log_file = self.knowledge_dir / "log.md"
+
+    @property
+    def knowledge_dir(self) -> Path:
+        """Return the LLM-Wiki knowledge directory derived from project_root."""
+        return self.project_root / ".md" / "knowledge"
+
+    @property
+    def index_file(self) -> Path:
+        """Return the master wiki catalog path derived from project_root."""
+        return self.knowledge_dir / "index.md"
+
+    @property
+    def log_file(self) -> Path:
+        """Return the append-only mutation log path derived from project_root."""
+        return self.knowledge_dir / "log.md"
 
     def check_index_integrity(self) -> list[AuditIssue]:
         """Verify that index.md exists, is non-empty, and contains master taxonomy."""
@@ -258,9 +272,32 @@ class WikiHealthLinter(BaseAuditor):
         return issues
 
 
-def main() -> int:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for the wiki health linter."""
+    parser = argparse.ArgumentParser(
+        description="Audit LLM-Wiki knowledge base health and schema integrity."
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="Project workspace root directory (defaults to current working directory).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
     """CLI execution entrypoint for wiki health linter."""
-    linter = WikiHealthLinter()
+    args = _parse_args(argv)
+    root_path = (args.root if args.root is not None else Path.cwd()).resolve()
+    if not root_path.is_dir():
+        print(
+            f"❌ Error: Workspace root '{root_path}' does not exist or is not a directory.",
+            file=sys.stderr,
+        )
+        return 1
+
+    linter = WikiHealthLinter(project_root=root_path)
     issues = linter.audit()
 
     print("=" * 60)
