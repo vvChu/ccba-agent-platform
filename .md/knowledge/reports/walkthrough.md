@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #946`
-## Fix(harness): Align `[PEER-COOLDOWN]` Stderr Cap to 240 Chars & Sync Peer Docs
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành `PR #949`
+## Fix(governance): Support `--root`/CWD in `wiki_health_linter` & Dynamic Paths for `DocumentAuditor`
+
+> **Pull Request Đã Hợp Nhất (`--squash`):** [#949](https://github.com/vvChu/ccba-agent-platform/pull/949) (`43716d736860abb2564f7ff2e8f59f0cb665e52b`, hợp nhất `2026-11-30T11:20:21Z`, đóng [#948](https://github.com/vvChu/ccba-agent-platform/issues/948)) | **Branch:** `fix/issue-948-wiki-health-linter-spoke-root` (`7e4877cf`, đã xóa local & remote) | **Base:** `6632f038`
+> **Trạng thái chung:** ✅ **PR #949 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.80s`/`31.43s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 949` Exit `0`, `verify-patch --preset code` `5/5 PASS`, `scripts/tests/` `493 passed, 3 deselected`, `mypy` `0` ERRORS, `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#949`
+
+| Thành Phần | Tệp Thay Đổi (`2` files) | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Dynamic `@property` Paths & CLI `--root`** | [`wiki_health_linter.py`](../../../scripts/governance/wiki_health_linter.py#L37-L56) & [`main()`](../../../scripts/governance/wiki_health_linter.py#L275-L300) | Chuyển `knowledge_dir`, `index_file`, `log_file` từ cache tĩnh trong `__init__` sang `@property` tính động từ `self.project_root` (để `DocumentAuditor.project_root` setter cập nhật tức thì); thêm `_parse_args()` với cờ `--root` (mặc định `Path.cwd()`), resolve đường dẫn và trả exit `1` ra `sys.stderr` nếu `--root` không phải thư mục hợp lệ, đồng thời giữ fallback `BaseAuditor.__init__` cho Python API. | Verified |
+| **2. Regression Unit Tests** | [`test_wiki_health_linter.py`](../../../scripts/tests/test_wiki_health_linter.py#L81-L139) | Bổ sung 4 regression tests (`9 passed` tổng): `test_wiki_health_linter_cli_explicit_root`, `test_wiki_health_linter_cli_defaults_to_cwd`, `test_wiki_health_linter_cli_nonexistent_root_returns_error`, và `test_document_auditor_project_root_setter_refreshes_wiki_linter`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Scoped Verification (`7e4877cf`):** `verify-patch --preset code --target scripts/governance/wiki_health_linter.py`: **5/5 PASS** (`38,830.7 ms` — `pytest` governance `66 passed`, `ruff check`, `ruff format --check`, `mypy scripts/governance/wiki_health_linter.py --follow-imports=silent` `0` errors, `pytest tests -q`); `pytest scripts/tests/ -q`: **`493 passed, 3 deselected` (`16.41s`)**; `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`cumulative_streak: 4`, `tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release trên isolated worktree `/tmp/wt-release-pr-949` (Cổng 0.1–0.3):**
+  - Cổng 0.1 (`check_release_cleanliness.py --phase pre`): **PASS** (`100%` sạch sẽ).
+  - Cổng 0.2 (`run_isolated_tests.py --all --stress`): **12/12 targets PASS** (`ccba-ai` `5.57s`, `ccba-diagram` `0.35s`, `ccba-harness` `13.25s`, `ccba-legal-intel` `49.59s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.12s`, `ccba-pdf-prep` `9.74s`, `ccba-qc-core` `1.15s`, `mdconverter` `2.36s`, `scripts` `17.35s`, `root-tests` **`634 passed, 1 skipped, 10 deselected` in `30.80s`** / `31.43s` tổng).
+  - Cổng 0.3 (`check_release_cleanliness.py --phase post`): **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** (Python `3.10`/`3.11`/`3.12`, Deterministic Parity, Lint Markdown, PR Danger Triage, Security & Privacy Scan, Documentation Check); `audit_pr_comments.py --pr 949`: Exit `0` (`CodeRabbit SKIPPED`); hậu hợp nhất `compile_catalog.py --check`: `[OK]` và Issue `#948` `CLOSED` (đã gỡ nhãn `in-progress`).
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành `PR #946`
+### Fix(harness): Align `[PEER-COOLDOWN]` Stderr Cap to 240 Chars & Sync Peer Docs
 
 > **Pull Request Đã Hợp Nhất (`--squash`):** [#946](https://github.com/vvChu/ccba-agent-platform/pull/946) (`89309d1af7e57fcc56f6c3a85c8de222d2225769`, hợp nhất `2026-11-30T10:03:38Z`, `Escaped-From-PR: #939`) | **Branch:** `fix/peer-cooldown-snippet-and-doc-parity` (`8b245c6b`, đã xóa local & remote) | **Base:** `f49a19b1`
 > **Trạng thái chung:** ✅ **PR #946 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS, `root-tests` `634 passed, 1 skipped, 10 deselected` in `30.94s`/`31.52s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 946` Exit `0`, `verify-patch --preset code` `4/4 PASS` (`12.23s`), `pytest` (peer + guardrails) `98 passed`, `mypy` `0` ERRORS, `validate_docs.py --changed` Exit `0` (`23,999 <= 24,000` bytes), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
