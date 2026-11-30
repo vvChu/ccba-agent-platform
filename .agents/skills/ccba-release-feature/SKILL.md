@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.10"
+  version: "1.3.11"
   author: "CCBA Hub"
 triggers:
 - release
@@ -68,10 +68,11 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    git branch --show-current && gh pr view --json number,title,state,headRefName,body
    ```
    Nếu GraphQL trả `HTTP 504`, tra cứu PR qua REST `GET repos/<owner>/<repo>/pulls?state=open&head=<owner>:<branch>` (xem Mục 5 `references/release_scripts_and_recovery.md`).
-   Nếu `One-way door`, bán kính `Monorepo-wide / Spoke-affecting`, hoặc `> 200 LOC`: bắt buộc có `### Tradeoff Card (ADR-0067)` (`<= 30` dòng, neo `#L<a>-L<b>`) và chạy:
+   Nếu `One-way door`, bán kính `Monorepo-wide / Spoke-affecting`, hoặc `> 200 LOC`: bắt buộc có `### Tradeoff Card (ADR-0067)` kèm `Git Hunk Reference` là anchor `path#L<a>-L<b>` / `path:<a>-<b>` có `span <= 30` dòng hoặc khối fenced diff `<= 30` dòng không rỗng *(cổng hiện kiểm anchor đầu tiên ở `backpressure.py:110`)*, và chạy:
    ```bash
    python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card
    ```
+   Khi cần cập nhật PR body và lệnh `gh pr edit` gặp lỗi GraphQL `projectCards` / `HTTP 504`, dùng REST `PATCH` ở Mục 5.5 `references/release_scripts_and_recovery.md`.
 2. **Xác thực GitHub CLI & Kiểm tra CI (`gh auth status` & `gh pr checks`):**
    - *Zero-Polling Policy:* Nếu pending -> chạy `gh pr checks --watch` rồi dừng gọi tool (Reactive Wakeup); cấm poll lặp `manage_task status`. Nếu `gh pr checks` gặp GraphQL `HTTP 504`, kiểm tra đồng bộ qua REST `GET repos/<owner>/<repo>/commits/<sha>/check-runs` & `status` (Mục 5).
    - *Cổng Dự phòng Quota-Lock Fail-Closed:* Chỉ mô phỏng CI tại `/tmp` khi thỏa đủ 4 cổng (mọi job fail `steps == []` + failure annotation khóa thanh toán, kiểm toán REST/GraphQL non-truncated không bật `required_status_checks`, User phê duyệt, clone `/tmp` redact bí mật) — xem chi tiết tại `references/release_scripts_and_recovery.md`.
@@ -132,4 +133,4 @@ Báo cáo rõ ràng 4 trạng thái: Feature đã merge vào `<default_branch>`,
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/release_scripts_and_recovery.md` | Chi tiết 4 cổng Quota-Lock CI Simulation, dọn nhánh remote đã merge, script PR `walkthrough.md` (`door-triage`), khôi phục stash và dự phòng REST API khi GraphQL `HTTP 504` (Mục 5) |
+| `references/release_scripts_and_recovery.md` | Chi tiết 4 cổng Quota-Lock CI Simulation, dọn nhánh remote đã merge, script PR `walkthrough.md` (`door-triage`), khôi phục stash và dự phòng REST API khi GraphQL gặp `HTTP 504` hoặc lỗi `projectCards` (Mục 5 & 5.5) |

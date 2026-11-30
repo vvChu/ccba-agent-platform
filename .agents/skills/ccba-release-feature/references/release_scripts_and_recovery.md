@@ -72,9 +72,9 @@ git stash pop stash@{N}
 git reset --merge && git clean -df
 ```
 
-## 5. Dự Phòng REST API Khi GitHub GraphQL Trả `HTTP 504 Gateway Timeout`
+## 5. Dự Phòng REST API Khi GraphQL Gặp `HTTP 504` Hoặc Lỗi `projectCards`
 
-Khi `gh pr view`, `gh pr create`, `gh pr checks`, hoặc `gh pr merge` thất bại do GitHub GraphQL bị `HTTP 504 Gateway Timeout` (hoặc `502`/`503`) trong khi REST API vẫn hoạt động, chuyển sang các lệnh `gh api` dưới đây (tự giải quyết `<owner>/<repo>` từ `git remote get-url origin`, không gọi `gh repo view`).
+Khi `gh pr view`, `gh pr create`, `gh pr edit`, `gh pr checks`, hoặc `gh pr merge` thất bại do lỗi GraphQL `Projects (classic) is being deprecated` / `projectCards` hoặc `HTTP 504`/`502`/`503` trong khi REST API vẫn hoạt động, chuyển sang các lệnh `gh api` dưới đây (tự giải quyết `<owner>/<repo>` từ `git remote get-url origin`, không gọi `gh repo view`).
 
 ### 5.1. Phát hiện PR hiện tại theo nhánh
 
@@ -126,4 +126,19 @@ gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
   -f sha="<head_sha>"
 # Chỉ xóa nhánh remote nếu repo chưa bật delete_branch_on_merge=true:
 # gh api "repos/<owner>/<repo>" --jq '.delete_branch_on_merge'
+```
+
+### 5.5. Cập nhật PR body, label và assignee qua REST (thay `gh pr edit`)
+
+REST `issues/<PR_NUMBER>/assignees` yêu cầu login GitHub thực (không chấp nhận `@me`; tra login trước bằng `gh api user --jq .login`):
+
+```bash
+# Cập nhật PR body từ tệp tạm:
+gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>" -X PATCH -F body=@/tmp/pr_body.md
+# Gán / gỡ nhãn (URL-encode tên nhãn khi DELETE):
+gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/labels" -X POST -f 'labels[]=in-progress'
+gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/labels/<url-encoded-label>" -X DELETE
+# Gán / gỡ assignee (thay <owner_or_login> bằng kết quả gh api user --jq .login):
+gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/assignees" -X POST -f "assignees[]=<owner_or_login>"
+gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/assignees" -X DELETE -f "assignees[]=<owner_or_login>"
 ```

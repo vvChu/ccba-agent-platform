@@ -7,13 +7,13 @@ Các lỗi (bugs) và yêu cầu tính năng (Specs) của dự án này đượ
 - **Tạo sự cố (Issue)**:
   *Windows PowerShell (pwsh)*:
   ```powershell
-  gh issue create --title "Tiêu đề issue" --body "Mô tả chi tiết issue"
+  # Ghi mô tả ra tệp tạm trước khi tạo để tránh vỡ escaping (§12.1)
+  gh issue create --title "Tiêu đề issue" --body-file temp.txt
   ```
-  *(Để nhập mô tả nhiều dòng, hãy ghi mô tả ra file tạm rồi import: `gh issue create --title "Tiêu đề" --body-file temp.txt`)*
 
 - **Đọc sự cố**:
   ```powershell
-  gh issue view <number> --comments
+  gh issue view <number> --json number,title,state,labels,body,comments
   ```
 
 - **Liệt kê sự cố**:
@@ -28,13 +28,14 @@ Các lỗi (bugs) và yêu cầu tính năng (Specs) của dự án này đượ
 
 - **Viết bình luận**:
   ```powershell
-  gh issue comment <number> --body "Nội dung bình luận"
+  gh issue comment <number> --body-file temp_comment.txt
   ```
 
-- **Gán / Gỡ nhãn (Labels)**:
+- **Gán / Gỡ nhãn (Labels)** *(dùng REST để tránh lỗi GraphQL `projectCards` — `RULE-5.11`)*:
   ```powershell
-  gh issue edit <number> --add-label "ready-for-agent"
-  gh issue edit <number> --remove-label "needs-triage"
+  gh api "repos/{owner}/{repo}/issues/<number>/labels" -X POST -f 'labels[]=ready-for-agent'
+  $encoded = [uri]::EscapeDataString('needs-triage')
+  gh api "repos/{owner}/{repo}/issues/<number>/labels/$encoded" -X DELETE
   ```
 
 - **Đóng sự cố**:
@@ -51,15 +52,15 @@ Các lỗi (bugs) và yêu cầu tính năng (Specs) của dự án này đượ
 **Xem PR như yêu cầu tính năng: no.** _(Chuyển thành `yes` nếu dự án của bạn chấp nhận PR từ cộng tác viên ngoài gửi đến như một yêu cầu tính năng cần phân loại; quy trình triage trong `/ccba-issue-to-hub` sẽ đọc cờ này).*
 
 Khi được đặt là `yes`, các PR ngoài dự án sẽ được đưa vào quy trình triage giống như Issue, sử dụng các câu lệnh `gh pr` tương ứng:
-- **Đọc PR**: `gh pr view <number> --comments` và `gh pr diff <number>`.
+- **Đọc PR**: `gh pr view <number> --json number,title,body,comments` và `gh pr diff <number>`.
 - **Liệt kê PR ngoài để triage**:
   ```powershell
   gh pr list --state open --json number,title,body,labels,author,authorAssociation
   ```
   Sau đó lọc lại và chỉ giữ các PR có `authorAssociation` là `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, hoặc `NONE` (bỏ qua các PR của `OWNER`/`MEMBER`/`COLLABORATOR` đang tự phát triển).
-- **Thao tác PR**: Sử dụng `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, và `gh pr close`.
+- **Thao tác PR**: Sử dụng `gh pr comment -F <file>`, REST `gh api "repos/{owner}/{repo}/issues/<number>/labels"` (`POST` `'labels[]=<name>'` / `DELETE` với `[uri]::EscapeDataString`), và `gh pr close`.
 
-Vì GitHub dùng chung một dải đánh số ID cho cả Issue và PR, hãy kiểm tra loại ticket bằng lệnh `gh pr view <number>` trước, nếu báo lỗi thì fallback sang `gh issue view <number>`.
+Vì GitHub dùng chung một dải đánh số ID cho cả Issue và PR, hãy kiểm tra loại ticket bằng lệnh `gh pr view <number> --json number` trước, nếu báo lỗi thì fallback sang `gh issue view <number> --json number`.
 
 ---
 
@@ -74,11 +75,12 @@ Sử dụng bởi kỹ năng `/ccba-wayfinder` để quản lý các tác vụ p
   gh api --method POST repos/{owner}/{repo}/issues/{child}/dependencies/blocked_by -F issue_id={blocker-db-id}
   ```
   *(Lưu ý: `{blocker-db-id}` là ID cơ sở dữ liệu của issue blocker lấy từ trường `.id` qua API, không phải số ID hiển thị `#number`)*. Nếu không khả dụng, ghi nhận bằng văn bản `Blocked by: #<n>` ở đầu body của ticket. Một ticket chỉ được Agent claim khi tất cả blocker của nó đã đóng (`closed`).
-- **Claim Ticket**: Gán ticket cho Agent hiện tại:
+- **Claim Ticket**: Gán ticket cho Agent hiện tại qua REST (dùng login thực, tránh `@me` và `projectCards`):
   ```powershell
-  gh issue edit <number> --add-assignee @me
+  $login = gh api user --jq .login
+  gh api "repos/{owner}/{repo}/issues/<number>/assignees" -X POST -f "assignees[]=$login"
   ```
-- **Resolve Ticket**: Trả lời câu hỏi bằng cách post comment `gh issue comment <number> --body "<câu trả lời>"`, đóng issue `gh issue close <number>`, và cập nhật liên kết kết quả vào Decisions-so-far trên Map.
+- **Resolve Ticket**: Trả lời câu hỏi bằng cách post comment `gh issue comment <number> -F temp_answer.txt`, đóng issue `gh issue close <number>`, và cập nhật liên kết kết quả vào Decisions-so-far trên Map.
 
 ---
 *Tạo bởi CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng*
