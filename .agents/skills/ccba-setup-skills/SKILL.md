@@ -9,7 +9,7 @@ scope: universal
 posture: seam-exempt
 tier: kernel
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: "CCBA Hub"
 gpi:
   s: 3.5

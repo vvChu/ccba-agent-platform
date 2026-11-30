@@ -57,11 +57,16 @@
     gh pr create --title "..." -F .md/scratch/pr_body.md
     ```
 
-### 12.2. Safe JSON Parameterization for Queries (`gh issue/pr view --json`)
-- **GraphQL Deprecation Invariant (`RULE-5.11`):** Tuyệt đối không gọi `gh issue view <id>` hoặc `gh pr view <id>` thiếu cờ `--json` (do GitHub đã gỡ `projectCards` của Projects Classic gây lỗi GraphQL Exit Code 1):
+### 12.2. Safe JSON Parameterization & REST Mutations (`RULE-5.11`)
+- **GraphQL Deprecation Invariant (`RULE-5.11`):** Tuyệt đối không gọi `gh issue view <id>` hoặc `gh pr view <id>` thiếu cờ `--json`, và không dùng `gh pr edit` / `gh issue edit` khi GitHub GraphQL trả lỗi `Projects (classic) is being deprecated` / `projectCards` (dùng `gh api user --jq .login` lấy `<login>` trước cho `assignees`):
   ```bash
   gh issue view <id> --json number,title,state,assignees,labels,body,comments
   gh pr view <id> --json number,title,state,headRefName,baseRefName,mergeable,reviewRequests
+  gh api "repos/<owner>/<repo>/pulls/<id>" -X PATCH -F body=@<body_file>
+  gh api "repos/<owner>/<repo>/issues/<id>/labels" -X POST -f 'labels[]=in-progress'
+  gh api "repos/<owner>/<repo>/issues/<id>/labels/<url-encoded-label>" -X DELETE
+  gh api "repos/<owner>/<repo>/issues/<id>/assignees" -X POST -f "assignees[]=<login>"
+  gh api "repos/<owner>/<repo>/issues/<id>/assignees" -X DELETE -f "assignees[]=<login>"
   ```
 
 ---
@@ -69,9 +74,10 @@
 ## 13. Multi-Client Issue & Pull Request Coordination Protocol (Quy Chuẩn Điều Phối Issue và PR Đa Máy & Khóa Nhận Việc)
 
 ### A. Khóa Nhận Việc Cho GitHub Issues (Issue Claim Locking — TTL 24h)
-1. **Chuyển trạng thái & Gán nhãn:** Kiểm tra nhãn qua `gh issue view <id> --json labels`, sau đó gán `in-progress` và `@me`:
+1. **Chuyển trạng thái & Gán nhãn:** Kiểm tra nhãn qua `gh issue view <id> --json labels`, sau đó gán `in-progress` và assignee theo REST (§12.2):
    ```bash
-   gh issue edit <id> --add-label "in-progress" --add-assignee "@me"
+   gh api "repos/<owner>/<repo>/issues/<id>/labels" -X POST -f 'labels[]=in-progress'
+   gh api "repos/<owner>/<repo>/issues/<id>/assignees" -X POST -f "assignees[]=<login>"
    ```
 2. **Đăng Claim Notice máy-đọc-được (qua `-F`):**
    ```markdown
@@ -83,12 +89,12 @@
    -->
    🤖 **Agent Claim & Coordination Notice**: Issue này đang được xử lý trên môi trường [OS]. Vui lòng không claim trùng lặp.
    ```
-3. **Chống đua đồng thời (Post-Claim Verification):** Đọc lại `gh issue view <id> --json comments`; nếu có Claim Notice của peer khác đăng trước, bắt buộc nhượng bộ (`--remove-label "in-progress"`).
+3. **Chống đua đồng thời (Post-Claim Verification):** Đọc lại `gh issue view <id> --json comments`; nếu có Claim Notice của peer khác đăng trước, bắt buộc nhượng bộ qua REST (`gh api "repos/<owner>/<repo>/issues/<id>/labels/in-progress" -X DELETE`).
 4. **Takeover Stale Claims (> 24h không có commit mới):** Hỏi xác nhận người dùng khi chạy tương tác, hoặc tự động bỏ qua khi chạy ngầm (headless/daemon).
 5. **Đóng Issue khi hoàn tất:** Sau khi squash-merge PR vào `main`, đăng comment nghiệm thu kèm PR/Commit SHA và đóng issue (`gh issue close <id> --reason "completed"`).
 
 ### B. Khóa Tranh Chấp Cho Pull Requests (PR Claim Locking & Lease Push — TTL 4h)
-1. **Khóa PR & Đăng Notice (TTL = 4h):** Chạy `gh pr edit <id> --add-assignee "@me" --add-label "in-progress"` và đăng block `<!-- CCBA_PR_CLAIM_LOCK ... ttl_hours: 4 -->` qua `-F`. Khi dừng phiên sớm, đăng `<!-- CCBA_PR_CLAIM_RELEASE -->` và gỡ `@me`.
+1. **Khóa PR & Đăng Notice (TTL = 4h):** Thực hiện gán assignee (dùng `<login>` từ `gh api user --jq .login`, không dùng `@me`) và nhãn `in-progress` qua REST theo §12.2, rồi đăng block `<!-- CCBA_PR_CLAIM_LOCK ... ttl_hours: 4 -->` qua `-F`. Khi dừng phiên sớm, đăng `<!-- CCBA_PR_CLAIM_RELEASE -->` và gỡ assignee qua REST `DELETE .../issues/<id>/assignees -f "assignees[]=<login>"`.
 2. **Pre-Push Lease Invariant:** Nghiêm cấm dùng bare `git push --force` (`-f`). Bắt buộc dùng:
    ```bash
    git fetch origin
