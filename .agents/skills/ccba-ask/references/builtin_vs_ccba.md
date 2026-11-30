@@ -33,6 +33,12 @@
 - **[`/ccba-research`](../../ccba-research/SKILL.md) vs [`/ccba-codebase-design`](../../ccba-codebase-design/SKILL.md):**
   - `/ccba-research`: điều tra tài liệu/API/bằng chứng nguồn gốc thành báo cáo trích dẫn.
   - `/ccba-codebase-design`: rà soát module nông (*shallow modules*) và đề xuất tái cấu trúc kiến trúc codebase.
+- **[`/ccba-book-compiler`](../../ccba-book-compiler/SKILL.md) vs [`/ccba-markdown-document-processing`](../../ccba-markdown-document-processing/SKILL.md) & [`/ccba-knowledge-loop`](../../ccba-knowledge-loop/SKILL.md):**
+  - `/ccba-book-compiler`: chuyên biệt chuyển hóa sách/ebook (EPUB/PDF) thành tri thức Zettelkasten Canonical v8.3 kèm nén WebP, BGE-M3 và Excalidraw 16:9.
+  - `/ccba-markdown-document-processing` / `/ccba-knowledge-loop`: chuẩn hóa tài liệu văn phòng Word/PDF đơn lẻ sang Markdown hoặc tổng hợp đa nguồn vào wiki dự án.
+- **[`/ccba-legal-ingest`](../../ccba-legal-ingest/SKILL.md) vs [`/ccba-legal-advisor`](../../ccba-legal-advisor/SKILL.md) & [`/ccba-legal-intel`](../../ccba-legal-intel/SKILL.md):**
+  - `/ccba-legal-ingest`: thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.4 và kiểm định 15-Gate CI (không dùng để tư vấn tình huống).
+  - `/ccba-legal-advisor` / `/ccba-legal-intel`: tư vấn tình huống, phân tích đồ thị pháp lý và tra cứu điều khoản từ kho đã nạp.
 
 ---
 
