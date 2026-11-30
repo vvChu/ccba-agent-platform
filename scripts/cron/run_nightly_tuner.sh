@@ -355,6 +355,16 @@ if [ -n "$LEGAL_SPOKE_DIR" ]; then
     python3 scripts/governance/compact_session_learnings.py --profile spoke --target-dir "$TARGET_SPOKE_AUDIT" --check || echo "⚠️ Warning: Spoke session learnings exceeded budget."
 fi
 
+if [ -z "$DRY_RUN_FLAG" ]; then
+    TRANSCRIPT_DIR="${CCBA_TRANSCRIPT_DIR:-$HOME/.gemini/antigravity/brain}"
+    echo "📊 [2/3] Syncing Skill Invocation Telemetry Ledger (quiet: 360m, dir: $TRANSCRIPT_DIR)..."
+    python3 scripts/governance/audit_skill_effectiveness.py \
+        --sync-ledger \
+        --ledger "$PROJECT_ROOT/.md/telemetry/skill_invocations.jsonl" \
+        --transcript-dir "$TRANSCRIPT_DIR" \
+        --quiet-minutes 360 || echo "⚠️ Warning: Skill telemetry ledger sync failed (non-blocking)."
+fi
+
 # 8.1. Ensure clean detached HEAD from TARGET_REF before Phase 3
 echo "🔄 Đồng bộ trạng thái worktree về HEAD sạch từ $TARGET_REF..."
 git checkout --detach "$TARGET_REF"

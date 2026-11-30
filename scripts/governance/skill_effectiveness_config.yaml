@@ -1,0 +1,16 @@
+# Declarative archetype classification for skill effectiveness KPI reporting (COND-14).
+terminal_execution_skills:
+  - ccba-release-feature
+  - ccba-session-retrospective
+  - ccba-handoff
+  - ccba-update-spoke
+  - ccba-implement
+  - ccba-new-feature
+  - ccba-create-pr
+
+router_advisor_skills:
+  - ccba-ask
+  - ccba-grilling
+  - ccba-wayfinder
+  - ccba-code-review
+  - ccba-review-proposal

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Pre/Post UTC skill effectiveness A/B auditor & Top-10 routing/coverage drift guard."""
+"""Pre/Post UTC skill effectiveness A/B auditor, ledger syncer & Top-N drift guard."""
 
 from __future__ import annotations
 
 import argparse
 import datetime
 import json
+import os
 import re
 import statistics
 import sys
@@ -13,6 +14,8 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 for _p in (str(_REPO_ROOT), str(_REPO_ROOT / "packages/ccba-harness/src")):
@@ -22,8 +25,11 @@ for _p in (str(_REPO_ROOT), str(_REPO_ROOT / "packages/ccba-harness/src")):
 from ccba_harness.evals.archetypes import resolve_domain_dataset_contract  # noqa: E402
 from ccba_harness.evals.miner import (  # noqa: E402
     DEFAULT_INVOCATION_LEDGER_PATH,
+    collect_subagent_skill_reads,
+    collect_turns_with_stats,
     load_catalog,
     load_invocation_events,
+    record_skill_invocations,
 )
 from scripts.governance.audit_peer_effectiveness import (  # noqa: E402
     _has_regression_test_or_guard,
@@ -32,6 +38,27 @@ from scripts.governance.audit_peer_effectiveness import (  # noqa: E402
 )
 
 DEFAULT_PR909_CUTOFF_UTC = "2026-11-25T14:32:25Z"
+DEFAULT_QUIET_MINUTES = 360.0
+_DEFAULT_TERMINAL_SKILLS = frozenset(
+    {
+        "ccba-release-feature",
+        "ccba-session-retrospective",
+        "ccba-handoff",
+        "ccba-update-spoke",
+        "ccba-implement",
+        "ccba-new-feature",
+        "ccba-create-pr",
+    }
+)
+_DEFAULT_ROUTER_SKILLS = frozenset(
+    {
+        "ccba-ask",
+        "ccba-grilling",
+        "ccba-wayfinder",
+        "ccba-code-review",
+        "ccba-review-proposal",
+    }
+)
 _SLASH_NAME_RE = re.compile(r"/(ccba-[a-z0-9-]+|bigbim-[a-z0-9-]+)", re.IGNORECASE)
 _DatedEvent = tuple[datetime.datetime, dict[str, Any]]
 
@@ -39,6 +66,32 @@ _DatedEvent = tuple[datetime.datetime, dict[str, Any]]
 def _slug(val: Any) -> str:
     """Normalize a skill/command string to a lowercase slug without leading slash."""
     return str(val or "").strip().lower().lstrip("/")
+
+
+def _load_archetype_config(repo_root: Path) -> tuple[frozenset[str], frozenset[str]]:
+    """Load declarative Terminal vs Router skill lists from YAML config with safe fallback."""
+    cfg_path = repo_root / "scripts" / "governance" / "skill_effectiveness_config.yaml"
+    if not cfg_path.is_file():
+        return _DEFAULT_TERMINAL_SKILLS, _DEFAULT_ROUTER_SKILLS
+    try:
+        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return _DEFAULT_TERMINAL_SKILLS, _DEFAULT_ROUTER_SKILLS
+    if not isinstance(raw, dict):
+        return _DEFAULT_TERMINAL_SKILLS, _DEFAULT_ROUTER_SKILLS
+    term = frozenset(_slug(s) for s in (raw.get("terminal_execution_skills") or []) if s)
+    router = frozenset(_slug(s) for s in (raw.get("router_advisor_skills") or []) if s)
+    return (term or _DEFAULT_TERMINAL_SKILLS), (router or _DEFAULT_ROUTER_SKILLS)
+
+
+def _resolve_skill_archetype(skill: str, repo_root: Path) -> str:
+    """Resolve whether a skill is `terminal`, `router_advisor`, or `general`."""
+    term, router = _load_archetype_config(repo_root)
+    if skill in term:
+        return "terminal"
+    if skill in router:
+        return "router_advisor"
+    return "general"
 
 
 def _index_events(
@@ -120,15 +173,45 @@ def _score_heuristics(
     }
 
 
+def _compute_terminal_rates(
+    rows: Sequence[_DatedEvent],
+    by_conv: dict[str, list[_DatedEvent]],
+    target: str,
+) -> tuple[float, float, float]:
+    """Compute clean_exit_rate, same_skill_retry_rate, and median_tool_calls."""
+    if not rows:
+        return 0.0, 0.0, 0.0
+    clean_exits = same_retries = 0
+    tool_totals: list[int] = []
+    for _, ev in rows:
+        cid = str(ev.get("conversation_id", ""))
+        tidx = int(ev.get("turn_index", 0) or 0)
+        conv_turns = by_conv.get(cid, [])
+        n_ev = next((r for _, r in conv_turns if int(r.get("turn_index", 0) or 0) > tidx), None)
+        if n_ev is None:
+            clean_exits += 1
+        elif target and _slug(n_ev.get("invoked_skill")) == target:
+            same_retries += 1
+        tc_map = ev.get("tool_counts") or {}
+        tool_totals.append(
+            sum(int(v or 0) for v in tc_map.values()) if isinstance(tc_map, dict) else 0
+        )
+    n = len(rows)
+    med_tools = round(float(statistics.median(tool_totals)), 2) if tool_totals else 0.0
+    return round(clean_exits / n, 4), round(same_retries / n, 4), med_tools
+
+
 def _summarize_cohort(
     rows: Sequence[_DatedEvent],
     by_conv: dict[str, list[_DatedEvent]],
     dated: Sequence[_DatedEvent],
     win_h: float,
+    target: str = "",
 ) -> dict[str, Any]:
     """Summarize confirmed Zero-LLM probe metrics alongside candidate adoption heuristics."""
     steps = [int(ev.get("planner_steps", 0) or 0) for _, ev in rows]
     probes = Counter(p for _, ev in rows for p in (ev.get("probe_violations") or []))
+    clean_exit, same_retry, med_tools = _compute_terminal_rates(rows, by_conv, target)
     confirmed = {
         "invocations": len(rows),
         "conversations": len({str(ev.get("conversation_id", "")) for _, ev in rows}),
@@ -136,7 +219,11 @@ def _summarize_cohort(
         "side_effect_violations": probes["SIDE_EFFECT_VIOLATION"],
         "routing_drift_violations": probes["ROUTING_CONTRACT_DRIFT"],
         "unexpected_tool_errors": probes["UNEXPECTED_TOOL_ERROR"],
+        "tool_friction_turns": probes["TOOL_FRICTION"],
         "median_planner_steps": round(float(statistics.median(steps)), 2) if steps else 0.0,
+        "median_tool_calls": med_tools,
+        "clean_exit_rate": clean_exit,
+        "same_skill_retry_rate": same_retry,
     }
     return {
         "confirmed": confirmed,
@@ -251,11 +338,12 @@ def evaluate_skill_effectiveness(
     post = [(t, e) for t, e in sk_rows if t >= cutoff_utc]
     report: dict[str, Any] = {
         "skill": target,
+        "skill_archetype": _resolve_skill_archetype(target, root),
         "cutoff_utc": cutoff_utc.isoformat(),
         "total_events_scanned": len(events),
         "undated_excluded": undated,
-        "pre": _summarize_cohort(pre, by_conv, dated, follow_window_hours),
-        "post": _summarize_cohort(post, by_conv, dated, follow_window_hours),
+        "pre": _summarize_cohort(pre, by_conv, dated, follow_window_hours, target=target),
+        "post": _summarize_cohort(post, by_conv, dated, follow_window_hours, target=target),
         "regression_guards": _audit_guards(root, target, cutoff_utc, use_git),
     }
     if include_drift_check:
@@ -270,9 +358,10 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     pc, qc = report["pre"]["confirmed"], report["post"]["confirmed"]
     ph, qh = report["pre"]["candidate_heuristic"], report["post"]["candidate_heuristic"]
     rg = report["regression_guards"]
+    arch = report.get("skill_archetype", "general")
     lines = [
         f"# Skill Effectiveness Pre/Post A/B Audit: `{report['skill']}` (Cutoff `{report['cutoff_utc']}`)",
-        f"- Events scanned: `{report['total_events_scanned']}` | Undated excluded: `{report['undated_excluded']}`",
+        f"- Archetype: `{arch}` | Events scanned: `{report['total_events_scanned']}` | Undated excluded: `{report['undated_excluded']}`",
         "",
         "| KPI (Tier) | Pre-Cutoff | Post-Cutoff |",
         "| :--- | ---: | ---: |",
@@ -281,7 +370,9 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"| Side-Effect Violations (`confirmed`) | {pc['side_effect_violations']} | {qc['side_effect_violations']} |",
         f"| Routing Contract Drift (`confirmed`) | {pc['routing_drift_violations']} | {qc['routing_drift_violations']} |",
         f"| Unexpected Tool Errors (`confirmed`) | {pc['unexpected_tool_errors']} | {qc['unexpected_tool_errors']} |",
-        f"| Median Planner Steps (`confirmed`) | {pc['median_planner_steps']} | {qc['median_planner_steps']} |",
+        f"| Tool Friction Turns (`confirmed`) | {pc['tool_friction_turns']} | {qc['tool_friction_turns']} |",
+        f"| Median Planner Steps / Tool Calls (`confirmed`) | {pc['median_planner_steps']} / {pc['median_tool_calls']} | {qc['median_planner_steps']} / {qc['median_tool_calls']} |",
+        f"| Clean Exit Rate / Same-Skill Retry (`confirmed`) | {pc['clean_exit_rate']:.1%} / {pc['same_skill_retry_rate']:.1%} | {qc['clean_exit_rate']:.1%} / {qc['same_skill_retry_rate']:.1%} |",
         f"| Candidate Effective Rate <= {ph['window_hours']:g}h (`heuristic`) | {ph['effective_rate']:.1%} ({ph['effective_turns']}/{pc['invocations']}) | {qh['effective_rate']:.1%} ({qh['effective_turns']}/{qc['invocations']}) |",
         "",
         f"- **Git Regression Guards (Post-Cutoff):** `{rg['post_with_regression_guard']}/{rg['post_cutoff_commits']}` with guard (`{rg['post_missing_regression_guard']}` missing).",
@@ -302,13 +393,56 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for Pre/Post skill effectiveness & Top-10 routing drift audit."""
+def _run_sync_ledger(args: argparse.Namespace) -> int:
+    """Sync structured skill invocations from transcripts to local JSONL ledger and return early."""
+    env_dir = os.environ.get("CCBA_TRANSCRIPT_DIR", "").strip()
+    t_dir = args.transcript_dir or (
+        Path(env_dir) if env_dir else (Path.home() / ".gemini/antigravity/brain")
+    )
+    stats = {"files_total": 0, "files_scanned": 0, "active_skipped": 0}
+    new_events = 0
+    subagent_reads: dict[str, int] = {}
+    if not t_dir.is_dir():
+        print(f"[WARN] Transcript directory not found: {t_dir}", file=sys.stderr)
+    else:
+        turns, stats = collect_turns_with_stats(t_dir, min_quiet_minutes=args.quiet_minutes)
+        if stats["files_scanned"] == 0:
+            print(
+                f"[WARN] Scanned 0 transcript files in {t_dir} "
+                f"(files_total={stats['files_total']}, active_skipped={stats['active_skipped']}).",
+                file=sys.stderr,
+            )
+        new_events = record_skill_invocations(turns, ledger_path=args.ledger)
+        subagent_reads = collect_subagent_skill_reads(t_dir)
+    payload = {
+        "transcript_dir": str(t_dir),
+        "ledger_path": str(args.ledger),
+        "quiet_minutes": args.quiet_minutes,
+        **stats,
+        "new_events_written": new_events,
+        "subagent_skills_read": len(subagent_reads),
+        "top_subagent_reads": list(subagent_reads.items())[:10],
+    }
+    if args.format == "json":
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(
+            f"[OK] Ledger sync: dir={t_dir} | total={stats['files_total']} | "
+            f"scanned={stats['files_scanned']} | active_skipped={stats['active_skipped']} | "
+            f"new_events={new_events} | subagent_skills={len(subagent_reads)}"
+        )
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for skill effectiveness auditor and ledger syncer."""
     p = argparse.ArgumentParser(description="Pre/Post UTC skill effectiveness & drift auditor.")
     p.add_argument("--skill", default="ccba-ask")
     p.add_argument("--cutoff", default=DEFAULT_PR909_CUTOFF_UTC)
     p.add_argument("--ledger", type=Path, default=DEFAULT_INVOCATION_LEDGER_PATH)
     p.add_argument("--transcript-dir", type=Path, default=None)
+    p.add_argument("--sync-ledger", action="store_true")
+    p.add_argument("--quiet-minutes", type=float, default=DEFAULT_QUIET_MINUTES)
     p.add_argument("--repo-root", type=Path, default=_REPO_ROOT)
     p.add_argument("--follow-window-hours", type=float, default=2.0)
     p.add_argument("--drift-check", action="store_true")
@@ -316,7 +450,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--top-n", type=int, default=10)
     p.add_argument("--no-git", action="store_true")
     p.add_argument("--format", choices=["markdown", "json"], default="markdown")
-    a = p.parse_args(list(argv) if argv is not None else None)
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for ledger sync, Pre/Post skill effectiveness & Top-N drift audit."""
+    a = _build_parser().parse_args(list(argv) if argv is not None else None)
+    if a.sync_ledger:
+        return _run_sync_ledger(a)
     ev = load_invocation_events(ledger_path=a.ledger, transcript_dir=a.transcript_dir)
     rep = evaluate_skill_effectiveness(
         ev,

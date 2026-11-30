@@ -44,7 +44,11 @@ from ._miner_catalog import (
 )
 from ._turn_stream import (
     DEFAULT_INVOCATION_LEDGER_PATH,
+    collect_subagent_skill_reads,
+    collect_turns_from_dir,
+    collect_turns_with_stats,
     load_invocation_events,
+    record_skill_invocations,
 )
 
 logger = logging.getLogger("ccba.eval.miner")
@@ -68,6 +72,9 @@ __all__ = [
     "_find_project_root",
     "classify_target_skill",
     "clear_catalog_cache",
+    "collect_subagent_skill_reads",
+    "collect_turns_from_dir",
+    "collect_turns_with_stats",
     "extract_clean_user_prompt",
     "find_transcript_files",
     "generate_eval_spec_item",
@@ -76,6 +83,7 @@ __all__ = [
     "load_invocation_events",
     "mine_logs_and_export",
     "parse_transcript_logs",
+    "record_skill_invocations",
     "redact_sensitive_info",
     "resolve_catalog_path",
     "resolve_log_dir",
