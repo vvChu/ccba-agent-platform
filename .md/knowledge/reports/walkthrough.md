@@ -1,5 +1,37 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Hardening Phối Hợp Peer (`PR #959`)
-## Feat(harness): Live Status Sync, Session-Sticky Affinity & Signoff Triage Hardening (`IMP-1..IMP-5`)
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 3 Skills & Eval Hardening (`PR #961`, `PR #962`, `PR #963`)
+## Fix(evals+skills+harness): AutoItemScorer Hard Gate, Hub/Spoke Dual-Paths & Fleet/Economy Guards
+
+> **Pull Requests Đã Hợp Nhất:**
+> - [#961](https://github.com/vvChu/ccba-agent-platform/pull/961) (`f7ffc6a3e443d63b044e1f62da45fb93e8767075`, `--squash --delete-branch`, hợp nhất `2026-12-01T10:28:12Z`) | **Branch:** `fix/wave3-pr1-eval-auto-scorer` (`a80654f2`, đã xóa local & remote) | **Base:** `d73456c4`
+> - [#962](https://github.com/vvChu/ccba-agent-platform/pull/962) (`bb982342c5655bc63d1220fc5830f17c341fd0f3`, `--merge --delete-branch` theo `RULE-2.21`, hợp nhất `2026-12-01T10:28:18Z`) | **Branch:** `fix/wave3-pr2-skill-spoke-paths` (`9a730b96`, đã xóa local & remote) | **Base:** `f7ffc6a3`
+> - [#963](https://github.com/vvChu/ccba-agent-platform/pull/963) (`942ff7691e1577c94d39f14fd45b22f0e661636b`, `--squash --delete-branch`, hợp nhất `2026-12-01T10:28:25Z`) | **Branch:** `fix/wave3-pr3-fleet-economy-guards` (`95b6e536`, đã xóa local & remote) | **Base:** `bb982342`
+>
+> **Trạng thái chung:** ✅ **PR #961, #962, #963 MERGED, TRIHT CỔNG 0.1–0.3 PASS TRÊN CẢ 3 WORKTREE (`12/12` TARGETS; `root-tests`: `647 passed, 1 skipped, 10 deselected` `31.67s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0`, Peer Plan Audit `2abfdc64` → `f209f878` `APPROVE_PLAN` (`0` Blocking), `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true` 3/3), Post-Merge `compile_catalog.py --check` `[OK]`, `token_economy.py check-ratchet` `[OK] (77 skills)`, `22/22` `verify-ccba-{grilling,implement,create-pr}` PASS, Outside Check `total_spokes: 6` & `scan_all_skills_economy(Path(".")) == 77` PASS**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — Wave 3 (`PR #961`..`#963`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Eval & `AutoItemScorer` (`#961`)** | [`runner.py`](../../../packages/ccba-harness/src/ccba_harness/evals/runner.py#L303-L355), [`test_auto_item_scorer.py`](../../../packages/ccba-harness/tests/test_auto_item_scorer.py), [`test_cli.py`](../../../packages/ccba-harness/tests/test_cli.py#L107-L149) & [`test_tuner.py`](../../../packages/ccba-harness/tests/test_tuner.py#L759-L763) | Tách `auto_tune=True` (truyền `explicit_scorers` để `tuner.py:123` dùng `get_default_domain_scorers(skill)`) khỏi `auto_tune=False` (giữ `AutoItemScorer`); bổ sung `_evaluate_assertions_gate` (`metadata.assertions` Hard Gate, fail-closed `UNSUPPORTED_ASSERTIONS`), cache `LLMRubricScorer`, fail-closed `UNSCORED_DICT_GOLDEN`, cô lập `test_cli.py:107-127` (`S1`), thêm `10` unit tests trên `eval_legal_intel.json` / `eval_ccba_ask.json` / `eval_platform_tooling.json` (`111/111` PASS, `7/7` `verify-patch --preset ci`). | Verified |
+| **2. Dual-Path Spoke & Glob Guard (`#962`)** | [`ccba-new-feature`](../../../.agents/skills/ccba-new-feature/SKILL.md#L195), [`ccba-create-pr`](../../../.agents/skills/ccba-create-pr/SKILL.md#L198), [`ccba-implement`](../../../.agents/skills/ccba-implement/SKILL.md#L34), [`platform-loader`](../../../.agents/skills/platform-loader/SKILL.md#L45), [`ccba-grilling`](../../../.agents/skills/ccba-grilling/SKILL.md#L69) & `3` `verify-ccba-*/SKILL.md` | Sửa Dual-Path Hub/Spoke (`.github/bugbot-rules.md` \| `.agents/rules/bugbot-rules.md`, `scripts/_guardrails/*`, `packages/seam-contracts.yaml`) & guard `find`/`ls` trước `read_file` trong Frozen Hunk `ccba-grilling` (`4,199 -> 4,165` tok, `-34` tok), tái neo `sync_commit` (`d73456c4`) & `covered_sha256` (`30/30` PASS, `4/4` `verify-patch --preset skill`). | Verified |
+| **3. Fleet Telemetry & Economy (`#963`)** | [`cross_spoke_analytics.py`](../../../scripts/governance/cross_spoke_analytics.py#L21-L24), [`_fleet_scanner.py`](../../../packages/ccba-harness/src/ccba_harness/_fleet_scanner.py#L553-L618), [`economy.py`](../../../packages/ccba-harness/src/ccba_harness/economy.py#L311-L324) & [`test_economy_and_fleet_scanner.py`](../../../packages/ccba-harness/tests/test_economy_and_fleet_scanner.py) | Chèn `HUB_ROOT` vào `sys.path`; fallback `_load_registered_spokes` neo Hub root, dọn `sync`/`sync.*` khỏi `sys.modules` và chỉ log `type(exc).__name__`; `scan_all_skills_economy()` tự neo `.agents/skills` & lọc trên `p.relative_to(root).parts` (`20/20` PASS, `7/7` `verify-patch --preset ci`). | Verified |
+| **4. Decision Log & Wiki** | [Biên bản Grilling](../../../.md/knowledge/decisions/2026-12-01_wave3_skills_eval_hardening_grilling_resolution.md), [Index](../../../.md/knowledge/index.md) & [Log](../../../.md/knowledge/log.md) | Ghi nhận đầy đủ `Q1`–`Q4`, Peer Plan Audit 2 vòng (`2abfdc64` → `f209f878`), Outside Checks và backlog P1 (`SkillVersionStore`, `ADR-0034` Non-Destructive Root Pointer Parity). | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Giao thức TRIHT Pre-Release (`Cổng 0.1–0.3` trên cả 3 worktree):** `check_release_cleanliness.py --phase pre` & `--phase post` **PASS 3/3**; `run_isolated_tests.py --all --stress` **12/12 targets PASS** trên cả 3 nhánh (`ccba-ai`, `ccba-diagram`, `ccba-harness`, `ccba-legal-intel`, `ccba-maskara`, `ccba-notebooklm`, `ccba-ooxml`, `ccba-pdf-prep`, `ccba-qc-core`, `mdconverter`, `scripts`, `root-tests`).
+- **Hậu Hợp Nhất trên `main @ 942ff769`:**
+  - `git cat-file -e d73456c4aaf39784d81ff3915e527c56c1c4a4e2^{commit}` Exit `0`; `compile_catalog.py --check` `[OK]`; `token_economy.py check-ratchet` `[OK] (77 skills)`; `verify-ccba-{grilling,implement,create-pr}` **`22 passed in 0.72s`**.
+  - **Outside Check #2 (thủ công trên `main`):** `cross_spoke_analytics.py scan --json` (không `PYTHONPATH`) trả **`total_spokes: 6`**; `scan_all_skills_economy(Path("."))` trả **`77`** skills.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Hardening Phối Hợp Peer (`PR #959`)
+### Feat(harness): Live Status Sync, Session-Sticky Affinity & Signoff Triage Hardening (`IMP-1..IMP-5`)
 
 > **Pull Request Đã Hợp Nhất (`--squash --delete-branch`):**
 > - [#959](https://github.com/vvChu/ccba-agent-platform/pull/959) (`3b7b167f362a742ff408ab279a33f8856e34e6f1`, hợp nhất `2026-12-01T03:54:21Z`) | **Branch:** `feat/peer-coordination-hardening` (`082faba4`, đã xóa local & remote) | **Base:** `3a2c9e4f`
