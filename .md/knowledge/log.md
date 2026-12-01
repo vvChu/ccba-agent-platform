@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-01] [synthesize] | Tổng Kết Phiên Wave 1+2 (Hub PR #952–#957), Spoke Cleanup (dgx-spark-toolkit PR #316–#317) & Telemetry (Mục 81)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hoàn tất trọn bộ Wave 1 (`PR #952`, `#953`, `#954`) + Wave 2 (`PR #955`, `#956`, `#957`) trên Hub `main` (`9d75b6bb`) và đồng bộ/dọn 29 legacy+hub-only skills trên Spoke `dgx-spark-toolkit` (`PR #316` `46187f1`, Walkthrough `PR #317` `6f787d7`), giữ nguyên 6 WIP trên Spoke `master` và 4 WIP trên Hub `main` bằng worktree cô lập + REST merge (`RULE-4.21`). Cập nhật `RULE-2.5`, `RULE-2.22`, `RULE-4.21` qua `compact_session_learnings.py --upsert-rule` và lưu hồi cứu Mục 81 (`51.74M` tokens, `256` turns, `0` transcript errors, `2` dry-run miner cases).
+
 ## [2026-11-30] [adr] | Chốt Grilling (`Q1`–`Q5`) & Peer Audit 3 Pass Kế Hoạch Đánh Giá, Khép Vòng Telemetry & Giảm Ma Sát Retrospective
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md](decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
