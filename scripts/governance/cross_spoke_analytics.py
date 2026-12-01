@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(HUB_ROOT) not in sys.path:
+    sys.path.insert(0, str(HUB_ROOT))
 
 # Ensure packages/ccba-harness/src is in sys.path
 try:

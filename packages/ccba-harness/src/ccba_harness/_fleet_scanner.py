@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
+import logging
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 try:
     from ccba_maskara import redact_secrets_and_pii as _maskara_redact
@@ -545,6 +550,56 @@ def scan_spoke_telemetry(spoke_dict: dict[str, Any]) -> SpokeTelemetrySummary:
     )
 
 
+def _resolve_hub_registry_script(root: Path) -> Path | None:
+    """Resolve decrypt_spoke_registry.py relative to root, Hub context, or package layout."""
+    rel = Path("scripts") / "spoke" / "decrypt_spoke_registry.py"
+    candidates: list[Path] = [root / rel]
+    try:
+        from ccba_harness._workspace_roots import resolve_workspace_and_hub_roots
+
+        hub_root = resolve_workspace_and_hub_roots(root).hub_root
+        if hub_root is not None:
+            candidates.append(hub_root / rel)
+    except Exception:
+        pass
+    try:
+        candidates.append(Path(__file__).resolve().parents[4] / rel)
+    except IndexError:
+        pass
+
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _load_spokes_from_fallback(fallback_path: Path, root: Path) -> list[dict[str, Any]]:
+    """Load get_registered_spokes directly via importlib without polluting sys.modules['sync']."""
+    spec = importlib.util.spec_from_file_location("_ccba_decrypt_spoke_registry", fallback_path)
+    if spec is None or spec.loader is None:
+        raise ImportError("Unable to create module spec for decrypt_spoke_registry")
+
+    parent_str = str(fallback_path.parent)
+    added_path = parent_str not in sys.path
+    pre_sync_keys = {k for k in sys.modules if k == "sync" or k.startswith("sync.")}
+    if added_path:
+        sys.path.insert(0, parent_str)
+    try:
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        getter = mod.get_registered_spokes
+        return list(getter(root))
+    finally:
+        if added_path:
+            try:
+                sys.path.remove(parent_str)
+            except ValueError:
+                pass
+        for key in list(sys.modules):
+            if (key == "sync" or key.startswith("sync.")) and key not in pre_sync_keys:
+                sys.modules.pop(key, None)
+
+
 def _load_registered_spokes(
     root: Path,
     spokes_list: list[dict[str, Any]] | None,
@@ -556,8 +611,22 @@ def _load_registered_spokes(
         from scripts.spoke.decrypt_spoke_registry import get_registered_spokes
 
         return get_registered_spokes(root)
-    except Exception:
-        return []
+    except Exception as first_exc:
+        fallback_path = _resolve_hub_registry_script(root)
+        if fallback_path is None:
+            logger.debug(
+                "Spoke registry script absent; skipping fleet registry load (%s)",
+                type(first_exc).__name__,
+            )
+            return []
+        try:
+            return _load_spokes_from_fallback(fallback_path, root)
+        except Exception as exc:
+            logger.warning(
+                "Failed to load spoke registry fallback (%s)",
+                type(exc).__name__,
+            )
+            return []
 
 
 def aggregate_fleet_telemetry(
