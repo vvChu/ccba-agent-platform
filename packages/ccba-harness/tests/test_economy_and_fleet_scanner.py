@@ -74,10 +74,12 @@ def test_load_registered_spokes_failing_fallback_logs_warning_without_path(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Failing fallback logs WARNING with exception class only and leaks no Spoke path."""
-    secret_dir = tmp_path / "spoke_secret_name"
-    secret_dir.mkdir()
-    bad_script = secret_dir / "decrypt_spoke_registry.py"
-    bad_script.write_text("raise RuntimeError('boom at /home/user/secret')\n", encoding="utf-8")
+    spoke_dir = tmp_path / "spoke_private_repo"
+    spoke_dir.mkdir()
+    bad_script = spoke_dir / "decrypt_spoke_registry.py"
+    bad_script.write_text(
+        "raise RuntimeError('boom at /tmp/private_spoke_path')\n", encoding="utf-8"
+    )
 
     monkeypatch.setitem(sys.modules, "scripts.spoke.decrypt_spoke_registry", None)
     monkeypatch.setattr(_fleet_scanner, "_resolve_hub_registry_script", lambda root: bad_script)
@@ -89,7 +91,7 @@ def test_load_registered_spokes_failing_fallback_logs_warning_without_path(
     warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert "RuntimeError" in warnings[0]
-    assert "spoke_secret_name" not in warnings[0]
+    assert "spoke_private_repo" not in warnings[0]
     assert str(tmp_path) not in warnings[0]
 
 
