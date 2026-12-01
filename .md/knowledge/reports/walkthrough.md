@@ -1,5 +1,35 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 2 (`PR #955` & `PR #956`)
-## Feat(evals+skills): Top-5 Tier-1 Evals, Contract Suites & Dormant Skill Scoping
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Hardening Phối Hợp Peer (`PR #959`)
+## Feat(harness): Live Status Sync, Session-Sticky Affinity & Signoff Triage Hardening (`IMP-1..IMP-5`)
+
+> **Pull Request Đã Hợp Nhất (`--squash --delete-branch`):**
+> - [#959](https://github.com/vvChu/ccba-agent-platform/pull/959) (`3b7b167f362a742ff408ab279a33f8856e34e6f1`, hợp nhất `2026-12-01T03:54:21Z`) | **Branch:** `feat/peer-coordination-hardening` (`082faba4`, đã xóa local & remote) | **Base:** `3a2c9e4f`
+>
+> **Trạng thái chung:** ✅ **PR #959 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS; `root-tests`: `647 passed, 1 skipped, 10 deselected` `30.46s` / `31.00s` tổng), `141/141` `test_peer*.py` PASS (`2.55s`/`2.76s`), `verify-patch --preset ci` `7/7 PASS`, `verify-patch --preset code` `3/3 PASS`, `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 959` Exit `0`, Outside Check `1be0695e` PASS, Peer Plan Audit `0ef56b5f` → `c3f8223e` `APPROVE_PLAN`, Peer Code Review `6038001d` `0` Blocking, `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`)**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#959`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Live `status.json` Sync (`IMP-1`)** | [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L776-L788) | Gọi `sync_peer_exchange_dirs` trước `run_candidates_with_failover` và trong khối `finally:` (cả khi `ok == False`), giữ trạng thái `waiting_for_grok` / `in_progress` thuần state-derived (`788/800` LOC, `0` đổi `__all__`). | Verified |
+| **2. Session-Sticky & Signoff Triage (`IMP-2`, `IMP-4`)** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L470-L641) & [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py#L160-L241) | Đọc `eff_resume = opts["resume_session_id"]` (`COND-01`), tra cứu `usage.json` ưu tiên `cwd` URL-encoded (`N-04`, an toàn khi thiếu theo `N-01`, regex chặn glob `COND-03`, prefix boundary `N-03`), ưu tiên Tier 1–2 chéo họ (`[PEER-STICKY]`), đồng bộ `--dry-run` `Model:`/`Command:` (`COND-02`), và phát `[WARN-SIGNOFF-MISSING-TRIAGE]` phi chặn cho `signoff_diff` (`780/800` & `753/800` LOC). | Verified |
+| **3. Prose↔YAML & Docs (`IMP-3`, `IMP-5`)** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L156-L165), [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md#L156) & [Biên bản Grilling](../../../.md/knowledge/decisions/2026-12-01_peer_coordination_hardening_grilling_resolution.md) | Neo quy tắc Prose↔YAML `blocking: true` vào khung 4 lớp lỗi trong `AUDIT_BASE_SYSTEM_PROMPT` (`764/800` LOC), sửa doc drift `64 KB -> 128 KB` (`+1 B` trên tệp rules), cập nhật quy ước sticky/cache/kỷ luật Pass 2+ trong `PEER_HANDSHAKE.md` và ghi biên bản Grilling vào `.md/knowledge/`. | Verified |
+| **4. Bộ Kiểm Thử Đơn Vị & CLI** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1095-L1333), [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py#L542-L606) & [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L1059-L1063) | Phủ đầy đủ live `status.json` mid-run & `finally`, sticky Tier 1–2 qua CLI/YAML/auto-discovery/opt-out `"new"`, prefix boundary `grok-4` vs `grok-40`, thiếu `usage.json`, `--dry-run`, và `[WARN-SIGNOFF-MISSING-TRIAGE]`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left & Outside Check:** `pytest packages/ccba-harness/tests/test_peer*.py -q`: **`141 passed`** (`2.55s`/`2.76s`); `verify-patch --preset ci`: **`7/7 PASS`** (`mypy` `0` errors, `ruff`, `validate_skills --enforce-gpi`, `compile_catalog --check`, `sync_hub_adr_matrix --check`); `verify-patch --preset code` sau rebase `9c9b5501`: **`3/3 PASS`**; `sanitize_review_diff.py --check`: **`[PASS]`**; Outside Check trên phiên thật `1be0695e` (`CCBA_PEER_IGNORE_COOLDOWN=1 --dry-run`): in `[DRY-RUN] Model: claude-opus-5-5-high`, `[DRY-RUN] Session-Sticky: claude-opus-5-5-high (resumed 1be0695e)`, `[DRY-RUN] Effective Chain: claude-opus-5-5-high -> grok-4.7 -> gemini-4-hydrogen-xhigh -> local-coder`.
+- **Peer Audit & Review Độc Lập:** Peer Plan Audit 2 vòng (`0ef56b5f` → `c3f8223e`, `claude-opus-5-5-high [FALLBACK]`): **`APPROVE_PLAN`**, Risk `2`, **`0` Blocking**; Peer Code Review (`arch_audit`, phiên mới `6038001d`): **`APPROVE_WITH_CONDITIONS`**, Risk `2`, **`0` Blocking** (`N-IMPL-01..05`).
+- **Giao thức TRIHT Pre-Release (`082faba4`, Cổng 0.1–0.3):** Cổng 0.1 **PASS**; Cổng 0.2 `run_isolated_tests.py --all --stress` **12/12 targets PASS** (`ccba-ai` `5.02s`, `ccba-diagram` `0.35s`, `ccba-harness` `12.59s`, `ccba-legal-intel` `49.10s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.27s`, `ccba-pdf-prep` `9.70s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.36s`, `scripts` `17.03s`, `root-tests` **`647 passed, 1 skipped, 10 deselected` in `30.46s`** / `31.00s`); Cổng 0.3 **PASS** (`100% Hermetic`).
+- **CI, Triage & Hợp Nhất:** GitHub Actions **8/8 PASS** trên `082faba4`; `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`tradeoff_card_valid: true`); `audit_pr_comments.py --pr 959`: Exit `0` (`CodeRabbit SKIPPED`); đã squash-merge vào `main` @ `3b7b167f`, tháo worktree và xóa nhánh `feat/peer-coordination-hardening` local & remote.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Wave 2 (`PR #955` & `PR #956`)
+### Feat(evals+skills): Top-5 Tier-1 Evals, Contract Suites & Dormant Skill Scoping
 
 > **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
 > - [#955](https://github.com/vvChu/ccba-agent-platform/pull/955) (`3c1ee05a097d07f2fc0153bb4a70e1b542507cb1`, hợp nhất `2026-12-01T00:27:22Z`) | **Branch:** `feat/wave2-top5-evals-and-contracts-pr3` (`8dfd85bc`, đã xóa local & remote) | **Base:** `c576fdeb`
