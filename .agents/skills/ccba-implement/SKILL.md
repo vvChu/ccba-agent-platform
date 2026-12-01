@@ -31,7 +31,7 @@ Quy trình chuẩn hóa triển khai mã nguồn dựa trên đặc tả kỹ th
 ---
 
 ## Quản trị ngân sách ngữ cảnh & Bậc thang leo thang (Context Budget & Escalation)
-1. **Chỉ chạy Scoped Tests:** Luôn chạy pytest trên từng tệp kiểm thử riêng lẻ (`python scripts/safe_pytest.py -f tests/test_specific.py`), không chạy toàn bộ thư mục trong chu kỳ phát triển.
+1. **Chỉ chạy Scoped Tests:** Luôn chạy pytest trên từng tệp kiểm thử riêng lẻ (`python scripts/safe_pytest.py -f tests/test_specific.py` tại Hub, hoặc `scripts/_guardrails/safe_pytest.py -f ...` tại Spoke), không chạy toàn bộ thư mục trong chu kỳ phát triển.
 2. **Hạn mức chu kỳ (Loop Budget):** Tối đa 5 chu kỳ chỉnh sửa $\rightarrow$ kiểm thử cho mỗi seam.
    - **Leo thang sớm (Chu kỳ 3):** Nếu test vẫn thất bại sau 3 lần do lỗi logic sâu, hãy dừng đoán mò và tổng hợp **Deep Problem Brief**.
    - **Dừng cứng (Chu kỳ 5):** Dừng ngay lập tức, commit WIP và kích hoạt **Boost Escalation Gate** (`/boost [brief]`).
@@ -42,8 +42,8 @@ Quy trình chuẩn hóa triển khai mã nguồn dựa trên đặc tả kỹ th
 ## Các bước thực hiện
 
 ### Bước 1: Phân tích đặc tả và thiết kế Deep Seams (Spec Breakdown)
-1. Đọc kỹ đặc tả hoặc danh sách ticket do người dùng cung cấp. Nếu người dùng truyền mã tham chiếu ticket/issue, bắt buộc truy xuất ticket từ Issue Tracker và nêu rõ tiêu đề ticket trước khi bắt đầu; nếu tham chiếu mơ hồ thì hỏi lại người dùng ngay (`v1.3.2 #1196`). Khi triển khai toàn bộ một Spec gồm đồ thị nhiều tickets phụ thuộc nhau (Task Graph), đọc và áp dụng quy trình tại [`references/implement-spec.md`](references/implement-spec.md).
-2. Kiểm tra `catalog.yaml` để áp dụng nguyên tắc Reuse-First, tránh viết lại các tiện ích đã tồn tại.
+1. Đọc kỹ đặc tả hoặc danh sách ticket do người dùng cung cấp. Nếu người dùng truyền mã tham chiếu ticket/issue, bắt buộc truy xuất ticket từ Issue Tracker và nêu rõ tiêu đề ticket trước khi bắt đầu; nếu tham chiếu mơ hồ thì hỏi lại người dùng ngay (`v1.3.2 #1196`). Khi đọc ticket/biên bản trong `.md/wayfinder/<slug>/tickets/` hoặc `.md/peer_exchange/`, luôn liệt kê thư mục/`find` trước khi `read_file` tên tệp cụ thể (`TICK-*.md`, `prompt_*.md`). Khi triển khai toàn bộ một Spec gồm đồ thị nhiều tickets phụ thuộc nhau (Task Graph), đọc và áp dụng quy trình tại [`references/implement-spec.md`](references/implement-spec.md).
+2. Kiểm tra `.agents/skills/platform-loader/catalog.yaml` để áp dụng nguyên tắc Reuse-First, tránh viết lại các tiện ích đã tồn tại.
 3. Xác định các Deep Seams cần sửa đổi hoặc tạo mới, vạch rõ phạm vi thay đổi (blast radius).
 - **Tiêu chí hoàn thành:** Bản tóm tắt yêu cầu, danh sách module bị tác động và các interfaces cần tuân thủ được xác lập rõ ràng.
 
@@ -75,7 +75,7 @@ Quy trình chuẩn hóa triển khai mã nguồn dựa trên đặc tả kỹ th
 
 ### Bước 5: Kiểm toán kiến trúc và đóng gói (Architecture Audit & Handover)
 1. Kiểm tra xem có thay đổi cấu trúc monorepo hay không (thêm/xóa/đổi tên thư mục, packages, scripts).
-2. Nếu có thay đổi cấu trúc, chạy `python scripts/update_arch_stats.py` để cập nhật số liệu kiến trúc tự động.
+2. Nếu có thay đổi cấu trúc tại Hub, chạy `python scripts/update_arch_stats.py` để cập nhật số liệu kiến trúc tự động.
 3. Chạy lệnh `/ccba-code-review` để thực hiện phản biện đa chiều trước khi commit.
 4. Tạo git commit theo chuẩn Conventional Commits cục bộ.
 - **Tiêu chí hoàn thành:** Báo cáo kiểm toán kiến trúc cập nhật đầy đủ, mã nguồn được commit tại local và sẵn sàng bàn giao.

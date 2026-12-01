@@ -42,7 +42,7 @@ triggers:
 | :--- | :--- | :--- | :--- |
 | **"Người dùng muốn thực hiện lệnh/nghiệp vụ nào, cần nạp skill nào?"** | `catalog.yaml` (mục `skills`, `workflows`, `bundles`) | Đọc file hoặc khớp `triggers` | Định tuyến kỹ năng và lọc danh mục đồng bộ Spoke. |
 | **"Package nội bộ nào đã công bố symbol gì trong `packages/*/AGENTS.md`?"** | `catalog.yaml` (mục `seams`) | `ccba-platform find-seam <từ-khóa>` (truy vấn vị trí) | Chỉ là **manh mối tìm kiếm (`status: KEYWORD_HINT`)**. CẤM dùng mã băm SHA của KEYWORD_HINT làm biên lai hợp đồng kiểm toán. |
-| **"Đã có hợp đồng biến đổi dữ liệu `in → out` chưa, có cấm thư viện thay thế nào?"** | `seam-contracts.yaml` (ADR-0061) | `ccba-platform find-seam --in <types> --out <types> [--json]` | Chỉ kết quả `status: MATCH` kèm `index_sha256` mới là **Biên lai Kiểm toán Hợp đồng (Audit Receipt)**. |
+| **"Đã có hợp đồng biến đổi dữ liệu `in → out` chưa, có cấm thư viện thay thế nào?"** | `packages/seam-contracts.yaml` (ADR-0061) | `ccba-platform find-seam --in <types> --out <types> [--json]` | Chỉ kết quả `status: MATCH` kèm `index_sha256` mới là **Biên lai Kiểm toán Hợp đồng (Audit Receipt)**. |
 
 ---
 

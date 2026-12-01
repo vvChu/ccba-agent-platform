@@ -192,14 +192,14 @@ Agent **bắt buộc** phải chuyển sang **Planning Mode**, tuyệt đối kh
   * Nếu tính năng lớn hơn 200 LOC, bản kế hoạch bắt buộc phải phân rã thành chuỗi các Micro-PRs tuần tự (Tracer-Bullet pattern).
 - **Soạn thảo Kế hoạch Triển khai (`implementation_plan.md`):**
   - Bắt buộc có mục `## Đánh giá khả năng tái sử dụng (Reuse Assessment)` tra cứu `catalog.yaml` (ADR 0047 / ADR 0032).
-  - Đối chiếu diff dự kiến với tập luật 10 Invariants tại [`.github/bugbot-rules.md`](../../../.github/bugbot-rules.md).
+  - Đối chiếu diff dự kiến với tập luật 10 Invariants tại [`.github/bugbot-rules.md`](../../../.github/bugbot-rules.md) (Hub) hoặc `.agents/rules/bugbot-rules.md` (Spoke).
   - Xác định rõ các Deep Seams (khớp nối) và Scoped Verification Plan (ưu tiên Dynamic Re-Convert song song với Golden Snapshot tĩnh).
   - **Thẩm định kế hoạch qua Grok (khi được yêu cầu hoặc chạm Cửa Một Chiều):** Đọc `.md/peer_exchange/PEER_HANDSHAKE.md` và gọi `ccba-harness peer-dispatch --profile audit_plan` (cấm gọi `grok` trần); nếu nhận `REVISE_PLAN` hoặc điều kiện `blocking: true`, sau khi chỉnh sửa bắt buộc chạy vòng 2 `--profile signoff_diff` nối tiếp phiên trước khi kết luận hoàn tất.
-- **Phê duyệt:** Đợi người dùng nhấn **Proceed** phê duyệt bản kế hoạch.
+- **Phê duyệt:** Chờ người dùng bấm **Proceed** duyệt kế hoạch.
 - **Tiêu chí hoàn thành:** Đề xuất vượt qua Cổng Thẩm định Tính Hợp Lý, Quy Mô Thực Tế & Biên Giới Repo (hoặc được đóng an toàn `not planned` / `completed` kèm ma trận KISS nếu vi phạm), và bản kế hoạch implementation_plan.md được người dùng duyệt chính thức, tuân thủ nghiêm ngặt 2-Phase Planning Guardrail và Atomic Micro-PR Slicing.
 
 ### Bước 7: Bàn giao cô lập ngữ cảnh (Factory Model Hand-off & Smart Routing)
-Sau khi bản kế hoạch được duyệt, để ngăn ngừa phình to ngữ cảnh hội thoại (Context Rot) và giảm OpEx:
+Để tránh phình ngữ cảnh (Context Rot) và giảm OpEx:
 - **Định tuyến thực thi (Execution Routing):** Đọc khuyến nghị từ Agent Brief:
   - 🟢 **Standard** (`/ccba-implement`): Mở session chat mới sạch sẽ và gọi `/ccba-implement`.
   - 🟣 **Deep Reasoning** (`/boost`): Kích hoạt điều tra chuyên sâu cho logic thuật toán phức tạp.
@@ -211,16 +211,14 @@ Coding Agent thực hiện nhiệm vụ:
 - Khởi tạo danh mục theo dõi `task.md`.
 - Viết mã nguồn tương thích, áp dụng type hints và docstring chuẩn Google/CCBA.
 - **Thực thi Cổng Kiểm định Tự động (Automation-First Quality Gates):**
-  - `python scripts/safe_pytest.py -f tests/test_xxx.py` (chạy scoped test an toàn).
-  - `ruff check packages/ scripts/ tests/` (linter & format).
-  - `mypy packages/ scripts/` (static type checker).
-  - `python scripts/spoke/check_hub_import_depth.py` & `check_spoke_cleanliness.py` (ADR 0044, tại Spoke).
-  - `python scripts/eval/run_harness_evals.py` (hoặc `/ccba-eval-gate`).
+  - `python scripts/safe_pytest.py -f tests/test_xxx.py` (Hub; Spoke: `scripts/_guardrails/safe_pytest.py`).
+  - `ruff check packages/ scripts/ tests/`
+  - `mypy packages/ scripts/`
+  - `python scripts/spoke/check_hub_import_depth.py` & `check_spoke_cleanliness.py` (Hub; Spoke: `scripts/_guardrails/`).
+  - `python scripts/eval/run_harness_evals.py` (Hub-only; Spoke: `/ccba-eval-gate` hoặc `verify-patch`).
 - Nếu phát hiện linter hoặc type check báo lỗi, tự động kích hoạt **Self-Healing Loop** tối đa 3 lần.
 - Khi tất cả Gates PASS, bàn giao `walkthrough.md` để nghiệm thu trước khi tạo PR: dùng `/ccba-create-pr` cho repo hiện tại (Hub hoặc nội bộ Spoke); chỉ dùng `/ccba-contribute-to-hub` khi đóng góp ngược từ Spoke lên Hub.
 - **Tiêu chí hoàn thành:** Mã nguồn hoàn thiện vượt qua 100% các cổng kiểm định tự động và artifact walkthrough.md được bàn giao.
-
----
 
 ---
 *Tạo bởi CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng*
