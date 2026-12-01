@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-01] [adr] | Chốt Grilling (`Q1`–`Q4`) & Peer Plan Audit 2 Pass Kế Hoạch Wave 3 — Skills & Eval Hardening (`PR-1`..`PR-3`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-01_wave3_skills_eval_hardening_grilling_resolution.md](decisions/2026-12-01_wave3_skills_eval_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất đánh giá toàn diện `77` skills Hub–Spoke (`3,326` events / `238` conversations, `6/6` Spokes), chốt `4/4` quyết định Grilling (`Q1`–`Q4`), vượt qua **Cross-Family Peer Plan Audit 2 Pass trên `claude-opus-5-5-high [FALLBACK]`** (`2abfdc64` `REVISE_PLAN` $\to$ `f209f878` **`APPROVE_PLAN`**, `risk_score: 3`, `0` blocking, bác bỏ có dẫn chứng `C2`, tiếp thu `C1` Option b + `C3`–`C11` + `S1`–`S4`) và hợp nhất xong **`PR #961`** (`f7ffc6a3`, squash), **`PR #962`** (`bb982342`, merge), **`PR #963`** (`942ff769`, squash) lên `main` (`12/12` TRIHT PASS, `8/8` CI PASS, `22/22` verify suites & `total_spokes: 6` / `77` skills Outside Check PASS). Chuyển `ADR-0034` Non-Destructive Root Pointer Parity + `SkillVersionStore` vào backlog P1.
+
 ## [2026-12-01] [adr] | Chốt Grilling (`Q1`–`Q5`) & Peer Plan Audit 2 Pass Kế Hoạch Hardening Cơ Chế Phối Hợp Antigravity ↔ Grok (`IMP-1..IMP-5`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-01_peer_coordination_hardening_grilling_resolution.md](decisions/2026-12-01_peer_coordination_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
