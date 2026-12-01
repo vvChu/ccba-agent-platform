@@ -757,7 +757,10 @@ def test_run_eval_cli_auto_tune_flag(tmp_path: Path, capsys: pytest.CaptureFixtu
     )
 
     async def mock_task(item: EvalItem) -> str:
-        return "OK"
+        return (
+            "# Công văn hướng dẫn Nghị định 30/2020\n\n"
+            "Xem [tài liệu tham chiếu](references/guide.md) để nắm thể thức soạn thảo chuẩn."
+        )
 
     with patch("ccba_harness.evals.runner._create_default_eval_task", return_value=mock_task):
         code = run_eval_cli(
