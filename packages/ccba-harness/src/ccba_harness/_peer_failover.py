@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import quote as _url_quote
 
 from ._mutex import FileMutexLock
 
@@ -23,6 +24,9 @@ _SUBSCRIPTION_EXHAUSTION_RE = re.compile(
 )
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = ("qwen-local", "local-")  # ccba:allow-raw-model
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
+_SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_PREFIX_BOUNDARY_CHARS: tuple[str, ...] = ("-", ".", "_")
+_SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
 _QUOTA_PATTERNS = re.compile(
     r"subscription:free-usage-exhausted|"
     r'"stop_reason"\s*:\s*"rate_limit"|"is_rate_limited"\s*:\s*true|'
@@ -503,10 +507,138 @@ def prepare_invoke_context(
     raw_cands = _resolve_target_models(model, tier, spec)
     p_bytes = len(content.encode("utf-8")) if content else None
     exp = bool(model)
+    eff_resume = opts.get("resume_session_id")
+    _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
     sized = _apply_local_size_guard(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
     _emit_cooldown_logs(sized, explicit_model=exp)
     cands = filter_candidates_for_dispatch(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
+    cands, _ = apply_session_sticky_affinity(cands, eff_resume, explicit_model=exp, emit_log=True)
     return target_out, opts, cands, str(spec.get("model") or "")
+
+
+def _resolve_session_root(session_root: Path | None = None) -> Path | None:
+    """Resolve Grok session root directory, isolated under pytest unless overridden."""
+    if session_root is not None:
+        return session_root
+    if override := os.getenv("CCBA_PEER_SESSION_ROOT", "").strip():
+        return Path(override)
+    return None if os.getenv("PYTEST_CURRENT_TEST") else (Path.home() / ".grok" / "sessions")
+
+
+def _find_session_usage_file(root: Path, session_id: str) -> Path | None:
+    """Locate <session_id>/usage.json via direct encoded-cwd lookup first, then sorted rglob."""
+    try:
+        direct = root / _url_quote(str(Path.cwd()), safe="") / session_id / "usage.json"
+        if direct.is_file():
+            return direct
+    except OSError:
+        pass
+    try:
+        for p in sorted(root.rglob(f"{session_id}/usage.json")):
+            if p.is_file():
+                return p
+    except OSError:
+        pass
+    return None
+
+
+def resolve_parent_session_model(
+    session_id: str | None, session_root: Path | None = None
+) -> str | None:
+    """Read primaryModelId from a parent session's usage.json, returning None if absent/invalid."""
+    sid = str(session_id or "").strip()
+    if not sid or not _SAFE_SESSION_ID_RE.fullmatch(sid):
+        return None
+    root = _resolve_session_root(session_root)
+    if root is None or not root.is_dir():
+        return None
+    usage_path = _find_session_usage_file(root, sid)
+    if usage_path is None:
+        return None
+    try:
+        data = json.loads(usage_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    turns = data.get("turns")
+    last_turn = (
+        turns[-1] if isinstance(turns, list) and turns and isinstance(turns[-1], dict) else None
+    )
+    sess = data.get("session") if isinstance(data.get("session"), dict) else None
+    raw_model = (last_turn.get("primaryModelId") if last_turn else None) or (
+        sess.get("primaryModelId") if sess else None
+    )
+    return str(raw_model).strip() or None if raw_model else None
+
+
+def _match_sticky_candidate(parent_model: str, candidates: list[str]) -> str | None:
+    """Match parent model to candidate slug using longest prefix with delimiter boundary checks."""
+    pm = parent_model.strip().lower()
+    matches: list[str] = []
+    for cand in candidates:
+        cl = cand.strip().lower()
+        if not cl:
+            continue
+        if pm == cl or (
+            pm.startswith(cl) and len(pm) > len(cl) and pm[len(cl)] in _PREFIX_BOUNDARY_CHARS
+        ):
+            matches.append(cand)
+    return max(matches, key=lambda c: len(c.strip())) if matches else None
+
+
+def apply_session_sticky_affinity(
+    candidates: list[str],
+    resume_session_id: str | None,
+    *,
+    explicit_model: bool,
+    session_root: Path | None = None,
+    emit_log: bool = False,
+) -> tuple[list[str], str | None]:
+    """Promote cross-family Tier 1-2 parent session model to the front of candidates on resume."""
+    sid = str(resume_session_id or "").strip()
+    if explicit_model or not sid or len(candidates) <= 1:
+        return list(candidates), None
+    parent_model = resolve_parent_session_model(sid, session_root=session_root)
+    if not parent_model or is_same_family_model(parent_model) or is_local_model(parent_model):
+        return list(candidates), None
+    matched = _match_sticky_candidate(parent_model, candidates)
+    if not matched or is_same_family_model(matched) or is_local_model(matched):
+        return list(candidates), None
+    if matched == candidates[0]:
+        return list(candidates), None
+    reordered = [matched, *(c for c in candidates if c != matched)]
+    if emit_log:
+        sys.stderr.write(f"[PEER-STICKY] Preferring {matched} for resumed session {sid[:8]}\n")
+        sys.stderr.flush()
+    return reordered, matched
+
+
+def _check_signoff_triage_tags(
+    prompt_path: Path,
+    content: str,
+    effective_profile: str | None,
+    eff_resume: str | None,
+) -> bool:
+    """Advisory non-blocking keyword check for 3-way triage tags on resumed signoff_diff prompts.
+
+    Placed in _peer_failover.py instead of _peer_telemetry.py (near 800-LOC cap) to preserve
+    headroom and avoid cross-module private imports.
+    """
+    if effective_profile != "signoff_diff" or not eff_resume:
+        return False
+    from ._peer_models import extract_frontmatter
+
+    _, body = extract_frontmatter(content)
+    if any(tag in body for tag in _SIGNOFF_TRIAGE_TAGS):
+        return False
+    sys.stderr.write(
+        f"[WARN-SIGNOFF-MISSING-TRIAGE] Prompt '{prompt_path.name}' (signoff_diff) lacks "
+        "3-way triage tags ([ADOPT_AS_IS] / [ADOPT_ADAPTED] / [REBUT_WITH_EVIDENCE]); "
+        "verify call-sites on code before sending.\n"
+    )
+    sys.stderr.flush()
+    return True
 
 
 def run_candidates_with_failover(

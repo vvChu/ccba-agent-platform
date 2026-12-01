@@ -537,3 +537,70 @@ def test_peer_dispatch_dry_run_displays_cooldown_and_size_guard(
     assert "[DRY-RUN] Size-Guard Dropped:" not in out_exp
     assert "[DRY-RUN] Active Cooldowns:" not in out_exp
     assert "[DRY-RUN] Effective Chain:" not in out_exp
+
+
+def test_peer_dispatch_dry_run_aligns_model_and_command_with_session_sticky(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify COND-02: --dry-run aligns Model, Session-Sticky, Effective Chain, and Command on resume."""
+    import json
+
+    sess_root = tmp_path / "sessions"
+    sid = "77777777-7777-7777-7777-777777777777"
+    (sdir := sess_root / "proj" / sid).mkdir(parents=True)
+    (sdir / "usage.json").write_text(
+        json.dumps({"session": {"primaryModelId": "claude-opus-5-5-high"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd_empty.json"))
+
+    prompt = tmp_path / "prompt_sticky_dry.md"
+    envelope = PeerPromptEnvelope(
+        request_id="req-dry-sticky-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="verify",
+        profile="signoff_diff",
+        subject="Dry run sticky",
+        timestamp="2026-12-01T08:10:00+07:00",
+        output_path="out_sticky.md",
+    )
+    prompt.write_text(render_prompt_header(envelope) + "Delta\n", encoding="utf-8")
+
+    ret = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            sid,
+            "--dry-run",
+        ]
+    )
+    assert ret == 0
+    out = capsys.readouterr().out
+    assert "[DRY-RUN] Model: claude-opus-5-5-high" in out
+    assert "[DRY-RUN] Session-Sticky: claude-opus-5-5-high (resumed 77777777)" in out
+    assert "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> grok-4.7" in out
+    assert "-m claude-opus-5-5-high" in out
+
+    # Explicit --model still bypasses sticky and omits filter lines
+    ret_exp = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            sid,
+            "--model",
+            "grok-4.7",
+            "--dry-run",
+        ]
+    )
+    assert ret_exp == 0
+    out_exp = capsys.readouterr().out
+    assert "[DRY-RUN] Model: grok-4.7" in out_exp
+    assert "[DRY-RUN] Session-Sticky:" not in out_exp
+    assert "[DRY-RUN] Effective Chain:" not in out_exp

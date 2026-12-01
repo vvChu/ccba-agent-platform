@@ -1058,6 +1058,7 @@ def test_new_peer_profiles_specs():
 
     assert "Batch multiple parallel read_file/grep calls" in BOUNDED_TOOL_BUDGET_PROMPT
     assert "ONLY for 4 real defect classes" in AUDIT_BASE_SYSTEM_PROMPT
+    assert "Within those 4 classes, keep prose and YAML consistent" in AUDIT_BASE_SYSTEM_PROMPT
     assert "Double-quote YAML string values" in AUDIT_BASE_SYSTEM_PROMPT
 
     assert "arch_audit" in PROFILE_SPECS

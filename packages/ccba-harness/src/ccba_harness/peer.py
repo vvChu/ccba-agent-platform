@@ -774,14 +774,15 @@ def invoke_grok_cli(
     if ctx is None:
         return False
     target_out, opts, cands, primary_model = ctx
-    ok = run_candidates_with_failover(
-        cands,
-        primary_model,
-        bool(model),
-        lambda c, d, fb: _dispatch_grok_candidate(
-            prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb
-        ),
-    )
-    if ok:
+    sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
+    try:
+        return run_candidates_with_failover(
+            cands,
+            primary_model,
+            bool(model),
+            lambda c, d, fb: _dispatch_grok_candidate(
+                prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb
+            ),
+        )
+    finally:
         sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
-    return ok
