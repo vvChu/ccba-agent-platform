@@ -1,5 +1,36 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 1 (`PR #952` & `PR #953`)
-## Feat(telemetry+retrospective): Harden Skill Telemetry, Effectiveness Probes & Knowledge Mutation CLI
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 2 (`PR #955` & `PR #956`)
+## Feat(evals+skills): Top-5 Tier-1 Evals, Contract Suites & Dormant Skill Scoping
+
+> **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
+> - [#955](https://github.com/vvChu/ccba-agent-platform/pull/955) (`3c1ee05a097d07f2fc0153bb4a70e1b542507cb1`, hợp nhất `2026-12-01T00:27:22Z`) | **Branch:** `feat/wave2-top5-evals-and-contracts-pr3` (`8dfd85bc`, đã xóa local & remote) | **Base:** `c576fdeb`
+> - [#956](https://github.com/vvChu/ccba-agent-platform/pull/956) (`9d68c746a9787311129a7d835c36f724cce46d03`, hợp nhất `2026-12-01T00:30:31Z`) | **Branch:** `feat/wave2-skill-lifecycle-scoping-pr4` (`30989c30` -> sync `60e5f384`, đã xóa local & remote) | **Base:** `3c1ee05a`
+>
+> **Trạng thái chung:** ✅ **PR #955 & PR #956 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS TRÊN CẢ HAI (`12/12` TARGETS; `root-tests` `#955`: `645 passed, 1 skipped, 10 deselected` `30.68s`/`31.30s`; `#956`: `639 passed, 1 skipped, 10 deselected` `30.29s`/`30.81s`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py` Exit `0` cho cả 2 PR, `verify-patch --preset ci` `7/7 PASS`, `scripts/tests/` `492 passed, 1 skipped, 3 deselected`, `mypy` `0` ERRORS, GPI `#956` `ccba-pptx`: `12.00` / `ccba-promote-sandbox`: `14.00` / `ccba-docs-manager`: `14.00` / `ccba-platform`: `Tier 3`, `door-triage` `ONE_WAY_DOOR` (`tradeoff_card_valid: true`), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — Wave 2 (`PR #955` & `PR #956`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Tier-1 `TIER_B` Evals (`#955`)** | [`eval_grilling.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_grilling.json), [`eval_release_feature.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_release_feature.json), [`eval_session_retrospective.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_session_retrospective.json) & [`eval_update_spoke.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_update_spoke.json) | Nâng `eval_grilling.json` (`5 -> 12` items, cập nhật [`test_nightly_tuner_daemon.py`](../../../scripts/tests/test_nightly_tuner_daemon.py#L311-L312)) và bổ sung 3 bộ Tier-1 (`N=12`, `8` tuning / `4` holdout) cho Top-5 skills. | Verified |
+| **2. Zero-LLM Contract Tests & `ccba-ask` L3 (`#955`)** | [`test_ccba_ask_contracts.py`](../../../tests/governance/test_ccba_ask_contracts.py), [`test_ccba_grilling_contracts.py`](../../../tests/governance/test_ccba_grilling_contracts.py), [`test_ccba_release_feature_contracts.py`](../../../tests/governance/test_ccba_release_feature_contracts.py), [`test_ccba_session_retrospective_contracts.py`](../../../tests/governance/test_ccba_session_retrospective_contracts.py), [`test_ccba_update_spoke_contracts.py`](../../../tests/governance/test_ccba_update_spoke_contracts.py) & [`builtin_vs_ccba.md`](../../../.agents/skills/ccba-ask/references/builtin_vs_ccba.md) | Khóa bất biến `SKILL.md` nguyên văn, `AdaptiveDataSlicer` `TIER_B` (`8`/`4`), giữ fail-closed `UNCONFIGURED` cho `3` skill ít dùng (`ccba-book-compiler`, `ccba-create-verification-skill`, `ccba-vllm-manager`), và thêm `ccba-book-compiler`/`ccba-legal-ingest` vào Level-3 `builtin_vs_ccba.md` (`ccba-ask/SKILL.md` `0` token tăng thêm). | Verified |
+| **3. Dormant Skill Lifecycle Scoping (`#956`)** | [`ccba-pptx`](../../../.agents/skills/ccba-pptx/SKILL.md), [`ccba-platform`](../../../.agents/skills/ccba-platform/SKILL.md), [`ccba-promote-sandbox`](../../../.agents/skills/ccba-promote-sandbox/SKILL.md), [`ccba-docs-manager`](../../../.agents/skills/ccba-docs-manager/SKILL.md), [`catalog.yaml`](../../../.agents/skills/platform-loader/catalog.yaml) & [`test_skill_lifecycle_scoping.py`](../../../tests/governance/test_skill_lifecycle_scoping.py) | Chuyển `ccba-pptx` sang `bundle: _consulting`, chuyển 3 skill quản trị/nội bộ sang `scope: hub` (giữ `ccba-init-spoke`, `ccba-chrome-debug`, giữ `ccba-platform <= 4,393` tokens và alias trong `coordinator.py`), tái biên dịch `catalog.yaml` (`77` skills) & `docs/`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Thực Nghiệm & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **Shift-Left Verification (cả `WT3` & `WT4`):** `verify-patch --preset ci` **7/7 PASS** (`ruff check`, `ruff format --check`, `mypy` `0` errors, `pytest`, `validate_skills.py --enforce-gpi` `77/77`, `compile_catalog.py --check`, `sync_hub_adr_matrix.py --check`); `pytest scripts/tests/ -q`: **`492 passed, 1 skipped, 3 deselected`**; `sanitize_review_diff.py --check`: **`[PASS]`**; `door-triage --enforce-tradeoff-card`: cả hai đều `ONE_WAY_DOOR` (`tradeoff_card_valid: true`).
+- **Giao thức TRIHT Pre-Release (tuần tự trên isolated worktree `WT3` & `WT4` — Cổng 0.1–0.3):**
+  - **PR `#955` (`8dfd85bc`):** Cổng 0.1 **PASS**; Cổng 0.2 `run_isolated_tests.py --all --stress` **12/12 targets PASS** (`ccba-ai` `5.02s`, `ccba-diagram` `0.35s`, `ccba-harness` `12.94s`, `ccba-legal-intel` `50.31s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.27s`, `ccba-pdf-prep` `9.84s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.41s`, `scripts` `16.76s`, `root-tests` **`645 passed, 1 skipped, 10 deselected` in `30.68s`** / `31.30s` tổng); Cổng 0.3 **PASS** (`100% Hermetic`).
+  - **PR `#956` (`30989c30`):** Cổng 0.1 **PASS**; Cổng 0.2 `run_isolated_tests.py --all --stress` **12/12 targets PASS** (`ccba-ai` `5.07s`, `ccba-diagram` `0.35s`, `ccba-harness` `12.74s`, `ccba-legal-intel` `51.16s`, `ccba-maskara` `0.35s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.07s`, `ccba-pdf-prep` `9.70s`, `ccba-qc-core` `1.16s`, `mdconverter` `2.31s`, `scripts` `16.57s`, `root-tests` **`639 passed, 1 skipped, 10 deselected` in `30.29s`** / `30.81s` tổng); Cổng 0.3 **PASS** (`100% Hermetic`).
+- **CI, Catalog & AI Review:** GitHub Actions **8/8 PASS** cho cả `#955` (`8dfd85bc` sau rerun job flake `CI/Deterministic Parity`) và `#956` (`60e5f384` sau đồng bộ `main`); `audit_pr_comments.py --pr 955` & `--pr 956`: Exit `0` (`CodeRabbit SKIPPED`, `0` reviews); đã gỡ nhãn `in-progress`, xóa sạch worktrees & nhánh local/remote.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Wave 1 (`PR #952` & `PR #953`)
+### Feat(telemetry+retrospective): Harden Skill Telemetry, Effectiveness Probes & Knowledge Mutation CLI
 
 > **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
 > - [#952](https://github.com/vvChu/ccba-agent-platform/pull/952) (`d76b464fc9eb9dacfaddeefd27cb83264de311cd`, hợp nhất `2026-11-30T23:05:48Z`) | **Branch:** `feat/skill-telemetry-hardening-pr1` (`29b77c81`, đã xóa local & remote) | **Base:** `f61e880d`
