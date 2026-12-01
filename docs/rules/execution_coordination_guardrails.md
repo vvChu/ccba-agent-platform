@@ -137,15 +137,15 @@ python scripts/governance/compile_catalog.py --in <input_types> --out <output_ty
 ## 20. Level-2 Peer Agent Delegation Protocol (Grok ↔ Antigravity Cost, Turn & Liveness Guardrails - ADR-0063..0065)
 
 ### 20.1. Ma Trận 8 Execution Profiles & Chuỗi Failover 4 Tầng (`peer.PROFILE_SPECS`)
-Mọi lệnh gọi Grok CLI bắt buộc qua `invoke_grok_cli` hoặc `ccba-harness peer-dispatch` với `--verbatim --disable-web-search` và cô lập env (`GROK_BACKEND_SEARCH=0`, `GROK_CLAUDE_MCPS_ENABLED=0`, `GROK_CURSOR_MCPS_ENABLED=0`). Chuỗi fallback chéo họ chuẩn: `grok-4.7` $\to$ Anthropic (`claude-opus-5-5-high` / `claude-opus-4-6`) $\to$ Gemini (`gemini-4-carbon-high` / `gemini-4-hydrogen-xhigh` / `gemini-38-flash`) $\to$ Local (`qwen-local` / `local-coder`, bỏ qua khi prompt $> 40\text{ KB}$ qua `CCBA_PEER_LOCAL_PROMPT_MAX_BYTES=40960`):
+Mọi lệnh gọi Grok CLI bắt buộc qua `invoke_grok_cli` hoặc `ccba-harness peer-dispatch` với `--verbatim --disable-web-search` và cô lập env (`GROK_BACKEND_SEARCH=0`, `GROK_CLAUDE_MCPS_ENABLED=0`, `GROK_CURSOR_MCPS_ENABLED=0`). Chuỗi fallback chéo họ chuẩn: `grok-4.7` $\to$ Anthropic (`claude-opus-5-5-high`) $\to$ Gemini (`gemini-4-carbon-high` / `gemini-4-hydrogen-xhigh` / `gemini-38-flash`) $\to$ Local (`qwen-local` / `local-coder`, bỏ qua khi prompt $> 40\text{ KB}$ qua `CCBA_PEER_LOCAL_PROMPT_MAX_BYTES=40960`):
 1. **`deep_spec_audit`:** $\le 25$t, `xhigh`, `json`, `900s`, chỉ đọc (`grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high`, fail-closed không fallback local).
 2. **`audit_plan`:** $\le 9$t, `xhigh`, `900s`, chỉ đọc (`... -> qwen-local`).
 3. **`signoff_diff`:** $\le 8$t, `high`, `json`, `fork_session=True`, `600s`, chỉ đọc (`grok-4.7 -> claude-opus-5-5-high -> gemini-4-hydrogen-xhigh -> local-coder`).
 4. **`arch_audit`:** $\le 8$t, `xhigh`, `600s`, chỉ đọc (`... -> qwen-local`).
 5. **`code_review`:** $\le 8$t, `high`, `600s`, chỉ đọc (`grok-4.7 -> claude-opus-5-5-high -> gemini-4-hydrogen-xhigh -> local-coder`); cả `peer-co-review` dùng chung chuỗi đầy đủ này.
-6. **`audit_direct`:** $\le 3$t, `high`, `120s`, `--deny "*"` (`grok-4.7 -> claude-opus-4-6 -> gemini-38-flash -> local-coder`), cho diff $\le 100$ LOC & $\le 3$ tệp.
-7. **`agentic_code` *(tùy chọn)*:** $\le 8$t, `high`, `600s`, `claude-sonnet-4-6 -> claude-opus-4-6 -> local-coder`.
-8. **`patch_fast` *(tùy chọn)*:** `1` turn, `120s`, `--deny "*"`, `qwen-local -> gemini-38-flash -> claude-sonnet-4-6`.
+6. **`audit_direct`:** $\le 3$t, `high`, `120s`, `--deny "*"` (`grok-4.7 -> claude-opus-5-5-high -> gemini-38-flash -> local-coder`), cho diff $\le 100$ LOC & $\le 3$ tệp.
+7. **`agentic_code` *(tùy chọn)*:** $\le 8$t, `high`, `600s`, `claude-sonnet-5-5-high -> claude-opus-5-5-high -> local-coder`.
+8. **`patch_fast` *(tùy chọn)*:** `1` turn, `120s`, `--deny "*"`, `qwen-local -> gemini-38-flash -> claude-sonnet-5-5`.
 
 ### 20.2. Liveness-Aware Watchdog, Cooldown Hạn Ngạch & Telemetry Suy Luận (`RULE-4.19`)
 - **Liveness-Aware Watchdog (`inspect_session_liveness`):** Giám sát `~/.grok/sessions/**/<session_id>/events.jsonl` (khử byte `\x00` và bỏ qua dòng JSON dở dang khi quét ngược):

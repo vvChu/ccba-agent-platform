@@ -196,9 +196,9 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "timeout": 900.0,
     },
     "agentic_code": {
-        "model": "claude-sonnet-4-6",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-4-6",  # ccba:allow-raw-model
-        "fallback_models": ["claude-opus-4-6", "local-coder"],  # ccba:allow-raw-model
+        "model": "claude-sonnet-5-5-high",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "fallback_models": ["claude-opus-5-5-high", "local-coder"],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "search_replace", "list_dir"],
         "disallowed_tools": [
@@ -217,7 +217,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "patch_fast": {
         "model": "qwen-local",  # ccba:allow-raw-model
         "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
-        "fallback_models": ["gemini-38-flash", "claude-sonnet-4-6"],  # ccba:allow-raw-model
+        "fallback_models": ["gemini-38-flash", "claude-sonnet-5-5"],  # ccba:allow-raw-model
         "max_turns": 1,
         "tools": None,
         "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
@@ -272,9 +272,9 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "audit_direct": {
         "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-4-6",  # ccba:allow-raw-model
+        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
-            "claude-opus-4-6",
+            "claude-opus-5-5-high",
             "gemini-38-flash",
             "local-coder",
         ],  # ccba:allow-raw-model
