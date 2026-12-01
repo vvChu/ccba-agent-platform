@@ -5,7 +5,7 @@
 > **Phiên tham chiếu thực đo:** `c933f51a-b9ae-437f-a634-4398a4490132` (`IDOP-CCBA-WAY` — 3 vòng Peer Audit hậu nâng cấp `#931`–`#946`)  
 > **Biên lai ADR-0061:** `compile_catalog.py --in markdown --out json --json` → `status: NO_MATCH`, `index_sha256: 29d4ee1aa2efb369ce154585cd65e1c44ec31efed8ec4096a8f603b8944b6c49`  
 > **Trạng thái:** `IMPLEMENTED & VERIFIED — Local Commit Ready for PR (141/141 test_peer*.py, 7/7 verify-patch --preset ci)`  
-> **Báo cáo Peer Audit:** [Pass 1 (`0ef56b5f`)](../../peer_exchange/grok_peer_coordination_hardening_plan.md) · [Pass 2 (`c3f8223e`)](../../peer_exchange/grok_peer_coordination_hardening_plan_signoff.md)
+> **Báo cáo Peer Audit:** Pass 1 (`0ef56b5f`, `.md/peer_exchange/grok_peer_coordination_hardening_plan.md`) · Pass 2 (`c3f8223e`, `.md/peer_exchange/grok_peer_coordination_hardening_plan_signoff.md`)
 
 ---
 
