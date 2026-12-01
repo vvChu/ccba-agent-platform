@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import time
 from pathlib import Path
@@ -1108,7 +1109,7 @@ def test_invoke_grok_cli_syncs_live_status_pre_and_finally(
         request_type="audit",
         profile="audit_plan",
         subject="Live status sync",
-        timestamp="2026-12-01T08:00:00+07:00",
+        timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         output_path=".md/peer_exchange/grok_live_status_test.md",
     )
     prompt.write_text(render_prompt_header(env) + "Plan body\n", encoding="utf-8")
@@ -1498,7 +1499,7 @@ def test_retrying_state_denylist_and_candidate_start_live_status(
         request_type="plan",
         profile="audit_plan",
         subject="Live model sync",
-        timestamp="2026-12-01T21:50:00+07:00",
+        timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         output_path=".md/peer_exchange/grok_live_model.md",
     )
     prompt.write_text(render_prompt_header(env) + "Plan body\n", encoding="utf-8")
