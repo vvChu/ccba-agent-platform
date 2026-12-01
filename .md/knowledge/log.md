@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-01] [synthesize] | Tổng Kết Phiên Wave 3 P0 (PR #961–#964), Đồng Bộ 4/6 Spokes & Đúc Kết Mục 82
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hợp nhất trọn bộ Wave 3 P0 lên Hub `main @ 598d5313` (`PR #961` `f7ffc6a3`, `PR #962` `bb982342`, `PR #963` `942ff769`, Walkthrough `PR #964` `598d5313`; TRIHT `12/12` targets PASS, `8/8` CI PASS, `22/22` `verify-ccba-*` PASS, Outside Check `total_spokes: 6` & `77` skills) và đồng bộ `4/6` Spokes (`IBST_UNIFIED_ERP`, `ccba-legal-knowledge`, `IDOP-CCBA-WAY`, `vvc-second-brain`; `dgx-spark-toolkit` & `ctymmt_ai_native_organization` được `GitWorkingTreeGuard` bảo toàn `.agents/` WIP). Cập nhật `RULE-2.5` trong `session_learnings.md` và lưu hồi cứu Mục 82 (`16.94M` tokens, `166` turns, `1` error `edit_file`, `1` dry-run miner case).
+
 ## [2026-12-01] [adr] | Chốt Grilling (`Q1`–`Q4`) & Peer Plan Audit 2 Pass Kế Hoạch Wave 3 — Skills & Eval Hardening (`PR-1`..`PR-3`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-01_wave3_skills_eval_hardening_grilling_resolution.md](decisions/2026-12-01_wave3_skills_eval_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
