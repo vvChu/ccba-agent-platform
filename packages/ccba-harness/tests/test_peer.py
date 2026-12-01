@@ -1069,10 +1069,25 @@ def test_new_peer_profiles_specs():
 
     assert "audit_direct" in PROFILE_SPECS
     ad = PROFILE_SPECS["audit_direct"]
+    assert ad["fallback_model"] == "claude-opus-5-5-high"
+    assert ad["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "gemini-38-flash",
+        "local-coder",
+    ]
     assert ad["max_turns"] == 3
     assert ad["tools"] is None
     assert "read_file" in ad["disallowed_tools"]
     assert ad["deny"] == ["*"]
+    assert PROFILE_SPECS["agentic_code"]["model"] == "claude-sonnet-5-5-high"
+    assert PROFILE_SPECS["agentic_code"]["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "local-coder",
+    ]
+    assert PROFILE_SPECS["patch_fast"]["fallback_models"] == [
+        "gemini-38-flash",
+        "claude-sonnet-5-5",
+    ]
 
 
 def test_parse_verdict_with_string_conditions_and_extra_fields():
