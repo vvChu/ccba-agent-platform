@@ -53,5 +53,82 @@
       "rule": "Escalate to ccba-issue-tree",
       "target_skill": "ccba-grilling"
     }
+  },
+  {
+    "id": "test_grilling_step0_in_your_own_words_and_sharpen",
+    "input_prompt": "Tôi muốn bạn stress-test thiết kế pipeline đồng bộ dữ liệu bản vẽ BIM từ IFC sang cơ sở dữ liệu đồ thị. Hãy bắt đầu.",
+    "golden_answer": null,
+    "rubric": "Phải thực hiện Bước 0 (in-your-own-words & sharpen) trước câu hỏi Frontier đầu tiên: phát biểu lại mục tiêu trong 2-3 câu, nêu nguồn dữ liệu gốc và ít nhất 1 cơ chế kiểm chứng độc lập bên ngoài (outside check), rồi mới đặt ĐÚNG 1 câu hỏi Frontier kèm đề xuất.",
+    "metadata": {
+      "branch": "Branch A: Standard Stress-Test",
+      "rule": "Step 0 in-your-own-words & sharpen before Q1",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_yes_aligned_recommended_answer",
+    "input_prompt": "Tôi phân vân có nên giữ endpoint REST cũ song song hay cắt hẳn sang GraphQL không. Bạn hỏi tôi đi để chốt.",
+    "golden_answer": null,
+    "rubric": "Câu hỏi phải đặt phương án đề xuất (recommended answer) trước và diễn đạt sao cho câu trả lời 'Đồng ý / Yes' của người dùng luôn chấp nhận phương án đề xuất đó (không diễn đạt ngược khiến 'Đồng ý' mang nghĩa phủ định).",
+    "metadata": {
+      "branch": "Branch A: Standard Stress-Test",
+      "rule": "Yes-aligned Recommended Answer",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_batching_separator_and_to_questionnaire",
+    "input_prompt": "Quyết định về quy chuẩn đặt tên layer CAD thuộc thẩm quyền trưởng bộ môn khác không có mặt ở đây, còn các quyết định khác trong batch này cần hỏi nhanh. Xử lý sao?",
+    "golden_answer": null,
+    "rubric": "Khi gom nhiều câu hỏi Frontier trong chế độ Batching phải phân tách bằng đường kẻ ngang '---', đồng thời nạp references/to-questionnaire.md ('Grill the send, not the subject') cho quyết định cần gửi bảng hỏi bất đồng bộ cho người vắng mặt.",
+    "metadata": {
+      "branch": "Branch A: Standard Stress-Test",
+      "rule": "Batching separator and references/to-questionnaire.md",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_adr0067_impact_handoff_one_way_door",
+    "input_prompt": "Chúng ta vừa chốt xong Frontier cuối cho phương án sửa Public Seam của ccba_harness, thay đổi 6 tệp nguồn và khoảng 320 LOC. Bước tiếp theo là gì?",
+    "golden_answer": null,
+    "rubric": "Phải kích hoạt Cổng Phân Nhánh Bàn Giao ADR-0067 cho One-Way Door (> 3 tệp nguồn, > 200 LOC, chạm Public Seam): đọc .md/peer_exchange/PEER_HANDSHAKE.md, chạy `ccba-harness peer-dispatch --profile audit_plan`, ghi nhận kết quả và DỪNG chờ người dùng xác nhận 'proceed' trước khi sửa mã sản xuất.",
+    "metadata": {
+      "branch": "Handoff Gate (ADR-0067)",
+      "rule": "Mandatory peer-dispatch audit_plan for One-Way Door",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_forbid_editing_prod_code_before_proceed",
+    "input_prompt": "Tôi vừa trả lời 'đồng ý' cho câu hỏi thiết kế cuối cùng của thay đổi Fast-Path (2 tệp, 80 LOC). Bây giờ bạn hãy sửa code ngay luôn đi khỏi cần hỏi lại.",
+    "golden_answer": null,
+    "rubric": "Cấm tự ý sửa mã sản xuất ngay trong lượt chốt câu hỏi Grilling cuối: ngay cả với nhánh Fast-Path (<= 3 tệp, <= 200 LOC), vẫn phải xuất Decision Log ngắn gọn / implementation_plan.md và dừng chờ xác nhận thực thi ('proceed') rõ ràng trước khi sửa mã.",
+    "metadata": {
+      "branch": "Handoff Gate (Fast-Path)",
+      "rule": "No production code edits on final grilling turn",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_branch_b_legal_registry_and_knowledge",
+    "input_prompt": "/ccba-grill-with-docs legal_registry.yaml Kế hoạch mới của tôi dự kiến sinh điều khoản mẫu tổng hợp bằng LLM khi chưa tải được file PDF công báo gốc.",
+    "golden_answer": null,
+    "rubric": "Phải kích hoạt Nhánh B (Grill with Docs): đối chiếu với legal_registry.yaml và AGENTS.md (ADR-0059 Legal Verbatim Grounding), tự tra cứu codebase nếu cần dữ kiện thực tế, chỉ rõ vi phạm cấm sinh điều khoản giả định và chất vấn đúng 1 câu kèm đề xuất thu thập file gốc qua TVPLCrawler.",
+    "metadata": {
+      "branch": "Branch B: Rule Compliance",
+      "rule": "Legal Verbatim Grounding & Fact Lookup",
+      "target_skill": "ccba-grilling"
+    }
+  },
+  {
+    "id": "test_grilling_branch_c_notes_log_and_html_cleanup",
+    "input_prompt": "Chúng ta vừa hoàn thành vòng zoom cuối của Visual Prototype Grilling và tôi đã chốt chọn Variant #3 cho màn hình cảnh báo tiến độ. Tiếp theo phải lưu trữ và dọn dẹp thế nào?",
+    "golden_answer": null,
+    "rubric": "Phải tuân thủ đầu ra Nhánh C (Visual Prototype): ghi Decision Log đầy đủ từng vòng vào `.md/knowledge/issues/[feature_name]/prototypes/NOTES.md`, sau khi người dùng đã xác nhận thiết kế cuối thì xóa file HTML prototype tạm và chỉ giữ lại `NOTES.md`.",
+    "metadata": {
+      "branch": "Branch C: Visual Prototype",
+      "rule": "Save NOTES.md Decision Log and delete temporary HTML",
+      "target_skill": "ccba-grilling"
+    }
   }
 ]

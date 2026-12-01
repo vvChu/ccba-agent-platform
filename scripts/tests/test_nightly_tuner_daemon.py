@@ -309,7 +309,7 @@ def test_grilling_scorers_and_dataset_integration() -> None:
     assert "grilling_escalation_guard" in scorer_names
 
     items = load_eval_dataset(skill_name="ccba-grilling")
-    assert len(items) == 5
+    assert len(items) == 12
     item_ids = [it.id for it in items]
     assert "test_grilling_standard_stress_test_single_question" in item_ids
     assert "test_grilling_escalation_issue_tree" in item_ids

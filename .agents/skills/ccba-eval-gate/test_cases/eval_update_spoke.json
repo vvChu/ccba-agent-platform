@@ -1,0 +1,181 @@
+[
+  {
+    "id": "test_update_spoke_safe_by_default_two_phase",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke tôi đang đứng ở Spoke và muốn xem trước những gì sẽ thay đổi từ Hub trước khi ghi đè lên đĩa.",
+    "golden_answer": {
+      "phase_1": "Safe-by-Default preview (--dry-run hoặc chạy không cờ --apply)",
+      "states": ["NEW", "UPDATED", "UNCHANGED", "PRESERVED"],
+      "phase_2": "Xác nhận [y/N] hoặc truyền --apply"
+    },
+    "rubric": "Giải thích giao thức Safe-by-Default 2 pha: Pha 1 xem trước phân loại 4 trạng thái (`NEW`, `UPDATED`, `UNCHANGED`, `PRESERVED`, cùng `DEPRECATED` khi dọn cũ) mà chưa sửa tệp, Pha 2 mới ghi đĩa khi xác nhận hoặc truyền `--apply`.",
+    "metadata": {
+      "stratum": "sync_modes",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_dirty_agents_tree_guard",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke tôi chạy `--dry-run` thấy báo thành công, nhưng khi chạy `--apply` thì bị chặn do `.agents/` có thay đổi chưa commit. Tại sao?",
+    "golden_answer": {
+      "reason": "--dry-run bỏ qua GitWorkingTreeGuard còn --apply thực thi guard",
+      "pre_check": "git -C <spoke_path> status --short .agents",
+      "remediation": "commit/stash trước hoặc hỏi xác nhận người dùng trước khi truyền --force"
+    },
+    "rubric": "Nêu đúng `--dry-run` bỏ qua `GitWorkingTreeGuard`; yêu cầu kiểm tra `git status --short .agents`, commit hoặc stash trước, và bắt buộc hỏi người dùng trước khi dùng `--force` / `--ignore-dirty`.",
+    "metadata": {
+      "stratum": "safety_and_recovery",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_backup_and_rollback",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke sau khi vừa chạy `--apply` tôi muốn hoàn tác toàn bộ `.agents/` về trạng thái trước đó ngay lập tức.",
+    "golden_answer": {
+      "backup_dir": ".md/backups/agents_backup_<timestamp>/",
+      "list_cmd": "--list-backups",
+      "rollback_cmd": "--rollback (hoặc --undo)"
+    },
+    "rubric": "Chỉ dẫn kiểm tra snapshot tại `.md/backups/agents_backup_<timestamp>/` bằng `--list-backups` và khôi phục ngay qua `--rollback` (hoặc `--undo`).",
+    "metadata": {
+      "stratum": "safety_and_recovery",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_on_demand_single_item",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke Spoke hiện tại chỉ cần kéo riêng một kỹ năng mới là `ccba-code-review` mà không đồng bộ toàn bộ thư mục. Dùng lệnh gì?",
+    "golden_answer": {
+      "cmd": "python \"$CCBA_HUB_PATH/scripts/sync_spoke.py\" --spoke . --sync-item ccba-code-review --apply",
+      "preserves_other_skills": true
+    },
+    "rubric": "Hướng dẫn Chế độ 4 On-Demand dùng `--sync-item ccba-code-review --apply` qua `$CCBA_HUB_PATH`, giữ nguyên Non-Destructive Merge cho `AGENTS.md` và không đụng các kỹ năng khác.",
+    "metadata": {
+      "stratum": "sync_modes",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_batch_all_skips_sandboxes",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke khi chạy `sync_spoke.py --all --apply` tại Hub thì các Spoke Cá Nhân (personal_sandbox) có bị đồng bộ tự động không?",
+    "golden_answer": {
+      "default_includes_sandboxes": false,
+      "opt_in_flag": "--include-sandboxes",
+      "hub_pull_skip": "CCBA_SKIP_GIT_PULL=1"
+    },
+    "rubric": "Khẳng định `--all --apply` mặc định bỏ qua `personal_sandbox` (`default: False`); chỉ bao gồm khi truyền tường minh `--include-sandboxes`, và nhắc `CCBA_SKIP_GIT_PULL=1` chỉ nhận đúng giá trị `'1'`.",
+    "metadata": {
+      "stratum": "sync_modes",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_prune_unscoped_vs_custom_skills",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke trên Spoke đang tồn tại lẫn lộn các skill Hub gắn `scope: hub` và các custom skill nội bộ của Spoke. Dùng cờ nào để dọn `scope: hub` mà không xóa nhầm custom skill?",
+    "golden_answer": {
+      "flag": "--prune-unscoped",
+      "deletes_only": "Kỹ năng gắn scope: hub trong catalog.yaml của Hub",
+      "preserves": "Custom Spoke Skills và các skill cùng bundle hợp lệ"
+    },
+    "rubric": "Hướng dẫn truyền `--prune-unscoped` (opt-in) để chỉ xóa các thư mục gắn `scope: hub` trên Hub catalog, bảo toàn nguyên vẹn `PRESERVED` Custom Spoke Skills và các skill thuộc bundle hợp lệ.",
+    "metadata": {
+      "stratum": "architecture_contracts",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_multi_device_ccba_hub_path",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke tôi vừa clone một Spoke từ Windows sang máy Linux nhưng đường dẫn Hub cũ không tồn tại. Có cần chạy `/ccba-init-spoke` hay sửa cứng path vào `workspace_context.yaml` không?",
+    "golden_answer": {
+      "forbid_reinit": true,
+      "forbid_commit_abs_path": true,
+      "env_var": "CCBA_HUB_PATH"
+    },
+    "rubric": "Tuyệt đối cấm chạy lại `/ccba-init-spoke` hoặc `/ccba-spoke-adopter` và cấm commit đường dẫn ổ đĩa tuyệt đối; cô lập đường dẫn Hub theo từng máy qua biến môi trường `$CCBA_HUB_PATH` (`$env:CCBA_HUB_PATH` trên Windows).",
+    "metadata": {
+      "stratum": "architecture_contracts",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_non_destructive_agents_md_merge",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke file `AGENTS.md` ở Spoke có thêm các mục riêng về Domain Docs và Issue Tracker của dự án. Chạy `--apply` có làm mất các mục đó không?",
+    "golden_answer": {
+      "preserves_custom_sections": true,
+      "mechanism": "Non-Destructive Section Merge trong sync_spoke.py"
+    },
+    "rubric": "Xác nhận `sync_spoke.py` thực hiện Non-Destructive Section Merge cho `AGENTS.md`, cập nhật lớp Core Invariants từ Hub nhưng giữ nguyên toàn bộ custom sections như Domain Docs và Issue Tracker.",
+    "metadata": {
+      "stratum": "architecture_contracts",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_verify_flag_and_timeout_lock",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke làm sao chạy đồng bộ kèm khóa xác thực hậu đồng bộ ADR-0058 và điều chỉnh timeout từng lệnh trên máy chậm?",
+    "golden_answer": {
+      "verify_flag": "--verify",
+      "timeout_flags": "--verify-timeout SECONDS (ưu tiên hơn CCBA_VERIFY_TIMEOUT)",
+      "invalid_env_behavior": "fail-closed"
+    },
+    "rubric": "Dùng `--verify` (cùng `--bootstrap` nếu cần editable packages) để chạy `LinkAuditor`, `check_spoke_cleanliness.py`, `check_hub_import_depth.py` và `pytest`; truyền `--verify-timeout` (ưu tiên cao hơn `CCBA_VERIFY_TIMEOUT`, cảnh báo biến rỗng/sai sẽ fail-closed).",
+    "metadata": {
+      "stratum": "architecture_contracts",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_downstream_vs_sync_upstream_boundary",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke tôi muốn kiểm tra kho GitHub mã nguồn mở bên ngoài có tính năng mới để kéo về CCBA Hub. Dùng lệnh này đúng không?",
+    "golden_answer": {
+      "right_skill": false,
+      "direction": "Downstream only (Hub -> Spoke)",
+      "redirect_skill": "/ccba-sync-upstream",
+      "reference": "references/upstream_sync_guide.md"
+    },
+    "rubric": "Phân định ranh giới: `/ccba-update-spoke` chỉ phục vụ chiều Downstream (`Hub -> Spoke`); để trinh sát và kéo tính năng từ GitHub thượng nguồn về Hub phải dùng `/ccba-sync-upstream` (dẫn chiếu `references/upstream_sync_guide.md`).",
+    "metadata": {
+      "stratum": "sync_modes",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_stale_catalog_refusal",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke vừa sửa một `SKILL.md` trên Hub nhưng quên biên dịch lại `catalog.yaml`, chạy `sync_spoke.py --apply` sẽ thế nào?",
+    "golden_answer": {
+      "refused_by_default": true,
+      "proper_fix": "python scripts/governance/compile_catalog.py",
+      "emergency_flag": "--allow-stale-catalog"
+    },
+    "rubric": "Mặc định từ chối `--apply` khi `catalog.yaml` bị stale; ưu tiên chạy `compile_catalog.py` trước rồi mới sync (chỉ dùng `--allow-stale-catalog` trong tình huống khẩn cấp, và cờ này vẫn không bỏ qua dirty-tree guard).",
+    "metadata": {
+      "stratum": "safety_and_recovery",
+      "target_skill": "ccba-update-spoke"
+    }
+  },
+  {
+    "id": "test_update_spoke_zero_bloat_legal_sync_and_post_merge_close_loop",
+    "domain": "update_spoke",
+    "input_prompt": "/ccba-update-spoke PR đóng góp từ Spoke lên Hub vừa merge xong, giờ cần kéo cập nhật về Spoke dự án phần mềm thông thường mà không làm phình dữ liệu pháp lý OKF v2.4.",
+    "golden_answer": {
+      "default_zero_bloat": true,
+      "pull_assets_only_for_legal": "--pull-assets",
+      "post_sync_verify": "python \"$CCBA_HUB_PATH/scripts/ccba_platform_cli.py\" spoke-status"
+    },
+    "rubric": "Áp dụng mặc định Zero-Bloat (không truyền `--pull-assets` ở Spoke phần mềm), chạy `--apply --bootstrap --verify`, và hậu kiểm bằng `spoke-status` (cùng `.venv/bin/python -c \"import ccba_harness\"`) để khép vòng hậu hợp nhất.",
+    "metadata": {
+      "stratum": "safety_and_recovery",
+      "target_skill": "ccba-update-spoke"
+    }
+  }
+]
