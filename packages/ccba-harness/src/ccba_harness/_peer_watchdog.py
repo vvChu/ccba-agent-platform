@@ -157,6 +157,9 @@ AUDIT_BASE_SYSTEM_PROMPT: str = (
     "(2) security, data-loss, or PII leak, (3) CI/linter/OS compatibility breakage, or "
     "(4) false codebase assumption; style polish, optional hardening, or out-of-scope suggestions "
     "MUST use blocking: false. "
+    "Within those 4 classes, keep prose and YAML consistent: set blocking: true ONLY when "
+    "another review pass is genuinely required before proceeding; if a minor 1-3 line fix is "
+    "safe to verify in PR code review without another plan pass, set blocking: false. "
     "Do not attempt to write files to disk or fabricate telemetry.session_id; "
     "the harness saves your stdout to output_path and stamps real session telemetry automatically. "
     + BOUNDED_TOOL_BUDGET_PROMPT

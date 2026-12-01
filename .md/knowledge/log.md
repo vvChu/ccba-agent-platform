@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-01] [adr] | Chốt Grilling (`Q1`–`Q5`) & Peer Plan Audit 2 Pass Kế Hoạch Hardening Cơ Chế Phối Hợp Antigravity ↔ Grok (`IMP-1..IMP-5`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-01_peer_coordination_hardening_grilling_resolution.md](decisions/2026-12-01_peer_coordination_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất đánh giá thực chiến 3 vòng Peer Audit phiên `c933f51a` (`IDOP-CCBA-WAY`), chốt `5/5` quyết định Grilling (`Q1`–`Q5`) và vượt qua **Cross-Family Peer Plan Audit 2 Pass trên `claude-opus-5-5-high [FALLBACK]`** (`0ef56b5f` `APPROVE_WITH_CONDITIONS` $\to$ `c3f8223e` **`APPROVE_PLAN`**, `risk_score: 2`, `0` blocking, tiếp thu `COND-01..09` + `N-01..05`): đóng gói 1 Atomic Micro-PR gồm (`IMP-1`) sync `status.json` pre-dispatch + `finally:` trong `invoke_grok_cli`; (`IMP-2`) Session-Sticky Model Affinity cho Tier 1–2 qua `opts["resume_session_id"]` và `usage.json` (`N-01`, `N-03`, `N-04`, `N-05`, nối `--dry-run` `COND-02`); (`IMP-3`) neo câu nhất quán Prose↔YAML vào khung 4 lớp lỗi trong `AUDIT_BASE_SYSTEM_PROMPT`; (`IMP-4`) cảnh báo phi chặn `[WARN-SIGNOFF-MISSING-TRIAGE]` + kỷ luật call-site trong `PEER_HANDSHAKE.md`; (`IMP-5`) sửa doc drift `64 KB -> 128 KB`. Đang dừng chờ lệnh `proceed` trước khi sửa mã sản xuất.
+
 ## [2026-12-01] [synthesize] | Tổng Kết Phiên Wave 1+2 (Hub PR #952–#957), Spoke Cleanup (dgx-spark-toolkit PR #316–#317) & Telemetry (Mục 81)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

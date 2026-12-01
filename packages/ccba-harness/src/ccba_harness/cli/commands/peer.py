@@ -157,12 +157,16 @@ def run_peer_watch_cli(args_list: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _print_dry_run_filter_lines(
-    models: list[str], content: str | None, explicit_model: bool
-) -> None:
-    """Print dry-run size-guard and active cooldown diagnostics when candidate filtering applies."""
+def _resolve_dry_run_chain_and_lines(
+    models: list[str],
+    content: str | None,
+    explicit_model: bool,
+    eff_resume: str | None,
+) -> tuple[list[str], list[str]]:
+    """Resolve effective dry-run candidate chain (size-guard, cooldown, sticky) and diagnostic lines."""
     from ccba_harness._peer_failover import (
         _apply_local_size_guard,
+        apply_session_sticky_affinity,
         is_cooldown_ignored,
         load_active_cooldowns,
     )
@@ -172,19 +176,26 @@ def _print_dry_run_filter_lines(
     dropped = [m for m in models if m not in sized]
     cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
     active_cd = [(m, cooldowns[m]) for m in sized if m in cooldowns]
-    if not dropped and not active_cd:
-        return
     effective = [m for m in sized if m not in cooldowns] or sized
+    effective, sticky_model = apply_session_sticky_affinity(
+        effective, eff_resume, explicit_model=explicit_model, emit_log=False
+    )
+    if not dropped and not active_cd and not sticky_model:
+        return effective, []
+    lines: list[str] = []
     if dropped:
-        print(f"[DRY-RUN] Size-Guard Dropped: {', '.join(dropped)}")
+        lines.append(f"[DRY-RUN] Size-Guard Dropped: {', '.join(dropped)}")
     if active_cd:
         now = time.time()
         cd_str = ", ".join(
             f"{m} ({max(0, int(float(rec.get('expires_at', 0.0)) - now))}s)" for m, rec in active_cd
         )
         suffix = " [FAIL-OPEN]" if len(active_cd) == len(sized) else ""
-        print(f"[DRY-RUN] Active Cooldowns: {cd_str}{suffix}")
-    print(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
+        lines.append(f"[DRY-RUN] Active Cooldowns: {cd_str}{suffix}")
+    if sticky_model:
+        lines.append(f"[DRY-RUN] Session-Sticky: {sticky_model} (resumed {(eff_resume or '')[:8]})")
+    lines.append(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
+    return effective, lines
 
 
 def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
@@ -196,7 +207,6 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     active_profile = args.profile or (envelope.profile if envelope else None)
     spec = _peer.PROFILE_SPECS.get(str(active_profile), _peer.DEFAULT_GROK_SPEC)
     models = _peer._resolve_target_models(args.model, args.tier, spec)
-    model = models[0]
     opts = _peer._resolve_grok_profile_options(
         spec,
         envelope,
@@ -206,22 +216,15 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
         args.resume_session_id,
         args.fork_session,
         prompt_path,
+        effective_profile=active_profile,
     )
+    effective, filter_lines = _resolve_dry_run_chain_and_lines(
+        models, content, bool(args.model), opts.get("resume_session_id")
+    )
+    model = effective[0] if effective else models[0]
+    cmd_kw = {k: v for k, v in opts.items() if k != "timeout"}
     cmd = _peer.build_grok_cmd(
-        prompt_path=prompt_path,
-        model=model,
-        max_turns=opts["max_turns"],
-        tools=opts["tools"],
-        disallowed_tools=opts["disallowed_tools"],
-        deny=opts["deny"],
-        reasoning_effort=opts["reasoning_effort"],
-        output_format=opts["output_format"],
-        worktree=args.worktree,
-        system_prompt=opts["system_prompt"],
-        resume_session_id=opts["resume_session_id"],
-        fork_session=opts["fork_session"],
-        verbatim=opts["verbatim"],
-        disable_web_search=opts["disable_web_search"],
+        prompt_path=prompt_path, model=model, worktree=args.worktree, **cmd_kw
     )
     out_arg = getattr(args, "output_file", None)
     out_name = Path(envelope.output_path).name if envelope and envelope.output_path else "stdout"
@@ -229,7 +232,8 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     print(f"[DRY-RUN] Profile: {active_profile}")
     print(f"[DRY-RUN] Model: {model}")
     print(f"[DRY-RUN] Fallback Chain: {' -> '.join(models)}")
-    _print_dry_run_filter_lines(models, content, bool(args.model))
+    for line in filter_lines:
+        print(line)
     print(f"[DRY-RUN] Max Turns: {opts['max_turns']}")
     print(f"[DRY-RUN] Expected Output: {out_p}")
     print(f"[DRY-RUN] Command: {' '.join(cmd)}")

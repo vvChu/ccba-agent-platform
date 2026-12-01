@@ -1090,3 +1090,260 @@ def test_tiered_subscription_cooldown_ttl_and_full_quota_snippet(
     assert "634010/600000" in err
     cds = load_active_cooldowns(now=time.time())
     assert "634010/600000" in cds["grok-4.7"]["reason"]
+
+
+def test_invoke_grok_cli_syncs_live_status_pre_and_finally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify IMP-1: status.json shows waiting_for_grok/in_progress mid-dispatch and syncs on failure."""
+    from ccba_harness.peer import PeerPromptEnvelope, invoke_grok_cli, render_prompt_header
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt = pe_dir / "prompt_grok_live_status_test.md"
+    env = PeerPromptEnvelope(
+        request_id="req-live-status-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="audit",
+        profile="audit_plan",
+        subject="Live status sync",
+        timestamp="2026-12-01T08:00:00+07:00",
+        output_path=".md/peer_exchange/grok_live_status_test.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Plan body\n", encoding="utf-8")
+
+    observed_during: list[dict[str, Any]] = []
+
+    def _fake_dispatch(
+        p_path: Path, out_file: Path, cand: str, opts: dict[str, Any], wt: bool, **kw: Any
+    ) -> bool:
+        observed_during.append(json.loads((pe_dir / "status.json").read_text(encoding="utf-8")))
+        return False
+
+    monkeypatch.setattr("ccba_harness.peer._dispatch_grok_candidate", _fake_dispatch)
+    ok = invoke_grok_cli(prompt, model="grok-4.7")
+    assert ok is False
+    assert observed_during, "Dispatch callback was not invoked"
+    mid = observed_during[0]
+    assert mid["peers"]["antigravity"]["status"] == "waiting_for_grok"
+    assert mid["peers"]["grok"]["status"] == "in_progress"
+    assert mid["exchange_stats"]["pending_grok"] == ["prompt_grok_live_status_test.md"]
+    # Even on failure (ok == False), finally block refreshed status.json
+    after_fail = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
+    assert after_fail["exchange_stats"]["pending_grok"] == ["prompt_grok_live_status_test.md"]
+
+    # Now succeed in a clean peer_exchange dir and verify finally transitions back to idle
+    pe_ok = tmp_path / "ok_case" / ".md" / "peer_exchange"
+    pe_ok.mkdir(parents=True)
+    prompt_ok = pe_ok / "prompt_grok_live_status_ok.md"
+    env_ok = env.model_copy(
+        update={
+            "request_id": "req-live-status-002",
+            "output_path": ".md/peer_exchange/grok_live_status_ok.md",
+        }
+    )
+    prompt_ok.write_text(render_prompt_header(env_ok) + "Plan body\n", encoding="utf-8")
+
+    def _fake_dispatch_ok(
+        p_path: Path, out_file: Path, cand: str, opts: dict[str, Any], wt: bool, **kw: Any
+    ) -> bool:
+        out_file.write_text(
+            "---\nrequest_id: req-live-status-002\nverdict: APPROVE_PLAN\nrisk_score: 1\n"
+            "conditions: []\nsummary: ok\n---\nApproved\n",
+            encoding="utf-8",
+        )
+        return True
+
+    monkeypatch.setattr("ccba_harness.peer._dispatch_grok_candidate", _fake_dispatch_ok)
+    assert invoke_grok_cli(prompt_ok, model="grok-4.7") is True
+    after_ok = json.loads((pe_ok / "status.json").read_text(encoding="utf-8"))
+    assert after_ok["peers"]["antigravity"]["status"] == "idle"
+    assert after_ok["peers"]["grok"]["status"] == "idle"
+    assert after_ok["exchange_stats"]["pending_grok"] == []
+
+
+def test_session_sticky_affinity_tier12_recovery_prefix_and_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify IMP-2 sticky affinity, prefix boundary (N-03), missing usage.json (N-01), and Tier 3/4 recovery."""
+    from urllib.parse import quote as _url_quote
+
+    from ccba_harness._peer_failover import (
+        apply_session_sticky_affinity,
+        resolve_parent_session_model,
+    )
+
+    sess_root = tmp_path / "grok_sessions"
+    cwd_dir = sess_root / _url_quote(str(Path.cwd()), safe="")
+
+    def _write_usage(sid: str, model_id: str, *, use_cwd: bool = True) -> None:
+        base = (cwd_dir if use_cwd else (sess_root / "other_repo")) / sid
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "usage.json").write_text(
+            json.dumps(
+                {
+                    "sessionId": sid,
+                    "session": {"primaryModelId": model_id},
+                    "turns": [{"turnNumber": 1, "primaryModelId": model_id}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    cands = ["grok-4.7", "claude-opus-5-5-high", "gemini-4-hydrogen-xhigh", "local-coder"]
+
+    # 1. Parent used claude-opus-5-5-high -> sticky promotes it ahead of grok-4.7 even without cooldown (N-05)
+    sid_claude = "11111111-1111-1111-1111-111111111111"
+    _write_usage(sid_claude, "claude-opus-5-5-high")
+    reordered, sticky = apply_session_sticky_affinity(
+        cands, sid_claude, explicit_model=False, session_root=sess_root, emit_log=True
+    )
+    assert sticky == "claude-opus-5-5-high"
+    assert reordered[0] == "claude-opus-5-5-high"
+    assert reordered[1] == "grok-4.7"
+    assert "[PEER-STICKY] Preferring claude-opus-5-5-high" in capsys.readouterr().err
+
+    # 2. Longest-prefix + boundary check (N-03): grok-4.7-build matches grok-4.7, not grok-4 vs grok-40
+    sid_build = "22222222-2222-2222-2222-222222222222"
+    _write_usage(sid_build, "grok-4.7-build", use_cwd=False)
+    reordered_b, sticky_b = apply_session_sticky_affinity(
+        ["claude-opus-5-5-high", "grok-4.7"],
+        sid_build,
+        explicit_model=False,
+        session_root=sess_root,
+    )
+    assert sticky_b == "grok-4.7"
+    assert reordered_b == ["grok-4.7", "claude-opus-5-5-high"]
+    sid_40 = "22222222-2222-2222-2222-222222222240"
+    _write_usage(sid_40, "grok-40", use_cwd=False)
+    reordered_no_false_prefix, sticky_none = apply_session_sticky_affinity(
+        ["claude-opus-5-5-high", "grok-4"],
+        sid_40,
+        explicit_model=False,
+        session_root=sess_root,
+    )
+    assert sticky_none is None
+    assert reordered_no_false_prefix == ["claude-opus-5-5-high", "grok-4"]
+
+    # 3. Same-family (gemini-*) and local (qwen-local) do NOT stick, allowing Pass 2+ recovery
+    sid_gem = "33333333-3333-3333-3333-333333333333"
+    _write_usage(sid_gem, "gemini-4-carbon-high")
+    assert apply_session_sticky_affinity(
+        cands, sid_gem, explicit_model=False, session_root=sess_root
+    ) == (cands, None)
+    sid_loc = "44444444-4444-4444-4444-444444444444"
+    _write_usage(sid_loc, "qwen-local")
+    assert apply_session_sticky_affinity(
+        cands, sid_loc, explicit_model=False, session_root=sess_root
+    ) == (cands, None)
+
+    # 4. Missing usage.json (N-01), invalid glob sid (COND-03), explicit_model, and pytest isolation
+    (cwd_dir / "55555555-5555-5555-5555-555555555555").mkdir(parents=True)
+    assert (
+        resolve_parent_session_model("55555555-5555-5555-5555-555555555555", session_root=sess_root)
+        is None
+    )
+    assert resolve_parent_session_model("*../etc", session_root=sess_root) is None
+    assert apply_session_sticky_affinity(
+        cands, sid_claude, explicit_model=True, session_root=sess_root
+    ) == (cands, None)
+    assert resolve_parent_session_model(sid_claude, session_root=None) is None
+
+
+def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify COND-01 (eff_resume from CLI, YAML, auto-discover, opt-out 'new') & IMP-4 triage warning."""
+    from ccba_harness._peer_failover import prepare_invoke_context
+    from ccba_harness.peer import PeerPromptEnvelope, render_prompt_header
+
+    sess_root = tmp_path / "sessions"
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd.json"))
+
+    sid_parent = "66666666-6666-6666-6666-666666666666"
+    sdir = sess_root / "proj" / sid_parent
+    sdir.mkdir(parents=True)
+    (sdir / "usage.json").write_text(
+        json.dumps({"session": {"primaryModelId": "claude-opus-5-5-high"}}), encoding="utf-8"
+    )
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+
+    # 1. YAML resume_session_id + missing triage tags on signoff_diff -> sticky + [WARN-SIGNOFF-MISSING-TRIAGE]
+    p_yaml = pe_dir / "prompt_grok_demo_signoff.md"
+    env_yaml = PeerPromptEnvelope(
+        request_id="req-demo-signoff-002",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="verify",
+        profile="signoff_diff",
+        resume_session_id=sid_parent,
+        subject="Signoff YAML",
+        timestamp="2026-12-01T08:05:00+07:00",
+        output_path=".md/peer_exchange/grok_demo_signoff.md",
+    )
+    p_yaml.write_text(render_prompt_header(env_yaml) + "Fixed without tags.\n", encoding="utf-8")
+    ctx_yaml = prepare_invoke_context(p_yaml, None, None, None, None, None, False, None, None, None)
+    assert ctx_yaml is not None
+    assert ctx_yaml[2][0] == "claude-opus-5-5-high"
+    err_yaml = capsys.readouterr().err
+    assert "[PEER-STICKY] Preferring claude-opus-5-5-high" in err_yaml
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" in err_yaml
+
+    # 2. Opt-out resume_session_id='new' does NOT trigger sticky or triage warning
+    p_new = pe_dir / "prompt_grok_demo_optout.md"
+    p_new.write_text(
+        render_prompt_header(env_yaml.model_copy(update={"resume_session_id": "new"})) + "Body\n",
+        encoding="utf-8",
+    )
+    ctx_new = prepare_invoke_context(p_new, None, None, None, None, None, False, None, None, None)
+    assert ctx_new is not None
+    assert ctx_new[2][0] == "grok-4.7"
+    assert capsys.readouterr().err == ""
+
+    # 3. signoff_diff in empty dir (auto-discovery yields None) -> no warning, no sticky
+    empty_dir = tmp_path / "empty_pe"
+    empty_dir.mkdir()
+    p_empty = empty_dir / "prompt_grok_empty_signoff.md"
+    p_empty.write_text(
+        render_prompt_header(env_yaml.model_copy(update={"resume_session_id": None})) + "Body\n",
+        encoding="utf-8",
+    )
+    ctx_empty = prepare_invoke_context(
+        p_empty, None, None, None, None, None, False, None, None, None
+    )
+    assert ctx_empty is not None
+    assert ctx_empty[2][0] == "grok-4.7"
+    assert capsys.readouterr().err == ""
+
+    # 4. Auto-discovery on signoff_diff finds parent verdict session & respects [ADOPT_AS_IS] tag
+    prior_verdict = pe_dir / "grok_demo.md"
+    prior_verdict.write_text(
+        "---\nrequest_id: req-demo-plan-001\nverdict: REVISE_PLAN\nrisk_score: 2\n"
+        f"conditions: []\nsummary: x\ntelemetry:\n  session_id: {sid_parent}\n---\nBody\n",
+        encoding="utf-8",
+    )
+    p_auto = pe_dir / "prompt_grok_demo_v2.md"
+    p_auto.write_text(
+        render_prompt_header(
+            env_yaml.model_copy(
+                update={
+                    "request_id": "req-demo-v2",
+                    "resume_session_id": None,
+                    "output_path": ".md/peer_exchange/grok_demo_v2.md",
+                }
+            )
+        )
+        + "| C1 | [ADOPT_AS_IS] | Verified at peer.py:776 |\n",
+        encoding="utf-8",
+    )
+    ctx_auto = prepare_invoke_context(p_auto, None, None, None, None, None, False, None, None, None)
+    assert ctx_auto is not None
+    assert ctx_auto[1]["resume_session_id"] == sid_parent
+    assert ctx_auto[2][0] == "claude-opus-5-5-high"
+    err_auto = capsys.readouterr().err
+    assert "[PEER-STICKY] Preferring claude-opus-5-5-high" in err_auto
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in err_auto
