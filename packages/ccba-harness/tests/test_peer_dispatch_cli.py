@@ -192,13 +192,38 @@ def test_peer_dispatch_cli_deep_spec_audit_and_signoff_diff_resume(tmp_path, cap
         ]
     )
     assert ret == 0
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" in captured.err
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in out
     assert "[DRY-RUN] Profile: signoff_diff" in out
     assert "[DRY-RUN] Max Turns: 8" in out
     assert "--output-format json" in out
     assert "--resume 01a148d0-ac92-7ef2-a970-efb8c8fe1aed --fork-session" in out
     assert "--verbatim" in out
     assert "--disable-web-search" in out
+
+    # Control: signoff_diff --resume --dry-run WITH triage tag emits no warning
+    prompt_ok = tmp_path / "prompt_signoff_tagged.md"
+    prompt_ok.write_text(
+        render_prompt_header(envelope) + "| C1 | [ADOPT_AS_IS] | Verified at peer.py:1 |\n",
+        encoding="utf-8",
+    )
+    ret_ok = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt_ok),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            "01a148d0-ac92-7ef2-a970-efb8c8fe1aed",
+            "--dry-run",
+        ]
+    )
+    assert ret_ok == 0
+    captured_ok = capsys.readouterr()
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in captured_ok.err
+    assert "[DRY-RUN] Profile: signoff_diff" in captured_ok.out
 
 
 def test_peer_dispatch_default_spec_lockdown_and_summary_output(tmp_path, monkeypatch, capsys):

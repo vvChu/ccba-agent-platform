@@ -715,8 +715,13 @@ def _build_latest_verdict(registry: dict[str, dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def _format_peer_auditor_name(latest_verdict: dict[str, Any] | None) -> str:
-    """Format dynamic peer auditor display name for status.json from latest verdict model."""
+def _format_peer_auditor_name(
+    latest_verdict: dict[str, Any] | None, *, active_model: str | None = None
+) -> str:
+    """Format dynamic peer auditor display name from active_model or latest verdict model."""
+    clean_active = str(active_model or "").strip()
+    if clean_active and clean_active != "unknown":
+        return f"Peer Auditor & Gatekeeper ({clean_active})"
     model = latest_verdict.get("model") if isinstance(latest_verdict, dict) else None
     return f"Peer Auditor & Gatekeeper ({model})" if model else "Peer Auditor & Gatekeeper"
 

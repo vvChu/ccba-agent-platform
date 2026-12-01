@@ -201,10 +201,12 @@ def _resolve_dry_run_chain_and_lines(
 def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     """Resolves profile options via shared peer helpers and prints dry-run summary."""
     from ccba_harness import peer as _peer
+    from ccba_harness._peer_failover import _check_signoff_triage_tags
 
     content, _ = _peer.safe_read_and_hash(prompt_path)
     envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
     active_profile = args.profile or (envelope.profile if envelope else None)
+    eff_prof = str(active_profile or "").strip() or None
     spec = _peer.PROFILE_SPECS.get(str(active_profile), _peer.DEFAULT_GROK_SPEC)
     models = _peer._resolve_target_models(args.model, args.tier, spec)
     opts = _peer._resolve_grok_profile_options(
@@ -218,6 +220,7 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
         prompt_path,
         effective_profile=active_profile,
     )
+    _check_signoff_triage_tags(prompt_path, content or "", eff_prof, opts.get("resume_session_id"))
     effective, filter_lines = _resolve_dry_run_chain_and_lines(
         models, content, bool(args.model), opts.get("resume_session_id")
     )
