@@ -22,6 +22,19 @@ from ccba_harness.telemetry import SubagentSessionMetrics, TokenEstimator
 
 DEFAULT_MI_TOKEN_CEILING = 3500
 DEFAULT_DMI_TOKEN_CEILING = 4000
+_EXCLUDED_SKILL_SCAN_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".md",
+        "packages",
+        "input_documents",
+        ".skill_versions",
+        "__pycache__",
+    }
+)
 
 
 @dataclass
@@ -298,10 +311,16 @@ def detect_sentence_duplicates(skill_paths: list[Path]) -> dict[str, list[str]]:
 def scan_all_skills_economy(skills_dir: Path | None = None) -> list[SkillPromptMetrics]:
     """Scan and compute prompt economy metrics for all skills in monorepo."""
     root = skills_dir or Path(".agents/skills")
+    if (root / ".agents" / "skills").is_dir():
+        root = root / ".agents" / "skills"
     skill_paths = sorted(root.glob("*/SKILL.md"))
     if not skill_paths:
-        # Fallback to any SKILL.md found
-        skill_paths = sorted(root.rglob("SKILL.md"))
+        # Fallback to nested SKILL.md while excluding scratch, venv, packages, and snapshot dirs
+        skill_paths = sorted(
+            p
+            for p in root.rglob("SKILL.md")
+            if not any(part in _EXCLUDED_SKILL_SCAN_DIRS for part in p.relative_to(root).parts)
+        )
 
     # 1. Compute density metrics
     metrics_list = [analyze_skill_prompt_density(p) for p in skill_paths]
