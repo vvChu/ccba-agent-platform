@@ -2,7 +2,7 @@
 name: ccba-platform
 description: Cổng điều phối toàn cục (Global Router) và kiểm tra môi trường cho CCBA Agent Services Platform. Tự động kiểm tra Hub/Spoke, Gateway/VPN, cấu trúc Spoke và điều hướng đúng kỹ năng.
 bundle: _core
-scope: universal
+scope: hub
 posture: package-bound
 seam_ids:
   - harness_verify.v1

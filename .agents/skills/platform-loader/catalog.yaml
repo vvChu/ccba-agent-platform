@@ -618,7 +618,7 @@ skills:
   skill_path: .agents/skills/ccba-docs-manager/SKILL.md
   command: /ccba-docs-manager
   tier: kernel
-  scope: universal
+  scope: hub
   posture: seam-exempt
 - name: ccba-domain-modeling
   bundle: _software
@@ -1093,12 +1093,12 @@ skills:
   skill_path: .agents/skills/ccba-platform/SKILL.md
   command: /ccba-platform
   tier: orchestrator
-  scope: universal
+  scope: hub
   posture: package-bound
   seam_ids:
   - harness_verify.v1
 - name: ccba-pptx
-  bundle: _core
+  bundle: _consulting
   description: Công cụ tạo và chỉnh sửa file trình chiếu PowerPoint (.pptx) nâng cao
     bằng HTML conversion hoặc OOXML.
   triggers:
@@ -1128,7 +1128,7 @@ skills:
   skill_path: .agents/skills/ccba-promote-sandbox/SKILL.md
   command: /ccba-promote-sandbox
   tier: kernel
-  scope: universal
+  scope: hub
   posture: seam-exempt
 - name: ccba-release-feature
   bundle: _core

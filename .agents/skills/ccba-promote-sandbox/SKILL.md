@@ -13,7 +13,7 @@ applies_to:
 - Kiểm định
 - Tác vụ Admin
 bundle: _core
-scope: universal
+scope: hub
 posture: seam-exempt
 tier: kernel
 disable-model-invocation: true
@@ -34,6 +34,9 @@ triggers:
 # Workflow: Thăng Cấp & Bàn Giao Sản Phẩm Từ Sandbox (/ccba-promote-sandbox)
 
 Workflow này hướng dẫn kỹ sư thực hiện quy trình thăng cấp bàn giao 3 bước để chuyển giao sản phẩm nghiên cứu, bản tính hoặc báo cáo từ **Spoke Cá Nhân (`personal_sandbox`)** sang **Spoke Dự Án chính thức (`project_delivery`)** hoặc đề xuất lên Hub theo **ADR 0046** và **Quy chế CCBA 2026**.
+
+> [!NOTE]
+> Kỹ năng này mang phạm vi `scope: hub` (dành cho điều phối thăng cấp tại Hub/Quản trị viên). Để đóng góp code hoặc kỹ năng từ Spoke ngược lên Hub, sử dụng `/ccba-contribute-to-hub`.
 
 ## 🛡️ Bước 1: Khảo Sát & Xác Thực Môi Trường Nguồn
 

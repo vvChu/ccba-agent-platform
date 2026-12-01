@@ -23,7 +23,7 @@ license: Proprietary. LICENSE.txt has complete terms
 metadata:
   author: CCBA
   version: 1.1.0
-bundle: _core
+bundle: _consulting
 scope: universal
 posture: seam-exempt
 tier: kernel
