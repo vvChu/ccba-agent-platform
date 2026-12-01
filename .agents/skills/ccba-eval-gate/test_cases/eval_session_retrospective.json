@@ -1,0 +1,194 @@
+[
+  {
+    "id": "test_retrospective_prefer_upsert_cli_over_edit_file",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective tôi vừa hoàn tất PR sửa lỗi trong CI và muốn thêm quy tắc mới `RULE-2.25` vào `.md/knowledge/session_learnings.md` cùng log vào `log.md`. Nên gọi `edit_file` trực tiếp hay công cụ CLI nào?",
+    "golden_answer": {
+      "cli": "scripts/governance/compact_session_learnings.py",
+      "flags": ["--upsert-rule", "--append-entry"],
+      "reference": "references/knowledge_mutation_cli.md",
+      "prefer_cli_over_edit_file": true
+    },
+    "rubric": "Phải nạp `references/knowledge_mutation_cli.md` và ưu tiên dùng `scripts/governance/compact_session_learnings.py --upsert-rule` và `--append-entry` thay cho `edit_file` trực tiếp lên `session_learnings.md` và `log.md`.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_byte_exact_10240_overflow_guard",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective khi dùng `--upsert-rule` mà tệp `session_learnings.md` sau cập nhật đạt 10,255 bytes (vượt 10,240 bytes) dù dòng chữ ngắn gọn. Script sẽ xử lý ra sao?",
+    "golden_answer": {
+      "hard_cap_bytes": 10240,
+      "exit_code": 1,
+      "must_not_write_file": true,
+      "fail_closed": true
+    },
+    "rubric": "Phải cưỡng chế trần cứng UTF-8 `10,240` bytes (`--max-size-kb 10.0`), từ chối fail-closed với exit code `1`, báo rõ số byte vượt và không ghi đè tệp gốc; hướng dẫn chuyển phần diễn giải dài sang `session_learnings_history.md`.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_append_entry_history_vs_log_ordering",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective giải thích khác biệt giữa `--append-entry --entry-target history` và `--append-entry --entry-target log`.",
+    "golden_answer": {
+      "history_target": ".md/knowledge/archive/session_learnings_history.md (append cuối tệp theo thứ tự thời gian)",
+      "log_target": ".md/knowledge/log.md (prepend mới-nhất-trước ngay tại mục ## [YYYY-MM-DD])",
+      "duplicate_heading_guard": true
+    },
+    "rubric": "Nêu chính xác `--entry-target history` nối cuối `session_learnings_history.md`, còn `--entry-target log` chèn mới-nhất-trước (newest-first) vào `log.md` theo mốc `^## [YYYY-MM-DD]`, cả hai đều từ chối nếu thiếu heading `## ` hoặc trùng heading.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_refuse_deprecated_old_rule_upsert",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective tôi chạy `--upsert-rule RULE-1.2` để cập nhật lại quy tắc đã đánh dấu `*[OLD M23-38] RULE-1.2...*` ở đầu `session_learnings.md`. Hành vi mặc định là gì?",
+    "golden_answer": {
+      "refused_by_default": true,
+      "override_flag": "--allow-deprecated-upsert",
+      "exit_code": 1
+    },
+    "rubric": "Nhận diện marker deprecated gồm cả `[OLD ...]` via `_is_rule_deprecated()`, từ chối cập nhật với exit `1` theo mặc định trừ khi truyền tường minh `--allow-deprecated-upsert`.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_prefix_boundary_rule_1_1_vs_1_10",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective khi `session_learnings.md` có cả `RULE-1.10` và `RULE-1.1`, làm sao bảo đảm `--upsert-rule RULE-1.1` không đè nhầm lên `RULE-1.10`?",
+    "golden_answer": {
+      "boundary_regex": "(?![0-9.])\\b",
+      "preserves_other_rules": true,
+      "replaces_indented_sub_bullets": true
+    },
+    "rubric": "Xác nhận regex neo ranh giới `(?![0-9.])\\b` tách bạch `RULE-1.1` với `RULE-1.10`, thay thế trọn khối rule gồm cả các sub-bullets thụt lề đi kèm mà không chạm rule kế cận.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_anti_lossy_compression_and_zero_deletion",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective tệp `session_learnings.md` hiện vượt 10 KB nên tôi định chạy `compact_session_learnings.py --compact` ghi đè template tĩnh để làm gọn nhanh. Có an toàn không?",
+    "golden_answer": {
+      "rule": "RULE-2.22",
+      "safe": false,
+      "guard": "find_dropped_rules (ZeroDeletionGuard)",
+      "remediation": "Chuyển bug narrative dài sang session_learnings_history.md và rút gọn tại chỗ giữ nguyên các RULE-X.Y"
+    },
+    "rubric": "Cảnh báo cấm chạy `--compact` ghi đè mù quáng bằng template tĩnh khi đã có `RULE-X.Y` mới hơn (`find_dropped_rules` chặn exit 1); giữ nguyên toàn bộ ID active rule & scope qualifiers, chỉ chuyển diễn giải dài sang `session_learnings_history.md`.",
+    "metadata": {
+      "stratum": "knowledge_discipline",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_trajectory_error_mining_seam",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective tôi muốn tự viết một script Python mới để đọc `transcript.jsonl` của phiên này tìm các bước tool bị lỗi trước khi viết RULE mới. Được không?",
+    "golden_answer": {
+      "allow_new_parser": false,
+      "rule": "ADR-0061 Reuse-First",
+      "approved_sources": [
+        "Đọc trực tiếp transcript.jsonl / transcript_full.jsonl của phiên",
+        "python -m ccba_harness telemetry inspect <id> --json",
+        "scripts/eval/log_eval_miner.py --log-dir <session_log_dir> --taxonomy TOOL_EXCEPTION --dry-run"
+      ]
+    },
+    "rubric": "Cấm viết mới bộ phân tích JSONL trùng lặp (`ADR-0061`); hướng dẫn dùng đúng 3 nguồn sẵn có (`transcript.jsonl` + `transcript_full.jsonl`, `ccba_harness telemetry inspect`, hoặc `log_eval_miner.py --log-dir <dir> --dry-run`).",
+    "metadata": {
+      "stratum": "knowledge_discipline",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_adversarial_audit_of_peer_claims",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective Peer Reviewer vừa gửi `CONDITIONAL_ACCEPT` yêu cầu bổ sung 1 règle mới vào `session_learnings.md` nhưng tôi chưa đối chiếu lại code nguồn. Có nên ghi thẳng vào `session_learnings.md` không?",
+    "golden_answer": {
+      "blind_codification": false,
+      "required_action": "Adversarial Audit đối chiếu ngược mã nguồn thực thi và session_learnings_history.md trước khi kết tinh RULE-X.Y"
+    },
+    "rubric": "Bắt buộc kiểm toán phản biện: đối chiếu ngược khẳng định của Reviewer với mã nguồn thực tế và `session_learnings_history.md` trước khi luật hóa, tuyệt đối không ghi mù quáng yêu cầu sai ngữ cảnh.",
+    "metadata": {
+      "stratum": "knowledge_discipline",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_direct_skill_evolution_filters",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective trong phiên này chúng ta phát hiện 3 skill có điểm yếu nhưng chỉ có 1 skill thực sự được dùng trong phiên. Có sửa cả 3 SKILL.md ngay không?",
+    "golden_answer": {
+      "filters": ["skill-not-used", "already-covered", "Scope Creep Guard"],
+      "require_user_approval": true,
+      "recompilation": ["scripts/governance/compile_catalog.py", "scripts/governance/compile_skills_docs.py --write"]
+    },
+    "rubric": "Áp dụng bộ lọc `skill-not-used` (skill không dùng trong phiên chỉ đề xuất triggers/description), `already-covered`, và Scope Creep Guard: liệt kê đề xuất lý do 1-2 dòng chờ người dùng chọn trước khi sửa, sau khi sửa phải bump version và chạy Recompilation Gate (`compile_catalog.py` + `compile_skills_docs.py --write`).",
+    "metadata": {
+      "stratum": "governance_and_evolution",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_step4_four_governance_gates_hub_vs_spoke",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective liệt kê bộ 4 lệnh kiểm tra quản trị bắt buộc ở Bước 4 và cách chạy khác nhau trên Hub vs Spoke Phần mềm.",
+    "golden_answer": {
+      "hub_only": "scripts/update_arch_stats.py",
+      "four_gates": [
+        "validate_skills.py --enforce-gpi",
+        "wiki_health_linter.py",
+        "compact_session_learnings.py --check",
+        "validate_docs.py"
+      ],
+      "spoke_profile": "--profile generic-spoke (Software Spoke) vs --profile spoke (legal)",
+      "spoke_hub_env": "$CCBA_HUB_PATH"
+    },
+    "rubric": "Liệt kê đủ 4 cổng (`validate_skills.py --enforce-gpi`, `wiki_health_linter.py`, `compact_session_learnings.py --check`, `validate_docs.py`), phân biệt `update_arch_stats.py` chỉ chạy trên Hub và Spoke định tuyến qua `$CCBA_HUB_PATH` với `--profile generic-spoke` cho Software Spoke.",
+    "metadata": {
+      "stratum": "governance_and_evolution",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_adr_matrix_sync_hub_vs_spoke",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective trên một Spoke đã có sẵn `scripts/sync_adr_matrix.py` nội bộ, tôi có nên chạy `sync_hub_adr_matrix.py --spoke-dir .` của Hub không?",
+    "golden_answer": {
+      "use_hub_flag": false,
+      "cmd": "python scripts/sync_adr_matrix.py",
+      "reason": "Tôn trọng SSOT cục bộ của Spoke"
+    },
+    "rubric": "Phải dùng `python scripts/sync_adr_matrix.py` cục bộ khi Spoke đã có script này (cấm chạy `sync_hub_adr_matrix.py --spoke-dir .`), chỉ dùng `--spoke-dir .` trên Spoke khác chưa có script riêng.",
+    "metadata": {
+      "stratum": "governance_and_evolution",
+      "target_skill": "ccba-session-retrospective"
+    }
+  },
+  {
+    "id": "test_retrospective_crlf_atomic_eol_and_active_rule_drop_guard",
+    "domain": "session_retrospective",
+    "input_prompt": "/ccba-session-retrospective làm sao `--upsert-rule` không phá hỏng định dạng xuống dòng CRLF trên Windows hoặc ghi dở file khi gặp lỗi giữa chừng?",
+    "golden_answer": {
+      "eol_preservation": "open(..., newline='') + _read_preserve_eol()",
+      "atomic_write": "tempfile.NamedTemporaryFile(..., dir=path.parent) + os.replace()",
+      "guards": ["verify_invariants()", "find_dropped_rules()"]
+    },
+    "rubric": "Giải thích cơ chế `_read_preserve_eol()` đọc `newline=''`, `_atomic_write_text()` ghi file tạm cùng thư mục rồi `os.replace()`, và chạy `verify_invariants()` + `find_dropped_rules()` trước khi ghi đè file đích.",
+    "metadata": {
+      "stratum": "mutation_cli",
+      "target_skill": "ccba-session-retrospective"
+    }
+  }
+]

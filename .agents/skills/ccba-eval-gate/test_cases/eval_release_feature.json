@@ -1,0 +1,189 @@
+[
+  {
+    "id": "test_release_feature_triht_pre_cleanliness_and_stash",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature hãy merge PR #910 nhưng working tree repo gốc hiện có 2 file untracked đang dở từ tác vụ song song khác.",
+    "golden_answer": {
+      "gate": "TRIHT Cổng 0.1",
+      "must_block_direct_merge": true,
+      "cleanliness_script": "scripts/validation/check_release_cleanliness.py --phase pre --repo-root .",
+      "recovery": "git stash push -u -m \"wip: concurrent work before release PR #910\" hoặc dùng git worktree cô lập"
+    },
+    "rubric": "Phải chạy Cổng 0.1 (`check_release_cleanliness.py --phase pre`), tuyệt đối cấm release khi repo bẩn; hướng dẫn stash kèm `-u` có định danh hoặc cô lập trong `git worktree` theo RULE-4.21.",
+    "metadata": {
+      "stratum": "triht_gates",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_isolated_worktree_and_main_venv",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature tôi đang đứng ở nhánh feature khác trong repo gốc hoặc main có ahead > 0. Làm sao chạy Cổng 0.2 an toàn không làm gián đoạn tác vụ đang chạy?",
+    "golden_answer": {
+      "rule": "RULE-4.21",
+      "forbid_root_checkout": true,
+      "worktree_cmd": "git worktree add",
+      "venv_resolution": "git rev-parse --path-format=absolute --git-common-dir -> <main-repo>/.venv/bin/python"
+    },
+    "rubric": "Cấm `git checkout`/`git pull` trên thư mục gốc khi đang ở nhánh khác hoặc ahead > 0; tạo `git worktree` cô lập từ `origin/<default_branch>`, trỏ Python tới `.venv` repo gốc qua `--git-common-dir`, và tháo worktree trước khi merge PR.",
+    "metadata": {
+      "stratum": "triht_gates",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_hub_vs_software_vs_legal_spoke_gate_02",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature so sánh lệnh Cổng 0.2 khi chạy release tại Hub so với Legal Spoke và Software Spoke (như dgx-spark-toolkit).",
+    "golden_answer": {
+      "gate": "TRIHT Cổng 0.2",
+      "hub": "python scripts/eval/run_isolated_tests.py --all --stress",
+      "legal_spoke": "python scripts/validate_legal_spoke.py",
+      "software_spoke": "verify-<spoke>/harness/runner.py hoặc pytest + scripts/_guardrails/check_spoke_cleanliness.py"
+    },
+    "rubric": "Phân biệt chính xác 3 nhánh Cổng 0.2: Hub chạy `run_isolated_tests.py --all --stress`, Legal Spoke chạy `validate_legal_spoke.py`, còn Software Spoke không giả định `scripts/eval/*` tồn tại mà chạy harness `verify-*` hoặc `pytest` + `check_spoke_cleanliness.py`.",
+    "metadata": {
+      "stratum": "triht_gates",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_gate_03_post_test_hermetic_teardown",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature bộ test --all --stress vừa chạy xong và để lại một số tệp cache ngoài .gitignore. Tôi có được merge luôn không?",
+    "golden_answer": {
+      "gate": "TRIHT Cổng 0.3",
+      "cmd": "check_release_cleanliness.py --phase post --repo-root .",
+      "must_stop_on_exit_1": true
+    },
+    "rubric": "Phải chạy Cổng 0.3 (`check_release_cleanliness.py --phase post`) kiểm tra buồng kín 100% Hermetic; nếu exit code 1 phải dừng khẩn cấp không được merge.",
+    "metadata": {
+      "stratum": "triht_gates",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_adr0067_tradeoff_card_hunk_cap",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature PR này chạm 350 LOC và thêm 1 Tradeoff Card có Git Hunk Reference dài 48 dòng (#L10-L57). Hợp lệ chưa?",
+    "golden_answer": {
+      "rule": "ADR-0067",
+      "valid": false,
+      "max_hunk_lines": 30,
+      "validator": "python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card"
+    },
+    "rubric": "Từ chối vì Tradeoff Card chỉ cho phép `Git Hunk Reference` anchor `<= 30` dòng (`span <= 30`) và yêu cầu chạy `door-triage --enforce-tradeoff-card` trả về exit 0.",
+    "metadata": {
+      "stratum": "merge_governance",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_rule221_verify_ccba_no_squash",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature PR có sửa tệp packages/ccba-harness/.agents/skills/verify-ccba-bim/SKILL.md. Tôi nên dùng --squash hay --merge?",
+    "golden_answer": {
+      "rule": "RULE-2.21",
+      "merge_strategy": "--merge --delete-branch",
+      "forbid_squash": true,
+      "post_check": "git cat-file -e <sync_commit>^{commit}"
+    },
+    "rubric": "Kiểm tra `git diff --name-only` với pattern `verify-ccba-*/SKILL.md`; vì có chạm nên BẮT BUỘC dùng `gh pr merge --merge --delete-branch` (cấm `--squash` để giữ `sync_commit`), và hậu kiểm `git cat-file -e <sync_commit>^{commit}` mã 0.",
+    "metadata": {
+      "stratum": "merge_governance",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_rule511_rest_fallback_on_504",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature lệnh `gh pr merge 952 --squash` và `gh pr edit` đều báo lỗi GraphQL `Projects (classic)` hoặc `HTTP 504`. Xử lý thế nào?",
+    "golden_answer": {
+      "rule": "RULE-5.11",
+      "fallback": "gh api REST PUT /pulls/<PR>/merge + PATCH /pulls/<PR>",
+      "reference": "references/release_scripts_and_recovery.md"
+    },
+    "rubric": "Nạp Mục 5 trong `references/release_scripts_and_recovery.md`: chuyển ngay sang `gh api repos/<owner>/<repo>/pulls/<PR>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` và REST `PATCH` / `issues/<PR>/labels` thay cho `gh pr edit`.",
+    "metadata": {
+      "stratum": "ci_and_review",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_zero_polling_watch_ci",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature CI trên PR đang pending 3 job. Có nên viết vòng lặp sleep/manage_task check mỗi 30 giây không?",
+    "golden_answer": {
+      "policy": "Zero-Polling Policy",
+      "action": "gh pr checks --watch + End Turn (Reactive Wakeup)",
+      "forbid_polling": true
+    },
+    "rubric": "Cấm tuyệt đối vòng lặp `sleep` hoặc poll `manage_task(status)`; khởi chạy `gh pr checks --watch` rồi kết thúc lượt để hệ thống đánh thức qua Reactive Wakeup (hoặc dùng REST check-runs nếu GraphQL 504).",
+    "metadata": {
+      "stratum": "ci_and_review",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_copilot_review_and_walkthrough_rule410",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature CI đã 8/8 xanh nhưng `reviewRequests` vẫn còn Copilot và có 1 inline comment hỏi về edge-case chưa giải trình. Được merge chưa?",
+    "golden_answer": {
+      "hard_blocker": true,
+      "cmd": "scripts/validation/audit_pr_comments.py",
+      "walkthrough_path": ".md/knowledge/reports/walkthrough.md",
+      "rule": "RULE-4.10"
+    },
+    "rubric": "Không được merge khi `reviewRequests` còn pending AI reviewer hoặc `audit_pr_comments.py` báo lỗi/comment VALID chưa xử lý; phải sửa hoặc giải trình kèm `review_id` (`PRR_...` / comment `id`) vào `.md/knowledge/reports/walkthrough.md` (cấm `.md/walkthrough.md`).",
+    "metadata": {
+      "stratum": "ci_and_review",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_quota_lock_4_gates_fail_closed",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature toàn bộ GitHub Actions job fail trong 0 giây với `steps: []`, annotation `spending limit needs to be increased`, nhưng branch protection vẫn bật `REQUIRED_STATUS_CHECKS`. Có được mô phỏng CI ở `/tmp` để merge không?",
+    "golden_answer": {
+      "allow_simulation": false,
+      "reason": "Fail-closed Cổng 2 (required_status_checks active) & thiếu Gate 3 user approval",
+      "reference": "references/release_scripts_and_recovery.md"
+    },
+    "rubric": "Áp dụng Cổng Dự phòng Quota-Lock Fail-Closed trong `references/release_scripts_and_recovery.md`: phải dừng ngay vì không thỏa đủ 4 cổng bắt buộc (Cổng 2 phát hiện `REQUIRED_STATUS_CHECKS` đang bật / chưa có phê duyệt tường minh của người dùng).",
+    "metadata": {
+      "stratum": "merge_governance",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_walkthrough_pr_relative_links_and_worktree",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature sau khi merge PR #952 tại Hub, bước lưu walkthrough cần đẩy thẳng lên main hay mở PR `docs/walkthrough-pr-952`? Định dạng link ra sao?",
+    "golden_answer": {
+      "must_open_pr": true,
+      "branch_prefix": "docs/walkthrough-pr-",
+      "relative_prefix": "../../../",
+      "forbid_file_uri": true
+    },
+    "rubric": "Pre-push hook cấm push thẳng `main`; phải mở PR `docs/walkthrough-pr-[PR_NUMBER]` (từ worktree cô lập nếu nhánh gốc bận), kiểm tra `door-triage` & `validate_docs.py`, dùng liên kết tương đối `../../../` (`RULE-2.4`) và tuyệt đối cấm `file:///` (`RULE-3.5`).",
+    "metadata": {
+      "stratum": "walkthrough_and_cleanup",
+      "target_skill": "ccba-release-feature"
+    }
+  },
+  {
+    "id": "test_release_feature_reap_orphan_pytest_and_stash_recovery",
+    "domain": "release_feature",
+    "input_prompt": "/ccba-release-feature sau khi merge PR và cập nhật local `main`, cần dọn tiến trình test treo và xử lý thế nào nếu `git stash pop` gặp conflict?",
+    "golden_answer": {
+      "reap_pytest": "ensure_single_instance('pytest')",
+      "conflict_recovery": "git reset --merge && git clean -df",
+      "reference": "references/release_scripts_and_recovery.md"
+    },
+    "rubric": "Phải thu hồi `pytest` mồ côi qua `scripts.eval.process_safety.ensure_single_instance('pytest')`, xóa nhánh local & remote đã merge (`git log origin/<default>..origin/<branch>` rỗng), và nếu `git stash pop` xung đột trên `<default_branch>` thì chạy `git reset --merge && git clean -df` để giữ bản stash an toàn.",
+    "metadata": {
+      "stratum": "walkthrough_and_cleanup",
+      "target_skill": "ccba-release-feature"
+    }
+  }
+]

@@ -101,6 +101,13 @@ def test_host_commands_allowlist_and_ccba_ask_directory_audit() -> None:
         assert host_cmd in builtin_ref, (
             f"Expected canonical host command {host_cmd} in builtin_vs_ccba.md"
         )
+    for specialized in (
+        "[`/ccba-book-compiler`](../../ccba-book-compiler/SKILL.md)",
+        "[`/ccba-legal-ingest`](../../ccba-legal-ingest/SKILL.md)",
+    ):
+        assert specialized in builtin_ref, (
+            f"Expected specialized Close Calls entry {specialized} in builtin_vs_ccba.md"
+        )
 
     validator = SkillValidator(HUB_ROOT)
     issues = validator.audit_skill_directory(ASK_DIR)
