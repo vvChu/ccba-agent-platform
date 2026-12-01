@@ -271,6 +271,7 @@ class AutoItemScorer(BaseScorer):
         super().__init__(name=name, weight=weight)
         self._exact_scorer = ExactMatchScorer()
         self._fallback_length = LengthBoundsScorer(min_length=1)
+        self._rubric_cache: dict[str, LLMRubricScorer] = {}
 
     @staticmethod
     async def _score_assertion(
@@ -299,24 +300,60 @@ class AutoItemScorer(BaseScorer):
             return await s_scorer.score(output, item)
         return None
 
+    async def _evaluate_assertions_gate(
+        self,
+        assertions: list[Any],
+        output: Any,
+        item: EvalItem,
+    ) -> tuple[ScoreResult | None, int]:
+        """Run deterministic metadata.assertions gate and count supported assertions evaluated."""
+        evaluated_count = 0
+        for ass in assertions:
+            if not isinstance(ass, dict):
+                continue
+            res = await self._score_assertion(ass, output, item)
+            if res is None:
+                continue
+            evaluated_count += 1
+            if res.score == 0.0 or res.is_critical_fail:
+                return res, evaluated_count
+        return None, evaluated_count
+
     async def score(self, output: Any, item: EvalItem) -> ScoreResult:
-        if item.golden_answer is not None:
+        evaluated_count = 0
+        assertions = item.metadata.get("assertions")
+        if isinstance(assertions, list) and len(assertions) > 0:
+            fail_res, evaluated_count = await self._evaluate_assertions_gate(
+                assertions, output, item
+            )
+            if fail_res is not None:
+                return fail_res
+            if evaluated_count == 0:
+                return ScoreResult(
+                    scorer_name=self.name,
+                    score=0.0,
+                    reasoning="UNSUPPORTED_ASSERTIONS: no supported assertion types evaluated",
+                )
+
+        if isinstance(item.golden_answer, str):
             return await self._exact_scorer.score(output, item)
         if item.rubric:
-            rubric_scorer = LLMRubricScorer(rubric=item.rubric)
+            rubric_scorer = self._rubric_cache.get(item.rubric)
+            if rubric_scorer is None:
+                rubric_scorer = LLMRubricScorer(rubric=item.rubric)
+                self._rubric_cache[item.rubric] = rubric_scorer
             return await rubric_scorer.score(output, item)
-        assertions = item.metadata.get("assertions")
-        if assertions and isinstance(assertions, list):
-            for ass in assertions:
-                if not isinstance(ass, dict):
-                    continue
-                res = await self._score_assertion(ass, output, item)
-                if res is not None and (res.score == 0.0 or res.is_critical_fail):
-                    return res
+        if evaluated_count > 0:
             return ScoreResult(
                 scorer_name=self.name,
                 score=1.0,
                 reasoning="All case assertions passed successfully.",
+            )
+        if isinstance(item.golden_answer, dict):
+            return ScoreResult(
+                scorer_name=self.name,
+                score=0.0,
+                reasoning="UNSCORED_DICT_GOLDEN: dict golden_answer requires rubric or assertions",
             )
         return await self._fallback_length.score(output, item)
 
@@ -620,7 +657,7 @@ def _run_auto_tune_pipeline(
     base_meta: dict[str, Any],
     root: Path,
     task: Callable[[EvalItem], Any],
-    scorers: list[BaseScorer],
+    scorers: list[BaseScorer] | None,
     items: list[EvalItem],
     opts: tuple[str | Path | None, float, bool],
 ) -> EvalReport:
@@ -724,12 +761,13 @@ def run_eval_pipeline(
     if not items:
         return EvalReport(0, 0, 0, 0.0, 0.0, [], {}, base_meta)
 
-    active_scorers = scorers or [AutoItemScorer()]
+    explicit_scorers = scorers if scorers else None
     active_task = task or _create_default_eval_task(skill, root)
     if auto_tune:
         opts = (dataset, pass_threshold, dry_run_git)
-        return _run_auto_tune_pipeline(base_meta, root, active_task, active_scorers, items, opts)
+        return _run_auto_tune_pipeline(base_meta, root, active_task, explicit_scorers, items, opts)
 
+    active_scorers = explicit_scorers or [AutoItemScorer()]
     runner = EvalRunner(default_pass_threshold=pass_threshold, max_concurrency=max_concurrency)
     trial_reports = [
         runner.run_sync(items, active_task, active_scorers, pass_threshold, max_concurrency)

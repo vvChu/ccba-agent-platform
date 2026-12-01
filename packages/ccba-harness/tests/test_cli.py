@@ -108,6 +108,13 @@ def test_eval_cli_auto_tune_flag_recording(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Verify --auto-tune flag is recorded in report metadata."""
+    skills_dir = tmp_path / ".agents" / "skills" / "ccba-copywriting"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    (skills_dir / "SKILL.md").write_text(
+        "---\nname: ccba-copywriting\n---\n# Instructions\n",
+        encoding="utf-8",
+    )
+
     dataset_file = tmp_path / "test_eval_cases.json"
     dataset_data = [
         {"id": "case_1", "input_prompt": "Prompt", "golden_answer": "Answer"},
@@ -115,10 +122,25 @@ def test_eval_cli_auto_tune_flag_recording(
     dataset_file.write_text(json.dumps(dataset_data), encoding="utf-8")
 
     async def mock_task(item: EvalItem) -> str:
-        return "Answer"
+        return (
+            "# Công văn hướng dẫn Nghị định 30/2020\n\n"
+            "Xem [chi tiết](references/guide.md) để đảm bảo thể thức soạn thảo."
+        )
 
     with patch("ccba_harness.evals.runner._create_default_eval_task", return_value=mock_task):
-        code = run_eval_cli(["--dataset", str(dataset_file), "--auto-tune", "--json"])
+        code = run_eval_cli(
+            [
+                "--skill",
+                "copywriting",
+                "--dataset",
+                str(dataset_file),
+                "--auto-tune",
+                "--dry-run-git",
+                "--root",
+                str(tmp_path),
+                "--json",
+            ]
+        )
         assert code == 0
         captured = capsys.readouterr()
         res = json.loads(captured.out)
