@@ -316,6 +316,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "gemini-4-carbon-high",
             "gemini-4-hydrogen-xhigh",
             "local-coder",
         ],  # ccba:allow-raw-model

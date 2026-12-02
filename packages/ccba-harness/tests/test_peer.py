@@ -1266,6 +1266,12 @@ def test_3stage_protocol_profiles_and_session_resume(tmp_path):
 
     assert "signoff_diff" in PROFILE_SPECS
     sd = PROFILE_SPECS["signoff_diff"]
+    assert sd["fallback_models"] == [
+        "claude-opus-5-5-high",
+        "gemini-4-carbon-high",
+        "gemini-4-hydrogen-xhigh",
+        "local-coder",
+    ]
     assert sd["max_turns"] == 8
     assert sd["reasoning_effort"] == "high"
     assert sd["output_format"] == "json"

@@ -632,3 +632,60 @@ def test_peer_dispatch_dry_run_aligns_model_and_command_with_session_sticky(
     assert "[DRY-RUN] Model: grok-4.7" in out_exp
     assert "[DRY-RUN] Session-Sticky:" not in out_exp
     assert "[DRY-RUN] Effective Chain:" not in out_exp
+
+
+def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify signoff_diff --resume --dry-run drops local-coder when parent session exceeds 18K tokens."""
+    import json
+
+    sess_root = tmp_path / "sessions"
+    sid = "88888888-8888-8888-8888-888888888888"
+    (sdir := sess_root / "proj" / sid).mkdir(parents=True)
+    (sdir / "usage.json").write_text(
+        json.dumps(
+            {
+                "session": {"primaryModelId": "gemini-4-carbon-high"},
+                "turns": [{"inputTokens": 169870, "outputTokens": 22289, "modelCalls": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd_empty.json"))
+    monkeypatch.delenv("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", raising=False)
+
+    prompt = tmp_path / "prompt_large_resume.md"
+    envelope = PeerPromptEnvelope(
+        request_id="req-dry-resume-guard-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="verify",
+        profile="signoff_diff",
+        subject="Dry run resume size guard",
+        timestamp="2026-12-02T13:50:00+07:00",
+        output_path="out_resume_guard.md",
+    )
+    prompt.write_text(
+        render_prompt_header(envelope) + "| C1 | [ADOPT_AS_IS] | Verified |\n", encoding="utf-8"
+    )
+
+    ret = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            sid,
+            "--dry-run",
+        ]
+    )
+    assert ret == 0
+    out = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out
+    assert (
+        "[DRY-RUN] Effective Chain: grok-4.7 -> claude-opus-5-5-high -> "
+        "gemini-4-carbon-high -> gemini-4-hydrogen-xhigh" in out
+    )

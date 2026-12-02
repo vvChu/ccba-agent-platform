@@ -34,10 +34,16 @@ from ._peer_failover_signals import (  # noqa: F401
 )
 
 DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
+DEFAULT_LOCAL_RESUME_MAX_TOKENS = 18_000
 DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
+DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS = 60.0
 DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 7200.0
 _SUBSCRIPTION_EXHAUSTION_RE = re.compile(
     r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
+    re.IGNORECASE,
+)
+_GATEWAY_COOLDOWN_WAIT_RE = re.compile(
+    r"Cooldown\s+wait\s+(\d+(?:\.\d+)?)\s*s\b",
     re.IGNORECASE,
 )
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = ("qwen-local", "local-")  # ccba:allow-raw-model
@@ -107,7 +113,7 @@ def load_active_cooldowns(now: float | None = None) -> dict[str, dict[str, Any]]
 
 
 def _resolve_cooldown_ttl(reason: str) -> float:
-    """Resolve cooldown TTL, applying a longer tiered TTL for 24h subscription exhaustion."""
+    """Resolve cooldown TTL, handling 24h subscription exhaustion and gateway Cooldown wait."""
     base_raw = os.getenv("CCBA_PEER_COOLDOWN_TTL", "").strip()
     base_ttl = _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS)
     if base_ttl <= 0:
@@ -122,6 +128,16 @@ def _resolve_cooldown_ttl(reason: str) -> float:
         if base_raw:
             return base_ttl
         return DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS
+    if not base_raw and (match := _GATEWAY_COOLDOWN_WAIT_RE.search(reason or "")):
+        wait_s = float(match.group(1))
+        if wait_s > 0:
+            cap = _env_float(
+                "CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL",
+                DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS,
+            )
+            if cap <= 0:
+                return base_ttl
+            return min(max(DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS, wait_s), cap)
     return base_ttl
 
 
@@ -264,15 +280,10 @@ def prepare_invoke_context(
     output_file: str | Path | None,
 ) -> tuple[Path, dict[str, Any], list[str], str] | None:
     """Validate prompt envelope and resolve target path, CLI options, and filtered candidates."""
-    from .peer import (
-        DEFAULT_GROK_SPEC,
-        PROFILE_SPECS,
-        _resolve_grok_profile_options,
-        _resolve_target_models,
-    )
+    from .peer import DEFAULT_GROK_SPEC, PROFILE_SPECS
+    from .peer import _resolve_grok_profile_options, _resolve_target_models
 
-    loaded = _load_validated_envelope(prompt_path, output_file)
-    if not loaded:
+    if not (loaded := _load_validated_envelope(prompt_path, output_file)):
         return None
     content, envelope, target_out = loaded
     eff_prof = str(profile or envelope.profile or "").strip() or None
@@ -290,12 +301,15 @@ def prepare_invoke_context(
     )
     raw_cands = _resolve_target_models(model, tier, spec)
     p_bytes = len(content.encode("utf-8")) if content else None
-    exp = bool(model)
-    eff_resume = opts.get("resume_session_id")
+    exp, eff_resume = bool(model), opts.get("resume_session_id")
     _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
-    sized = _apply_local_size_guard(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
+    sized = _apply_local_size_guard(
+        raw_cands, prompt_bytes=p_bytes, explicit_model=exp, resume_session_id=eff_resume
+    )
     _emit_cooldown_logs(sized, explicit_model=exp)
-    cands = filter_candidates_for_dispatch(raw_cands, prompt_bytes=p_bytes, explicit_model=exp)
+    cands = filter_candidates_for_dispatch(
+        raw_cands, prompt_bytes=p_bytes, explicit_model=exp, resume_session_id=eff_resume
+    )
     cands, _ = apply_session_sticky_affinity(cands, eff_resume, explicit_model=exp, emit_log=True)
     return target_out, opts, cands, str(spec.get("model") or "")
 
@@ -326,10 +340,10 @@ def _find_session_usage_file(root: Path, session_id: str) -> Path | None:
     return None
 
 
-def resolve_parent_session_model(
+def _load_session_usage_data(
     session_id: str | None, session_root: Path | None = None
-) -> str | None:
-    """Read primaryModelId from a parent session's usage.json, returning None if absent/invalid."""
+) -> dict[str, Any] | None:
+    """Load parsed usage.json payload for a prior Grok session, returning None if absent/invalid."""
     sid = str(session_id or "").strip()
     if not sid or not _SAFE_SESSION_ID_RE.fullmatch(sid):
         return None
@@ -343,7 +357,15 @@ def resolve_parent_session_model(
         data = json.loads(usage_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def resolve_parent_session_model(
+    session_id: str | None, session_root: Path | None = None
+) -> str | None:
+    """Read primaryModelId from a parent session's usage.json, returning None if absent/invalid."""
+    data = _load_session_usage_data(session_id, session_root=session_root)
+    if data is None:
         return None
     turns = data.get("turns")
     last_turn = (
@@ -354,6 +376,29 @@ def resolve_parent_session_model(
         sess.get("primaryModelId") if sess else None
     )
     return str(raw_model).strip() or None if raw_model else None
+
+
+def estimate_parent_session_context_tokens(
+    session_id: str | None, session_root: Path | None = None
+) -> int | None:
+    """Estimate latest-turn context tokens from parent session usage.json (fail-open None)."""
+    data = _load_session_usage_data(session_id, session_root=session_root)
+    if data is None:
+        return None
+    turns = data.get("turns")
+    src = (
+        turns[-1]
+        if isinstance(turns, list) and turns and isinstance(turns[-1], dict)
+        else (data.get("session") if isinstance(data.get("session"), dict) else None)
+    )
+    if src is None:
+        return None
+    inp = _safe_int(src.get("inputTokens"))
+    outp = _safe_int(src.get("outputTokens"))
+    if inp <= 0 and outp <= 0:
+        return None
+    calls = max(1, _safe_int(src.get("modelCalls")))
+    return (inp // calls) + outp
 
 
 def _match_sticky_candidate(parent_model: str, candidates: list[str]) -> str | None:
@@ -460,15 +505,31 @@ def run_candidates_with_failover(
 
 
 def _apply_local_size_guard(
-    candidates: list[str], *, prompt_bytes: int | None, explicit_model: bool
+    candidates: list[str],
+    *,
+    prompt_bytes: int | None,
+    explicit_model: bool,
+    resume_session_id: str | None = None,
+    session_root: Path | None = None,
 ) -> list[str]:
-    """Drop local models when prompt exceeds byte budget unless all candidates are local."""
-    if not candidates:
-        return []
+    """Drop local models when prompt bytes or resumed parent context exceed local safety limits."""
+    if not candidates or explicit_model:
+        return list(candidates)
     max_bytes = int(
         _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
     )
-    if not explicit_model and prompt_bytes is not None and prompt_bytes > max_bytes:
+    over_prompt = prompt_bytes is not None and prompt_bytes > max_bytes
+    over_resume = False
+    if not over_prompt and resume_session_id:
+        max_resume_tokens = int(
+            _env_float("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", float(DEFAULT_LOCAL_RESUME_MAX_TOKENS))
+        )
+        if max_resume_tokens > 0:
+            est = estimate_parent_session_context_tokens(
+                resume_session_id, session_root=session_root
+            )
+            over_resume = est is not None and est > max_resume_tokens
+    if over_prompt or over_resume:
         return [c for c in candidates if not is_local_model(c)] or list(candidates)
     return list(candidates)
 
@@ -505,10 +566,16 @@ def filter_candidates_for_dispatch(
     prompt_bytes: int | None,
     explicit_model: bool,
     now: float | None = None,
+    resume_session_id: str | None = None,
+    session_root: Path | None = None,
 ) -> list[str]:
-    """Filter candidate models by prompt byte budget (local 40KB guard) and active cooldowns."""
+    """Filter candidate models by prompt/resume size guards and active cooldowns."""
     sized = _apply_local_size_guard(
-        candidates, prompt_bytes=prompt_bytes, explicit_model=explicit_model
+        candidates,
+        prompt_bytes=prompt_bytes,
+        explicit_model=explicit_model,
+        resume_session_id=resume_session_id,
+        session_root=session_root,
     )
     if not sized or explicit_model or is_cooldown_ignored():
         return sized
