@@ -9,7 +9,6 @@ import re
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ._peer_watchdog import (
@@ -21,107 +20,6 @@ from ._peer_watchdog import (
     RequestType,
     VerdictType,
 )
-from ._peer_yaml import safe_load_frontmatter_yaml
-
-FRONTMATTER_PATTERN = re.compile(r"^---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)", re.DOTALL)
-INLINE_FRONTMATTER_PATTERN = re.compile(
-    r"(?:^|\r?\n|(?<=[.!*`]))---\s*\r?\n(.*?)(?=(\r?\n---\s*(?:\r?\n|$)))", re.DOTALL
-)
-FENCED_YAML_PATTERN = re.compile(r"```(?:yaml|yml)\s*\r?\n(.*?)\r?\n```", re.DOTALL | re.IGNORECASE)
-_NESTED_VERDICT_KEYS: tuple[str, ...] = ("PeerVerdictBlock", "peer_verdict", "verdict_block")
-_FRONTMATTER_KEYS: tuple[str, ...] = (
-    "verdict",
-    "from_agent",
-    "author",
-    "from",
-    "sender",
-    "request_id",
-    "task_id",
-    "id",
-    "question",
-    "profile",
-    "output_path",
-    "request_type",
-    "task_type",
-)
-_ENVELOPE_MARKER_KEYS: frozenset[str] = frozenset(
-    {
-        "from_agent",
-        "sender",
-        "author",
-        "from",
-        "to_agent",
-        "recipient",
-        "target",
-        "to",
-        "request_id",
-        "task_id",
-        "id",
-        "subject",
-        "question",
-        "chapter",
-        "title",
-        "wave",
-        "output_path",
-        "output_file",
-        "profile",
-        "resume_session_id",
-        "session_id",
-        "request_type",
-        "task_type",
-        "target_files",
-        "target_scope",
-    }
-)
-_ENVELOPE_ALLOWED_KEYS: frozenset[str] = frozenset(
-    {
-        "request_id",
-        "from_agent",
-        "to_agent",
-        "request_type",
-        "subject",
-        "timestamp",
-        "source_documents",
-        "output_path",
-        "context",
-        "profile",
-        "max_turns",
-        "target_files",
-        "resume_session_id",
-        "fork_session",
-        "conversation_id",
-        "task_id",
-        "spoke_name",
-        "tags",
-    }
-)
-_REQUEST_TYPE_ALIASES: dict[str, str] = {
-    "signoff": "review",
-    "signoff_diff": "verify",
-    "reverify": "verify",
-    "re-verify": "verify",
-    "re_verify": "verify",
-    "verification": "verify",
-    "code_review": "review",
-    "editorial_review": "review",
-    "architecture_review": "review",
-    "architectural_and_editorial_review": "review",
-    "arch_audit": "audit",
-    "audit_plan": "audit",
-    "audit_direct": "audit",
-    "deep_spec_audit": "audit",
-    "plan": "discuss",
-    "brainstorm": "discuss",
-    "discussion": "discuss",
-    "consultation": "consult",
-}
-_PROFILE_ALIASES: dict[str, str] = {
-    "discuss": "audit_plan",
-    "code_audit": "code_review",
-    "review": "code_review",
-    "audit": "arch_audit",
-    "signoff": "signoff_diff",
-}
 
 _EFFORT_ALIASES: dict[str, str] = {
     "LOW": "S",
@@ -525,268 +423,54 @@ class AutoApplyResult(BaseModel):
     modified_files: list[str] = Field(default_factory=list)
 
 
-def _unwrap_nested_verdict_dict(data: Any) -> dict[str, Any] | None:
-    """Unwraps nested PeerVerdictBlock/peer_verdict dict if present while preserving sibling keys."""
-    if not isinstance(data, dict):
-        return None
-    for key in _NESTED_VERDICT_KEYS:
-        inner = data.get(key)
-        if isinstance(inner, dict):
-            return {k: v for k, v in data.items() if k != key} | inner
-    return data
-
-
-def _extract_all_frontmatter_blocks(md_content: str) -> list[tuple[dict[str, Any], str]]:
-    """Extracts all valid YAML frontmatter dicts and their trailing bodies from markdown text."""
-    if not md_content:
-        return []
-    content = md_content.lstrip()
-    if content.startswith("```"):
-        content = re.sub(r"^```[a-zA-Z0-9_-]*\r?\n", "", content)
-    blocks: list[tuple[dict[str, Any], str]] = []
-    consumed_until = 0
-    if content.startswith("---"):
-        match = FRONTMATTER_PATTERN.match(content)
-        if match:
-            try:
-                data = _unwrap_nested_verdict_dict(safe_load_frontmatter_yaml(match.group(1)))
-                if data is not None:
-                    blocks.append((data, content[match.end() :]))
-                    consumed_until = match.end()
-            except Exception:
-                pass
-    for match in INLINE_FRONTMATTER_PATTERN.finditer(content):
-        if match.start() < consumed_until or (blocks and match.start() == 0):
-            continue
-        try:
-            data = _unwrap_nested_verdict_dict(safe_load_frontmatter_yaml(match.group(1)))
-            if data is not None and any(k in data for k in _FRONTMATTER_KEYS):
-                closing_end = match.end() + len(match.group(2))
-                blocks.append((data, content[closing_end:]))
-                consumed_until = closing_end
-        except Exception:
-            continue
-    if not blocks:
-        for match in FENCED_YAML_PATTERN.finditer(md_content):
-            try:
-                data = _unwrap_nested_verdict_dict(safe_load_frontmatter_yaml(match.group(1)))
-                if data is not None and any(k in data for k in _FRONTMATTER_KEYS):
-                    blocks.append((data, md_content[match.end() :]))
-            except Exception:
-                continue
-    return blocks
-
-
-def extract_frontmatter(md_content: str) -> tuple[dict[str, Any] | None, str]:
-    """Extracts raw YAML frontmatter dictionary and remaining body from markdown content.
-
-    Args:
-        md_content: Raw markdown text possibly containing YAML frontmatter.
-
-    Returns:
-        A tuple of (parsed_dict, body_text). If absent or invalid, returns (None, md_content).
-    """
-    blocks = _extract_all_frontmatter_blocks(md_content)
-    if not blocks:
-        return None, md_content
-    for data, body in blocks:
-        if "verdict" in data:
-            return data, body
-    return blocks[0]
-
-
-def _coerce_doc_list(raw: Any) -> list[str]:
-    """Coerces string or dict items into a clean list of file path strings."""
-    if not isinstance(raw, (list, tuple)):
-        return []
-    out: list[str] = []
-    for item in raw:
-        if isinstance(item, dict):
-            val = str(item.get("path") or item.get("file") or "").strip()
-        else:
-            val = str(item or "").strip()
-        if val:
-            out.append(val)
-    return out
-
-
-def _apply_envelope_doc_and_session_aliases(data: dict[str, Any], d: dict[str, Any]) -> None:
-    """Applies document list coercions and session_id resume aliases onto normalized envelope dict."""
-    if "source_documents" in data or "context_files" in data:
-        d["source_documents"] = _coerce_doc_list(
-            data.get("source_documents") or data.get("context_files")
-        )
-    if "target_files" in data or "target_scope" in data:
-        d["target_files"] = _coerce_doc_list(data.get("target_files") or data.get("target_scope"))
-    if "resume_session_id" not in d and data.get("session_id"):
-        d["resume_session_id"] = str(data["session_id"]).strip()
-        if data.get("stage") == 3 or d.get("profile") == "signoff_diff":
-            d.setdefault("fork_session", True)
-
-
-def _first_str(data: dict[str, Any], keys: tuple[str, ...], default: str = "") -> str:
-    """Returns stripped string for the first truthy key found in data, else default."""
-    for k in keys:
-        if data.get(k):
-            return str(data[k]).strip()
-    return default
-
-
-def _normalize_envelope_frontmatter(
-    data: dict[str, Any], prompt_path: Path | None = None
-) -> dict[str, Any] | None:
-    """Normalizes common agent frontmatter aliases and defaults into canonical PeerPromptEnvelope fields."""
-    if "verdict" in data or not any(k in data for k in _ENVELOPE_MARKER_KEYS):
-        return None
-    d = {k: v for k, v in data.items() if k in _ENVELOPE_ALLOWED_KEYS}
-    req_id = _first_str(
-        data, ("request_id", "task_id", "id"), prompt_path.stem.strip() if prompt_path else ""
-    )
-    if not req_id:
-        return None
-    d["request_id"] = req_id
-    d["from_agent"] = _first_str(data, ("from_agent", "sender", "author", "from"), "antigravity")
-    d["to_agent"] = _first_str(data, ("to_agent", "recipient", "target", "to"), "grok")
-    raw_rt = _first_str(data, ("request_type", "task_type", "type"), "review").lower()
-    d["request_type"] = _REQUEST_TYPE_ALIASES.get(raw_rt, raw_rt)
-    if d.get("profile") is not None:
-        raw_p = str(d["profile"]).strip().lower()
-        d["profile"] = _PROFILE_ALIASES.get(raw_p, raw_p)
-    d["subject"] = _first_str(data, ("subject", "question", "chapter", "title", "wave"), req_id)
-    d["timestamp"] = _first_str(
-        data, ("timestamp",), datetime.datetime.now(datetime.timezone.utc).isoformat()
-    )
-    stem = (
-        re.sub(r"^prompt_(?:grok_)?", "", prompt_path.stem, flags=re.IGNORECASE)
-        if prompt_path
-        else req_id
-    )
-    d["output_path"] = _first_str(data, ("output_path", "output_file"), f"grok_{stem}.md")
-    _apply_envelope_doc_and_session_aliases(data, d)
-    d["conversation_id"] = _sanitize_optional_id(data.get("conversation_id"))
-    d["task_id"] = _sanitize_optional_id(data.get("task_id"))
-    d["spoke_name"] = _sanitize_spoke_slug(data.get("spoke_name") or data.get("spoke"))
-    d["tags"] = _parse_tag_list(data.get("tags"))
-    return d
-
-
-def parse_envelope_from_md(
-    md_content: str, prompt_path: Path | None = None
-) -> PeerPromptEnvelope | None:
-    """Parses PeerPromptEnvelope from markdown frontmatter with alias normalization."""
-    for data, _ in _extract_all_frontmatter_blocks(md_content):
-        if "from_agent" in data:
-            try:
-                return PeerPromptEnvelope.model_validate(data)
-            except Exception:
-                pass
-        norm = _normalize_envelope_frontmatter(data, prompt_path=prompt_path)
-        if norm is not None:
-            try:
-                return PeerPromptEnvelope.model_validate(norm)
-            except Exception:
-                continue
-    return None
-
-
-def _coerce_frontmatter_risk_score(raw: Any) -> Any:
-    """Coerces out-of-range or string/fraction LLM frontmatter risk_score scales into 1..5."""
-    if isinstance(raw, str):
-        s = raw.strip()
-        frac = re.match(r"^(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$", s)
-        if frac:
-            num, den = float(frac.group(1)), float(frac.group(2))
-            if den <= 0:
-                return 1
-            scaled = (num / den * 5.0) if den > 5.0 else num
-            return max(1, min(5, int(round(scaled))))
-        try:
-            raw = float(s)
-        except ValueError:
-            return raw
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return raw
-    if isinstance(raw, float) and 0.0 < raw < 1.0:
-        return raw
-    if raw <= 0:
-        return 1
-    if raw <= 5:
-        return int(round(raw))
-    if raw <= 10:
-        return max(1, min(5, int(round(raw / 2))))
-    if raw <= 100:
-        return max(1, min(5, int(round(raw / 20))))
-    return 5
-
-
-def parse_verdict_from_md(md_content: str) -> PeerVerdictBlock | None:
-    """Parses PeerVerdictBlock from markdown frontmatter.
-
-    Args:
-        md_content: Markdown content to parse.
-
-    Returns:
-        PeerVerdictBlock instance if valid, or None if invalid or absent.
-    """
-    for data, _ in _extract_all_frontmatter_blocks(md_content):
-        if "verdict" not in data:
-            continue
-        cand = (
-            {**data, "risk_score": _coerce_frontmatter_risk_score(data["risk_score"])}
-            if "risk_score" in data
-            else data
-        )
-        try:
-            return PeerVerdictBlock.model_validate(cand)
-        except Exception:
-            continue
-    return None
-
-
-def render_prompt_header(envelope: PeerPromptEnvelope) -> str:
-    """Renders YAML frontmatter block for a prompt envelope.
-
-    Args:
-        envelope: PeerPromptEnvelope to serialize.
-
-    Returns:
-        YAML frontmatter string enclosed in '---'.
-    """
-    payload = envelope.model_dump(exclude_none=True)
-    yaml_str = yaml.dump(payload, sort_keys=False, allow_unicode=True)
-    return f"---\n{yaml_str}---\n"
-
-
-def render_verdict_header(verdict: PeerVerdictBlock) -> str:
-    """Renders YAML frontmatter block for a verdict block.
-
-    Args:
-        verdict: PeerVerdictBlock to serialize.
-
-    Returns:
-        YAML frontmatter string enclosed in '---'.
-    """
-    payload = verdict.model_dump(exclude_none=True)
-    yaml_str = yaml.dump(payload, sort_keys=False, allow_unicode=True)
-    return f"---\n{yaml_str}---\n"
-
-
-def _registry_timestamp(
-    envelope: PeerPromptEnvelope | None,
-    verdict: PeerVerdictBlock | None,
-) -> str:
-    """Prefer a verdict frontmatter timestamp, then the prompt envelope timestamp."""
-    if verdict is not None and verdict.timestamp:
-        return str(verdict.timestamp)
-    if envelope is not None and envelope.timestamp:
-        return str(envelope.timestamp)
-    return ""
-
-
-def _sort_key_latest_exchange(item: dict[str, Any]) -> tuple[float, str, str]:
-    """Newer mtime, then newer ISO timestamp, then greater filename."""
-    return (
-        round(float(item.get("mtime", 0.0)), 4),
-        str(item.get("timestamp") or ""),
-        item["path"].name,
-    )
+from ._peer_frontmatter import (  # noqa: E402, F401
+    FENCED_YAML_PATTERN as FENCED_YAML_PATTERN,
+)
+from ._peer_frontmatter import (
+    FRONTMATTER_PATTERN as FRONTMATTER_PATTERN,
+)
+from ._peer_frontmatter import (
+    INLINE_FRONTMATTER_PATTERN as INLINE_FRONTMATTER_PATTERN,
+)
+from ._peer_frontmatter import (
+    _apply_envelope_doc_and_session_aliases as _apply_envelope_doc_and_session_aliases,
+)
+from ._peer_frontmatter import (
+    _coerce_doc_list as _coerce_doc_list,
+)
+from ._peer_frontmatter import (
+    _coerce_frontmatter_risk_score as _coerce_frontmatter_risk_score,
+)
+from ._peer_frontmatter import (
+    _extract_all_frontmatter_blocks as _extract_all_frontmatter_blocks,
+)
+from ._peer_frontmatter import (
+    _first_str as _first_str,
+)
+from ._peer_frontmatter import (
+    _normalize_envelope_frontmatter as _normalize_envelope_frontmatter,
+)
+from ._peer_frontmatter import (
+    _registry_timestamp as _registry_timestamp,
+)
+from ._peer_frontmatter import (
+    _sort_key_latest_exchange as _sort_key_latest_exchange,
+)
+from ._peer_frontmatter import (
+    _unwrap_nested_verdict_dict as _unwrap_nested_verdict_dict,
+)
+from ._peer_frontmatter import (
+    extract_frontmatter as extract_frontmatter,
+)
+from ._peer_frontmatter import (
+    parse_envelope_from_md as parse_envelope_from_md,
+)
+from ._peer_frontmatter import (
+    parse_verdict_from_md as parse_verdict_from_md,
+)
+from ._peer_frontmatter import (
+    render_prompt_header as render_prompt_header,
+)
+from ._peer_frontmatter import (
+    render_verdict_header as render_verdict_header,
+)

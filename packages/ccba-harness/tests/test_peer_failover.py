@@ -1538,3 +1538,252 @@ def test_retrying_state_denylist_and_candidate_start_live_status(
     ]
     after_fb = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
     assert after_fb["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"
+
+
+def test_sandbox_proxy_blocked_updates_extraction_and_fast_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify P1a: warnings-only stderr falls back to updates.jsonl and fast-aborts local candidates."""
+    import ipaddress
+
+    from ccba_harness._peer_failover import (
+        classify_dispatch_failure,
+        handle_candidate_failure,
+        run_candidates_with_failover,
+    )
+
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd.json"))
+    sess_root = tmp_path / "sessions"
+    sid = "prx40011-1111-2222-3333-444444444444"
+    (sdir := sess_root / sid).mkdir(parents=True)
+    # Real 51e1b994 (62734de8) pattern: retry_state(type=failed) + turn_completed(stop_reason=error)
+    (sdir / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "failed",
+                                "error_type": "api",
+                                "message": "API error (status 400 Bad Request): Request failed (HTTP 400).",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "error",
+                                "agent_result": "API error (status 400 Bad Request): Request failed (HTTP 400).",
+                                "error": {
+                                    "code": -32603,
+                                    "message": "Internal error",
+                                    "data": {
+                                        "message": "API error (status 400 Bad Request): Request failed (HTTP 400).",
+                                        "http_status": 400,
+                                    },
+                                },
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    warn_stderr = (
+        'warning: --disallowed-tools "write_file" names no tool, so it removes nothing\n'
+        "warning: claude-opus-5-5-high has no effort levels; ignoring --effort xhigh\n"
+    )
+    loopback_v4_url = f"http://{ipaddress.IPv4Address(0x7F000001)}:37985"
+
+    # 1. Loopback HTTP_PROXY without NO_PROXY + non-cloud candidate -> SANDBOX_PROXY_BLOCKED + clear error
+    r1, s1 = classify_dispatch_failure(
+        warn_stderr,
+        "",
+        1,
+        False,
+        session_id=sid,
+        session_root=sess_root,
+        candidate="claude-opus-5-5-high",
+        env={"HTTP_PROXY": loopback_v4_url},
+    )
+    assert r1 == "SANDBOX_PROXY_BLOCKED"
+    assert "400 Bad Request" in s1
+    assert "--disallowed-tools" not in s1
+    assert "unsandboxed ccba-harness peer-*" in s1
+
+    # 2. Same updates.jsonl WITH NO_PROXY covering loopback -> PROCESS_ERROR (still exposes 400, drops warning)
+    r2, s2 = classify_dispatch_failure(
+        warn_stderr,
+        "",
+        1,
+        False,
+        session_id=sid,
+        session_root=sess_root,
+        candidate="claude-opus-5-5-high",
+        env={
+            "HTTP_PROXY": loopback_v4_url,
+            "NO_PROXY": f"localhost,{ipaddress.IPv4Address(0x7F000001)}",
+        },
+    )
+    assert r2 == "PROCESS_ERROR"
+    assert "400 Bad Request" in s2
+    assert "--disallowed-tools" not in s2
+
+    # 3. Cloud grok-4.7, non-zero wasted_tokens, and explicit Direct IP proxy message checks
+    r3, _ = classify_dispatch_failure(
+        warn_stderr,
+        "",
+        1,
+        False,
+        session_id=sid,
+        session_root=sess_root,
+        candidate="grok-4.7",
+        env={"HTTP_PROXY": "http://localhost:37985"},
+    )
+    assert r3 == "PROCESS_ERROR"
+
+    sid_tok = "prx40022-1111-2222-3333-444444444444"
+    (d_tok := sess_root / sid_tok).mkdir(parents=True)
+    (d_tok / "updates.jsonl").write_text(
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "turn_completed",
+                        "stop_reason": "error",
+                        "usage": {"inputTokens": 120, "outputTokens": 0, "totalTokens": 120},
+                        "error": {"message": "HTTP 400 validation failed"},
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    r4, _ = classify_dispatch_failure(
+        "",
+        "",
+        1,
+        False,
+        session_id=sid_tok,
+        session_root=sess_root,
+        candidate="gemini-4-carbon-high",
+        env={"HTTPS_PROXY": "http://[::1]:37985"},
+    )
+    assert r4 == "PROCESS_ERROR"
+
+    r5, _ = classify_dispatch_failure(
+        "HTTP 400: Direct IP access is not allowed",
+        "",
+        1,
+        False,
+        candidate="gemini-4-carbon-high",
+        env={},
+    )
+    assert r5 == "SANDBOX_PROXY_BLOCKED"
+
+    # 4. Fast-abort skips remaining local/gateway candidates while still allowing cloud grok-*
+    called: list[str] = []
+
+    def _fail_dispatch(cand: str, diag_out: dict[str, Any], _is_fb: bool) -> bool:
+        called.append(cand)
+        diag_out.update(
+            {
+                "stderr": warn_stderr,
+                "stdout": "",
+                "returncode": 1,
+                "timed_out": False,
+                "session_id": sid,
+                "session_root": sess_root,
+                "env": {"HTTP_PROXY": loopback_v4_url},
+            }
+        )
+        return False
+
+    assert (
+        run_candidates_with_failover(
+            ["claude-opus-5-5-high", "gemini-4-carbon-high", "qwen-local"],
+            "grok-4.7",
+            False,
+            _fail_dispatch,
+        )
+        is False
+    )
+    assert called == ["claude-opus-5-5-high"]
+    err_abort = capsys.readouterr().err
+    assert "failed (SANDBOX_PROXY_BLOCKED):" in err_abort
+    assert "Fast-aborting 2 remaining local/gateway candidate(s)" in err_abort
+
+    called.clear()
+    assert (
+        run_candidates_with_failover(
+            ["claude-opus-5-5-high", "grok-4.7", "gemini-4-carbon-high"],
+            "grok-4.7",
+            False,
+            _fail_dispatch,
+        )
+        is False
+    )
+    assert called == ["claude-opus-5-5-high", "grok-4.7"]
+
+    # 5. retry_state(type=failed) alone (no turn_completed) + empty stderr -> preserves failure message
+    sid_f = "prx40033-1111-2222-3333-444444444444"
+    (d_f := sess_root / sid_f).mkdir(parents=True)
+    (d_f / "updates.jsonl").write_text(
+        json.dumps(
+            {
+                "params": {
+                    "update": {
+                        "sessionUpdate": "retry_state",
+                        "type": "failed",
+                        "message": "upstream socket hangup",
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        handle_candidate_failure(
+            "qwen-local",
+            {
+                "stderr": "",
+                "stdout": "",
+                "returncode": 1,
+                "timed_out": False,
+                "session_id": sid_f,
+                "session_root": sess_root,
+            },
+        )
+        == "PROCESS_ERROR"
+    )
+    assert "upstream socket hangup" in capsys.readouterr().err
+
+
+def test_peer_module_split_loc_budget_and_public_exports() -> None:
+    """Verify Issue #969 split keeps target peer modules below 650 LOC and preserves peer.__all__."""
+    import ccba_harness.peer as peer_mod
+
+    src_dir = Path(peer_mod.__file__).resolve().parent
+    split_modules = (
+        "_peer_failover.py",
+        "_peer_failover_signals.py",
+        "peer.py",
+        "_peer_sync.py",
+        "_peer_models.py",
+        "_peer_frontmatter.py",
+    )
+    for mod_name in split_modules:
+        loc = len((src_dir / mod_name).read_text(encoding="utf-8").splitlines())
+        assert loc < 650, f"{mod_name} expected < 650 LOC, got {loc}"
+
+    for sym in peer_mod.__all__:
+        assert hasattr(peer_mod, sym), f"Missing exported peer symbol: {sym}"
