@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Hardening `signoff_diff`, Local Resume Guard & Cooldown TTL (`PR #972`)
-## Fix(harness): Bổ Sung `gemini-4-carbon-high` cho `signoff_diff`, Bảo Vệ Ngữ Cảnh Local Khi `--resume` & Cooldown TTL Động
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Máy Chủ `stdio` MCP `ccba-peer` Cho Điều Phối Ngang Hàng (`PR #974`)
+## Feat(harness): Bổ Sung `ccba-harness peer-mcp` Thuần Thư Viện Chuẩn Cho Điều Phối Peer Ngoài Sandbox Proxy
+
+> **Pull Request Đã Hợp Nhất:** [#974](https://github.com/vvChu/ccba-agent-platform/pull/974) (`92d0be04`, `--merge --delete-branch` theo `RULE-2.21`, hợp nhất `2026-12-02`) | **Branch:** `feat/peer-mcp-server` (`0c90d0fc`, đã xóa local & remote) | **Base:** `ffffadd7`
+>
+> **Trạng thái chung:** ✅ **PR #974 MERGED (`--merge --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS, `verify-patch --preset code --target packages/ccba-harness` `4/4` PASS (`38/38` `test_peer_mcp` + `test_cli_contract_parity` + `test_pep562_lazy_seams`), `peer-gate` `8/8` PASS, `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 974` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`PUBLIC_API_SEAM`, `HUB_CONSTITUTION`, `Streak: 10`), Live `call_mcp_tool` (`dry_run` + `audit_direct` qua `:8090` `APPROVE`) PASS, `git cat-file -e ffffadd79b96bcbb8534ef202a9067d175414a95^{commit}` Exit `0`, POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#974`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. `stdio` MCP Server (`peer-mcp`)** | [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py#L1-L308) | Triển khai JSON-RPC 2.0 `stdio` MCP server thuần stdlib (`0` dependency thứ ba mới), chuyển hướng `fd 1 -> fd 2` bảo vệ kênh wire, luồng worker kèm `dispatch_lock`/`write_lock` giữ `ping` không chặn trong phiên `peer_dispatch`/`peer_co_review` dài, kiểm tra khử null-byte/newline và schema `additionalProperties: false`. | Verified |
+| **2. CLI, Lazy Seam & Provenance** | [`cli/core.py`](../../../packages/ccba-harness/src/ccba_harness/cli/core.py#L85-L89), [`__init__.py`](../../../packages/ccba-harness/src/ccba_harness/__init__.py#L1-L260), [`AGENTS.md`](../../../packages/ccba-harness/AGENTS.md#L5-L6), [`verify-ccba-harness/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L1-L35) | Đăng ký subcommand `peer-mcp` / `mcp-peer` và lazy seam `run_peer_mcp_cli` (`246` exports), đồng bộ `catalog.yaml`, `docs/index.html`, cùng `sync_commit` (`ffffadd79b96bcbb8534ef202a9067d175414a95`) và `covered_sha256` cho `core.py`. | Verified |
+| **3. Quy Ước Vận Hành (`PEER_HANDSHAKE`)** | [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md#L68) | Hướng dẫn cấu hình `ccba-peer` (`command: "<hub_path>/.venv/bin/ccba-harness"`, `args: ["peer-mcp"]`, `"timeoutSeconds": 960`, `"background": "always"`) trong `~/.gemini/config/mcp_config.json` cho Antigravity App `v2.37.0+` Linux mà không can thiệp biến proxy của `run_command`. | Verified |
+| **4. Unit Tests & Parity** | [`test_peer_mcp.py`](../../../packages/ccba-harness/tests/test_peer_mcp.py#L1-L385), [`test_cli_contract_parity.py`](../../../packages/ccba-harness/tests/test_cli_contract_parity.py#L1-L90), [`test_pep562_lazy_seams.py`](../../../packages/ccba-harness/tests/test_pep562_lazy_seams.py#L1-L60) | Kiểm thử vòng đời JSON-RPC `initialize`/`ping`/`tools/list`/`tools/call`, cách ly ô nhiễm `stdout`, từ chối đồng thời song song an toàn, từ chối tham số không hợp lệ, và đồng bộ `246` lazy seams (`38/38` PASS trong `0.24s`). | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Pre-Release TRIHT & Hậu Hợp Nhất — PR `#974` (`ADR-0058` / `ADR-0067`)
+
+- **TRIHT Pre-Release (`Cổng 0.1–0.3` trên worktree `0c90d0fc`):** `check_release_cleanliness.py --phase pre` & `--phase post` **PASS**; `11/11` package & script suites PASS (`ccba-ai`, `ccba-diagram`, `ccba-harness`, `ccba-legal-intel`, `ccba-maskara`, `ccba-notebooklm`, `ccba-ooxml`, `ccba-pdf-prep`, `ccba-qc-core`, `mdconverter`, `scripts`; `root-tests` đạt `645 passed, 1 skipped` trong sandbox và `100%` xanh trên GitHub Actions CI Python 3.10–3.12).
+- **GitHub Actions & AI Review:** `8/8` CI checks PASS (`Py 3.10/3.11/3.12`, `Deterministic Parity`, `Lint Markdown`, `Security & Privacy`, `Documentation Check`, `PR Danger Triage`); `audit_pr_comments.py --pr 974` Exit `0`.
+- **Thực Thi Thực Tế & Hậu Hợp Nhất trên `main @ 92d0be04`:** Chuyển cấu hình `ccba-peer` sang bản thực thi chính thức `.venv/bin/ccba-harness peer-mcp`, xác minh `call_mcp_tool` (`dry_run` + `audit_direct` qua `:8090` đạt `Verdict: APPROVE`), `git cat-file -e ffffadd79b96bcbb8534ef202a9067d175414a95^{commit}` Exit `0`, và `compile_catalog.py --check` trả về `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Hardening `signoff_diff`, Local Resume Guard & Cooldown TTL (`PR #972`)
+### Fix(harness): Bổ Sung `gemini-4-carbon-high` cho `signoff_diff`, Bảo Vệ Ngữ Cảnh Local Khi `--resume` & Cooldown TTL Động
 
 > **Pull Request Đã Hợp Nhất:** [#972](https://github.com/vvChu/ccba-agent-platform/pull/972) (`8b06afa8`, `--squash --delete-branch`, hợp nhất `2026-12-02`) | **Branch:** `fix/peer-signoff-resume-and-cooldown-hardening` (`7a048843`, đã xóa local & remote) | **Base:** `58037313`
 >
