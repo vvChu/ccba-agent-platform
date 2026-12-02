@@ -1,0 +1,308 @@
+"""peer_mcp.py - Pure-stdlib stdio MCP server for Level-2 peer coordination (ADR-0063..0067)."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any, TextIO
+
+_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_PROFILES = [
+    "audit_plan",
+    "agentic_code",
+    "patch_fast",
+    "code_review",
+    "arch_audit",
+    "audit_direct",
+    "deep_spec_audit",
+    "signoff_diff",
+]
+_PRESETS = ["code", "doc", "skill", "adr", "telemetry", "ci", "eval", "lexicon"]
+_TIERS = ["local", "gateway", "cloud"]
+_ENUM_SETS: dict[str, list[str]] = {"profile": _PROFILES, "preset": _PRESETS, "tier": _TIERS}
+_INSTRUCTIONS = (
+    "CCBA Level-2 Peer Coordination MCP Server. Invoke peer_dispatch or peer_co_review "
+    "for structured audit handshakes outside shell egress proxies."
+)
+
+FlagSpec = tuple[str, str, str, str]
+
+_DISPATCH_SPECS: tuple[FlagSpec, ...] = (
+    ("prompt_file", "--prompt-file", "str", "PeerPromptEnvelope markdown path."),
+    ("output_file", "--output-file", "str", "Explicit verdict output path."),
+    ("profile", "--profile", "profile", "Execution profile."),
+    ("resume_session_id", "--resume", "str", "Parent session ID to resume."),
+    ("fork_session", "--fork-session", "bool", "Fork session when resuming."),
+    ("no_tools", "--no-tools", "bool", "Disallow peer read-only tools."),
+    ("tier", "--tier", "tier", "Infrastructure tier filter."),
+    ("model", "--model", "str", "Explicit model alias override."),
+    ("max_turns", "--max-turns", "int", "Hard cap on agent turns."),
+    ("timeout", "--timeout", "num", "Timeout in seconds."),
+    ("worktree", "--worktree", "bool", "Run in isolated git worktree."),
+    ("dry_run", "--dry-run", "bool", "Print resolved chain only."),
+    ("auto_apply", "--auto-apply", "bool", "Auto-apply anchor patch."),
+    ("verify_preset", "--verify-preset", "preset", "Verification preset."),
+    ("keep_backups", "--keep-backups", "bool", "Keep transaction backups."),
+    ("root", "--root", "str", "Workspace root directory."),
+)
+
+_CO_REVIEW_SPECS: tuple[FlagSpec, ...] = (
+    ("prompt_file", "--prompt-file", "str", "PeerPromptEnvelope markdown path."),
+    ("profiles", "--profiles", "profiles", "Parallel review profiles."),
+    ("output_file", "--output-file", "str", "Consensus output path."),
+    ("max_workers", "--max-workers", "int", "Max parallel workers."),
+    ("timeout", "--timeout", "num", "Per-profile timeout seconds."),
+    ("worktree", "--worktree", "bool", "Run in isolated git worktree."),
+    ("dry_run", "--dry-run", "bool", "Preview co-review plan only."),
+    ("json_output", "--json", "bool", "Emit JSON consensus report."),
+    ("auto_apply", "--auto-apply", "bool", "Auto-apply anchor patch."),
+    ("patch_file", "--patch-file", "str", "Explicit anchor patch path."),
+    ("verify_preset", "--verify-preset", "preset", "Verification preset."),
+    ("keep_backups", "--keep-backups", "bool", "Keep transaction backups."),
+    ("root", "--root", "str", "Workspace root directory."),
+)
+
+
+def _schema_for(specs: tuple[FlagSpec, ...]) -> dict[str, Any]:
+    props: dict[str, dict[str, Any]] = {}
+    for key, _flag, kind, desc in specs:
+        if kind == "bool":
+            props[key] = {"type": "boolean", "description": desc}
+        elif kind == "int":
+            props[key] = {"type": "integer", "minimum": 1, "description": desc}
+        elif kind == "num":
+            props[key] = {"type": "number", "minimum": 1, "description": desc}
+        elif kind == "profiles":
+            items = {"type": "string", "enum": _PROFILES}
+            props[key] = {"type": "array", "items": items, "description": desc}
+        elif kind in _ENUM_SETS:
+            props[key] = {"type": "string", "enum": _ENUM_SETS[kind], "description": desc}
+        else:
+            props[key] = {"type": "string", "description": desc}
+    return {
+        "type": "object",
+        "properties": props,
+        "required": ["prompt_file"],
+        "additionalProperties": False,
+    }
+
+
+_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "peer_dispatch",
+        "description": "Level-2 Peer Agent Dispatcher (`ccba-harness peer-dispatch`).",
+        "inputSchema": _schema_for(_DISPATCH_SPECS),
+    },
+    {
+        "name": "peer_co_review",
+        "description": "Parallel multi-profile peer co-review (`ccba-harness peer-co-review`).",
+        "inputSchema": _schema_for(_CO_REVIEW_SPECS),
+    },
+]
+
+
+def _clean_str(key: str, val: Any) -> str:
+    if not isinstance(val, str) or not val.strip() or any(c in val for c in ("\x00", "\r", "\n")):
+        raise ValueError(f"Invalid string for '{key}'")
+    return val.strip()
+
+
+def _append_flag(argv: list[str], key: str, flag: str, kind: str, val: Any) -> None:
+    if kind == "bool":
+        if not isinstance(val, bool):
+            raise ValueError(f"Expected boolean for '{key}'")
+        if val:
+            argv.append(flag)
+    elif kind in ("str", "profile", "preset", "tier"):
+        s = _clean_str(key, val)
+        if kind in _ENUM_SETS and s not in _ENUM_SETS[kind]:
+            raise ValueError(f"Unsupported {key}: '{s}'")
+        argv.extend([flag, s])
+    elif kind == "int":
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            raise ValueError(f"Expected positive integer for '{key}'")
+        argv.extend([flag, str(val)])
+    elif kind == "num":
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or val <= 0:
+            raise ValueError(f"Expected positive number for '{key}'")
+        argv.extend([flag, str(val)])
+    elif kind == "profiles":
+        if not isinstance(val, list) or not val:
+            raise ValueError("Expected non-empty list for 'profiles'")
+        items = [_clean_str(key, item) for item in val]
+        if any(i not in _PROFILES for i in items):
+            raise ValueError("Unsupported profile in 'profiles'")
+        argv.extend([flag, *items])
+
+
+def _build_cli_argv(args: Any, specs: tuple[FlagSpec, ...]) -> list[str]:
+    if not isinstance(args, dict):
+        raise ValueError("Tool arguments must be a JSON object")
+    unknown = sorted(set(args) - {k for k, _, _, _ in specs})
+    if unknown:
+        raise ValueError(f"Unknown argument(s): {', '.join(unknown)}")
+    if "prompt_file" not in args:
+        raise ValueError("Missing required argument 'prompt_file'")
+    argv: list[str] = []
+    for key, flag, kind, _desc in specs:
+        if key in args and args[key] is not None:
+            _append_flag(argv, key, flag, kind, args[key])
+    return argv
+
+
+def _execute_tool(name: str, arguments: Any, dispatch_lock: threading.Lock) -> dict[str, Any]:
+    from . import peer as peer_cmd
+
+    try:
+        if name == "peer_dispatch":
+            argv = _build_cli_argv(arguments, _DISPATCH_SPECS)
+            runner: Callable[[Sequence[str]], int] = peer_cmd.run_peer_dispatch_cli
+        elif name == "peer_co_review":
+            argv = _build_cli_argv(arguments, _CO_REVIEW_SPECS)
+            runner = peer_cmd.run_peer_co_review_cli
+        else:
+            raise ValueError(f"Unknown tool '{name}'")
+    except ValueError as exc:
+        return {"content": [{"type": "text", "text": f"[INVALID_ARGS] {exc}"}], "isError": True}
+
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with dispatch_lock, contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        try:
+            rc = int(runner(argv))
+        except SystemExit as exc:
+            rc = int(exc.code) if isinstance(exc.code, int) else 1
+        except Exception as exc:
+            rc = 1
+            err_buf.write(f"[ERROR] {type(exc).__name__}: {exc}\n")
+
+    combined = "\n".join(s.strip() for s in (out_buf.getvalue(), err_buf.getvalue()) if s.strip())
+    return {"content": [{"type": "text", "text": combined or f"[EXIT {rc}]"}], "isError": rc != 0}
+
+
+@contextlib.contextmanager
+def _claim_stdio_wire(
+    stdin: TextIO | None, stdout: TextIO | None
+) -> Iterator[tuple[TextIO, TextIO]]:
+    if stdin is not None and stdout is not None:
+        yield stdin, stdout
+        return
+    in_fd, out_fd = os.dup(0), os.dup(1)
+    devnull_fd = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(devnull_fd, 0)
+        os.dup2(2, 1)
+        with (
+            os.fdopen(in_fd, "r", encoding="utf-8", errors="replace", closefd=False) as r_wire,
+            os.fdopen(out_fd, "w", encoding="utf-8", closefd=False) as w_wire,
+        ):
+            yield stdin or r_wire, stdout or w_wire
+    finally:
+        with contextlib.suppress(OSError):
+            os.dup2(in_fd, 0)
+            os.dup2(out_fd, 1)
+        for fd in (devnull_fd, in_fd, out_fd):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+
+def _send_jsonrpc(out: TextIO, lock: threading.Lock, payload: dict[str, Any]) -> None:
+    line = json.dumps(payload, ensure_ascii=False) + "\n"
+    with lock:
+        out.write(line)
+        out.flush()
+
+
+def _handle_sync_request(req_id: Any, method: str, params: Any) -> dict[str, Any] | None:
+    if method == "initialize":
+        p_ver = str(params.get("protocolVersion") or "") if isinstance(params, dict) else ""
+        ver = p_ver if p_ver in _PROTOCOLS else "2025-03-26"
+        res = {
+            "protocolVersion": ver,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "ccba-peer", "version": "1.0.0"},
+            "instructions": _INSTRUCTIONS,
+        }
+        return {"jsonrpc": "2.0", "id": req_id, "result": res}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _TOOLS}}
+    return None
+
+
+def _dispatch_jsonrpc_line(
+    line: str,
+    out_s: TextIO,
+    write_lock: threading.Lock,
+    spawn_call: Callable[[Any, str, Any], None],
+) -> None:
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        err = {"code": -32700, "message": "Parse error"}
+        _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": None, "error": err})
+        return
+    if not isinstance(msg, dict) or not isinstance(msg.get("method"), str):
+        rid = msg.get("id") if isinstance(msg, dict) else None
+        err = {"code": -32600, "message": "Invalid Request"}
+        _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": rid, "error": err})
+        return
+    if "id" not in msg:
+        return
+    req_id, method, params = msg["id"], msg["method"], msg.get("params")
+    if sync_resp := _handle_sync_request(req_id, method, params):
+        _send_jsonrpc(out_s, write_lock, sync_resp)
+    elif (
+        method == "tools/call" and isinstance(params, dict) and isinstance(params.get("name"), str)
+    ):
+        spawn_call(req_id, params["name"], params.get("arguments", {}))
+    else:
+        code = -32602 if method == "tools/call" else -32601
+        text = "Invalid params" if code == -32602 else f"Method not found: {method}"
+        _send_jsonrpc(
+            out_s,
+            write_lock,
+            {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": text}},
+        )
+
+
+def serve_peer_mcp(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
+    """Serves newline-delimited JSON-RPC 2.0 MCP requests over stdio."""
+    write_lock, dispatch_lock = threading.Lock(), threading.Lock()
+    workers: list[threading.Thread] = []
+
+    with _claim_stdio_wire(stdin, stdout) as (in_s, out_s):
+
+        def _spawn(req_id: Any, name: str, args: Any) -> None:
+            def _worker() -> None:
+                res = _execute_tool(name, args, dispatch_lock)
+                _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": req_id, "result": res})
+
+            t = threading.Thread(target=_worker, daemon=True)
+            workers.append(t)
+            t.start()
+
+        for raw_line in in_s:
+            if line := raw_line.strip():
+                _dispatch_jsonrpc_line(line, out_s, write_lock, _spawn)
+        for worker in workers:
+            worker.join()
+    return 0
+
+
+def run_peer_mcp_cli(args_list: Sequence[str] | None = None) -> int:
+    """CLI entry point launching the stdio MCP server (`ccba-harness peer-mcp`)."""
+    parser = argparse.ArgumentParser(
+        prog="ccba-harness peer-mcp",
+        description="Stdio Model Context Protocol (MCP) server for Level-2 peer dispatch and co-review.",
+    )
+    try:
+        parser.parse_args(args_list)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 0
+    return serve_peer_mcp()

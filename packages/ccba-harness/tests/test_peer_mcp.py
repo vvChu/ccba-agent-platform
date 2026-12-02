@@ -1,0 +1,385 @@
+"""Tests for ccba-harness stdio MCP server (`ccba-harness peer-mcp`)."""
+
+from __future__ import annotations
+
+import datetime
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from ccba_harness.cli import main as cli_main
+from ccba_harness.cli.commands.peer_mcp import run_peer_mcp_cli, serve_peer_mcp
+
+
+def _run_jsonrpc_session(messages: list[str | dict[str, Any]]) -> list[dict[str, Any]]:
+    """Feeds newline-delimited JSON-RPC messages into serve_peer_mcp and parses responses."""
+    raw_lines = [m if isinstance(m, str) else json.dumps(m, ensure_ascii=False) for m in messages]
+    stdin_buf = io.StringIO("\n".join(raw_lines) + "\n")
+    stdout_buf = io.StringIO()
+    rc = serve_peer_mcp(stdin=stdin_buf, stdout=stdout_buf)
+    assert rc == 0
+    return [json.loads(line) for line in stdout_buf.getvalue().splitlines() if line.strip()]
+
+
+@pytest.mark.fast
+def test_mcp_handshake_tools_list_and_errors() -> None:
+    """Verifies initialize version negotiation, notifications, ping, tools/list, and errors."""
+    responses = _run_jsonrpc_session(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"},
+            },
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "initialize",
+                "params": {"protocolVersion": "2099-01-01"},
+            },
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/list"},
+            "{malformed-json",
+            {"jsonrpc": "2.0", "id": 5, "method": "unknown/method"},
+        ]
+    )
+    assert len(responses) == 6
+    assert responses[0]["id"] == 1
+    assert responses[0]["result"]["protocolVersion"] == "2024-11-05"
+    assert responses[0]["result"]["serverInfo"]["name"] == "ccba-peer"
+    assert "tools" in responses[0]["result"]["capabilities"]
+    assert "peer_dispatch" in responses[0]["result"]["instructions"]
+
+    assert responses[1]["id"] == 2
+    assert responses[1]["result"]["protocolVersion"] == "2025-03-26"
+
+    assert responses[2] == {"jsonrpc": "2.0", "id": 3, "result": {}}
+
+    tools = {t["name"]: t for t in responses[3]["result"]["tools"]}
+    assert set(tools) == {"peer_dispatch", "peer_co_review"}
+    for schema in (tools["peer_dispatch"]["inputSchema"], tools["peer_co_review"]["inputSchema"]):
+        assert schema["additionalProperties"] is False
+        assert schema["required"] == ["prompt_file"]
+
+    assert responses[4]["error"]["code"] == -32700
+    assert responses[5]["id"] == 5
+    assert responses[5]["error"]["code"] == -32601
+
+
+@pytest.mark.fast
+def test_mcp_peer_dispatch_real_dry_run(tmp_path: Path) -> None:
+    """Verifies real integration of peer_dispatch tool with dry_run=True on a valid prompt."""
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    prompt_file = tmp_path / "prompt_grok_mcp_test.md"
+    out_file = tmp_path / "grok_mcp_test.md"
+    prompt_file.write_text(
+        "---\n"
+        'request_id: "req-mcp-dryrun-001"\n'
+        'from_agent: "antigravity"\n'
+        'to_agent: "grok"\n'
+        'request_type: "plan"\n'
+        'profile: "signoff_diff"\n'
+        'subject: "MCP Dry Run Test"\n'
+        f'timestamp: "{now_iso}"\n'
+        f'output_path: "{out_file.as_posix()}"\n'
+        "---\n"
+        "### Conditions Triage\n"
+        "- COND-01: [ADOPT_AS_IS] packages/ccba-harness/src/ccba_harness/peer.py:1\n",
+        encoding="utf-8",
+    )
+    responses = _run_jsonrpc_session(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "peer_dispatch",
+                    "arguments": {
+                        "prompt_file": str(prompt_file),
+                        "profile": "signoff_diff",
+                        "dry_run": True,
+                    },
+                },
+            }
+        ]
+    )
+    assert len(responses) == 1
+    res = responses[0]["result"]
+    assert res["isError"] is False
+    text = res["content"][0]["text"]
+    assert "[DRY-RUN] Profile: signoff_diff" in text
+    assert "gemini-4-carbon-high" in text
+
+
+@pytest.mark.fast
+def test_mcp_dispatch_and_co_review_argument_mapping_and_exit_status() -> None:
+    """Verifies exact CLI argv mapping and non-zero exit code propagation to isError."""
+    captured_dispatch: list[list[str]] = []
+    captured_co: list[list[str]] = []
+
+    def fake_dispatch(argv: list[str]) -> int:
+        captured_dispatch.append(list(argv))
+        print("[OK] dispatched")
+        return 0 if "--dry-run" in argv else 1
+
+    def fake_co_review(argv: list[str]) -> int:
+        captured_co.append(list(argv))
+        print('{"consensus": "APPROVE"}')
+        return 0
+
+    with (
+        patch("ccba_harness.cli.commands.peer.run_peer_dispatch_cli", side_effect=fake_dispatch),
+        patch("ccba_harness.cli.commands.peer.run_peer_co_review_cli", side_effect=fake_co_review),
+    ):
+        responses = _run_jsonrpc_session(
+            [
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "peer_dispatch",
+                        "arguments": {
+                            "prompt_file": "a.md",
+                            "output_file": "b.md",
+                            "profile": "audit_plan",
+                            "resume_session_id": "sess-1",
+                            "fork_session": True,
+                            "no_tools": True,
+                            "tier": "gateway",
+                            "model": "grok-4.7",
+                            "max_turns": 5,
+                            "timeout": 120.5,
+                            "worktree": True,
+                            "dry_run": True,
+                            "auto_apply": True,
+                            "verify_preset": "code",
+                            "keep_backups": True,
+                            "root": "/tmp/ws",
+                        },
+                    },
+                },
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "peer_dispatch",
+                        "arguments": {"prompt_file": "fail.md"},
+                    },
+                },
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "peer_co_review",
+                        "arguments": {
+                            "prompt_file": "co.md",
+                            "profiles": ["code_review", "arch_audit"],
+                            "max_workers": 2,
+                            "json_output": True,
+                            "dry_run": True,
+                        },
+                    },
+                },
+            ]
+        )
+
+    assert responses[0]["result"]["isError"] is False
+    assert "[OK] dispatched" in responses[0]["result"]["content"][0]["text"]
+    assert captured_dispatch[0] == [
+        "--prompt-file",
+        "a.md",
+        "--output-file",
+        "b.md",
+        "--profile",
+        "audit_plan",
+        "--resume",
+        "sess-1",
+        "--fork-session",
+        "--no-tools",
+        "--tier",
+        "gateway",
+        "--model",
+        "grok-4.7",
+        "--max-turns",
+        "5",
+        "--timeout",
+        "120.5",
+        "--worktree",
+        "--dry-run",
+        "--auto-apply",
+        "--verify-preset",
+        "code",
+        "--keep-backups",
+        "--root",
+        "/tmp/ws",
+    ]
+    assert responses[1]["result"]["isError"] is True
+    assert responses[2]["result"]["isError"] is False
+    assert captured_co[0] == [
+        "--prompt-file",
+        "co.md",
+        "--profiles",
+        "code_review",
+        "arch_audit",
+        "--max-workers",
+        "2",
+        "--dry-run",
+        "--json",
+    ]
+
+
+@pytest.mark.fast
+def test_mcp_rejects_invalid_and_adversarial_inputs() -> None:
+    """Verifies strict rejection of null bytes, unknown fields, bad types, and unknown tools."""
+    responses = _run_jsonrpc_session(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "peer_dispatch", "arguments": {"prompt_file": "bad\x00.md"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "peer_dispatch",
+                    "arguments": {"prompt_file": "ok.md", "injected": "--evil"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "nonexistent_tool", "arguments": {}},
+            },
+        ]
+    )
+    for idx in range(3):
+        res = responses[idx]
+        assert res.get("error") is not None or res["result"]["isError"] is True
+
+
+@pytest.mark.fast
+def test_mcp_ping_remains_responsive_while_tool_call_blocks() -> None:
+    """Verifies main JSON-RPC loop answers ping before a blocking tools/call completes."""
+    entered = threading.Event()
+    release = threading.Event()
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+
+    def slow_dispatch(_argv: list[str]) -> int:
+        entered.set()
+        release.wait(timeout=5.0)
+        print("[OK] slow finished")
+        return 0
+
+    with patch("ccba_harness.cli.commands.peer.run_peer_dispatch_cli", side_effect=slow_dispatch):
+        in_stream = os.fdopen(r_in, "r", encoding="utf-8")
+        out_stream = os.fdopen(w_out, "w", encoding="utf-8")
+        server_thread = threading.Thread(
+            target=serve_peer_mcp, kwargs={"stdin": in_stream, "stdout": out_stream}, daemon=True
+        )
+        server_thread.start()
+
+        with (
+            os.fdopen(w_in, "w", encoding="utf-8") as writer,
+            os.fdopen(r_out, "r", encoding="utf-8") as reader,
+        ):
+            writer.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "call-1",
+                        "method": "tools/call",
+                        "params": {"name": "peer_dispatch", "arguments": {"prompt_file": "p.md"}},
+                    }
+                )
+                + "\n"
+            )
+            writer.flush()
+            assert entered.wait(timeout=2.0)
+
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": "ping-1", "method": "ping"}) + "\n")
+            writer.flush()
+            first_line = json.loads(reader.readline())
+            assert first_line == {"jsonrpc": "2.0", "id": "ping-1", "result": {}}
+
+            release.set()
+            second_line = json.loads(reader.readline())
+            assert second_line["id"] == "call-1"
+            assert second_line["result"]["isError"] is False
+
+        server_thread.join(timeout=2.0)
+
+
+def test_mcp_subprocess_diverts_stray_fd1_writes_to_stderr() -> None:
+    """Verifies OS fd-1 diversion keeps stdout strictly JSON-RPC even if child writes to fd 1."""
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "PYTHONPATH": src_dir}
+    code = (
+        "import os\n"
+        "from unittest.mock import patch\n"
+        "from ccba_harness.cli.commands import peer_mcp\n"
+        "def noisy_dispatch(_argv):\n"
+        "    os.write(1, b'STRAY_FD1_NOISE\\n')\n"
+        "    print('CLEAN_CAPTURED_STDOUT')\n"
+        "    return 0\n"
+        "with patch('ccba_harness.cli.commands.peer.run_peer_dispatch_cli', side_effect=noisy_dispatch):\n"
+        "    raise SystemExit(peer_mcp.run_peer_mcp_cli([]))\n"
+    )
+    req = (
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": {"name": "peer_dispatch", "arguments": {"prompt_file": "x.md"}},
+            }
+        )
+        + "\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        input=req,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode == 0
+    stdout_lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    assert len(stdout_lines) == 1
+    parsed = json.loads(stdout_lines[0])
+    assert parsed["id"] == 99
+    assert "CLEAN_CAPTURED_STDOUT" in parsed["result"]["content"][0]["text"]
+    assert "STRAY_FD1_NOISE" not in proc.stdout
+    assert "STRAY_FD1_NOISE" in proc.stderr
+
+
+@pytest.mark.fast
+def test_peer_mcp_cli_help_exits_zero() -> None:
+    """Verifies --help on run_peer_mcp_cli and root cli_main returns 0."""
+    try:
+        rc = run_peer_mcp_cli(["--help"])
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
+    assert rc == 0
+    assert cli_main(["peer-mcp", "--help"]) == 0
+    assert cli_main(["mcp-peer", "--help"]) == 0

@@ -83,6 +83,12 @@ COMMANDS: tuple[CommandSpec, ...] = (
         help="Parallel multi-agent co-review orchestration and synthesis.",
     ),
     CommandSpec(
+        names=("peer-mcp", "mcp-peer"),
+        module="ccba_harness.cli.commands.peer_mcp",
+        attr="run_peer_mcp_cli",
+        help="Stdio MCP server for Level-2 peer dispatch and co-review.",
+    ),
+    CommandSpec(
         names=("apply-anchor-patch", "peer-apply", "apply-patch"),
         module="ccba_harness.cli.commands.peer",
         attr="run_apply_anchor_patch_cli",
