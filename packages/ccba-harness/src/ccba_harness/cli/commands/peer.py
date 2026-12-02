@@ -172,7 +172,12 @@ def _resolve_dry_run_chain_and_lines(
     )
 
     p_bytes = len(content.encode("utf-8")) if content else None
-    sized = _apply_local_size_guard(models, prompt_bytes=p_bytes, explicit_model=explicit_model)
+    sized = _apply_local_size_guard(
+        models,
+        prompt_bytes=p_bytes,
+        explicit_model=explicit_model,
+        resume_session_id=eff_resume,
+    )
     dropped = [m for m in models if m not in sized]
     cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
     active_cd = [(m, cooldowns[m]) for m in sized if m in cooldowns]

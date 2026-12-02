@@ -1787,3 +1787,135 @@ def test_peer_module_split_loc_budget_and_public_exports() -> None:
 
     for sym in peer_mod.__all__:
         assert hasattr(peer_mod, sym), f"Missing exported peer symbol: {sym}"
+
+
+def test_resolve_cooldown_ttl_gateway_wait_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify dynamic Gateway Scheduling Limited Cooldown wait <N>s parsing and clamping."""
+    from ccba_harness._peer_failover import _resolve_cooldown_ttl
+
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+
+    assert (
+        _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 364947s.")
+        == 7200.0
+    )
+    assert _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 120s.") == 120.0
+    assert _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 10s.") == 60.0
+    assert _resolve_cooldown_ttl("Details: All accounts failed or unhealthy.") == 1800.0
+
+    monkeypatch.setenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "3600")
+    assert _resolve_cooldown_ttl("Cooldown wait 364947s.") == 3600.0
+
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "300")
+    assert _resolve_cooldown_ttl("Cooldown wait 364947s.") == 300.0
+
+
+def test_local_resume_context_guard_filters_large_parent_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify --resume drops local-* when parent session context exceeds 18K token limit."""
+    from ccba_harness._peer_failover import (
+        _apply_local_size_guard,
+        estimate_parent_session_context_tokens,
+        filter_candidates_for_dispatch,
+    )
+
+    sess_root = tmp_path / "sessions"
+    monkeypatch.delenv("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", raising=False)
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd.json"))
+
+    def _write_usage_payload(sid: str, payload: dict) -> None:
+        sdir = sess_root / "proj" / sid
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "usage.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    sid_large = "11111111-aaaa-bbbb-cccc-000000000001"
+    _write_usage_payload(
+        sid_large,
+        {
+            "session": {"primaryModelId": "gemini-4-carbon-high"},
+            "turns": [{"inputTokens": 169870, "outputTokens": 22289, "modelCalls": 1}],
+        },
+    )
+    assert estimate_parent_session_context_tokens(sid_large, session_root=sess_root) == 192159
+    cands = ["grok-4.7", "gemini-4-carbon-high", "local-coder", "qwen-local"]
+    assert _apply_local_size_guard(
+        cands,
+        prompt_bytes=5000,
+        explicit_model=False,
+        resume_session_id=sid_large,
+        session_root=sess_root,
+    ) == ["grok-4.7", "gemini-4-carbon-high"]
+    assert filter_candidates_for_dispatch(
+        cands,
+        prompt_bytes=5000,
+        explicit_model=False,
+        resume_session_id=sid_large,
+        session_root=sess_root,
+    ) == ["grok-4.7", "gemini-4-carbon-high"]
+
+    # Multi-call parent turn: 914270 // 8 + 4973 = 119256 > 18000 -> drops local
+    sid_multi = "11111111-aaaa-bbbb-cccc-000000000002"
+    _write_usage_payload(
+        sid_multi, {"turns": [{"inputTokens": 914270, "outputTokens": 4973, "modelCalls": 8}]}
+    )
+    assert estimate_parent_session_context_tokens(sid_multi, session_root=sess_root) == 119256
+    assert _apply_local_size_guard(
+        cands,
+        prompt_bytes=100,
+        explicit_model=False,
+        resume_session_id=sid_multi,
+        session_root=sess_root,
+    ) == ["grok-4.7", "gemini-4-carbon-high"]
+
+    # Small parent session (2500 <= 18000), missing usage.json, explicit model, all-local, and disabled=0
+    sid_small = "11111111-aaaa-bbbb-cccc-000000000003"
+    _write_usage_payload(
+        sid_small, {"turns": [{"inputTokens": 2000, "outputTokens": 500, "modelCalls": 1}]}
+    )
+    assert (
+        _apply_local_size_guard(
+            cands,
+            prompt_bytes=100,
+            explicit_model=False,
+            resume_session_id=sid_small,
+            session_root=sess_root,
+        )
+        == cands
+    )
+    assert (
+        _apply_local_size_guard(
+            cands,
+            prompt_bytes=100,
+            explicit_model=False,
+            resume_session_id="99999999-aaaa-bbbb-cccc-000000000009",
+            session_root=sess_root,
+        )
+        == cands
+    )
+    assert _apply_local_size_guard(
+        ["local-coder"],
+        prompt_bytes=100,
+        explicit_model=True,
+        resume_session_id=sid_large,
+        session_root=sess_root,
+    ) == ["local-coder"]
+    assert _apply_local_size_guard(
+        ["local-coder", "qwen-local"],
+        prompt_bytes=100,
+        explicit_model=False,
+        resume_session_id=sid_large,
+        session_root=sess_root,
+    ) == ["local-coder", "qwen-local"]
+    monkeypatch.setenv("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", "0")
+    assert (
+        _apply_local_size_guard(
+            cands,
+            prompt_bytes=100,
+            explicit_model=False,
+            resume_session_id=sid_large,
+            session_root=sess_root,
+        )
+        == cands
+    )
