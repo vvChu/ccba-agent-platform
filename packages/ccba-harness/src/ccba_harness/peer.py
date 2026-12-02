@@ -20,27 +20,19 @@ from pathlib import Path
 from typing import Any
 
 from ._mutex import FileMutexLock
-from ._peer_anchor import (
-    apply_anchor_patch,
-    auto_apply_and_verify_patch,
-    extract_anchor_payload,
-    get_git_toplevel,
-    recover_pending_anchor_transactions,
-)
-from ._peer_co_review import (
-    orchestrate_peer_co_review,
-    render_consensus_report_markdown,
-    synthesize_verdicts,
-)
-from ._peer_failover import (
-    is_same_family_model,
-    populate_diag_out,
-    prepare_invoke_context,
-    run_candidates_with_failover,
-    sync_peer_exchange_dirs,
-)
 
 # fmt: off
+from ._peer_anchor import (
+    apply_anchor_patch, auto_apply_and_verify_patch, extract_anchor_payload,
+    get_git_toplevel, recover_pending_anchor_transactions,
+)
+from ._peer_co_review import (
+    orchestrate_peer_co_review, render_consensus_report_markdown, synthesize_verdicts,
+)
+from ._peer_failover import (
+    is_same_family_model, populate_diag_out, prepare_invoke_context,
+    run_candidates_with_failover, sync_peer_exchange_dirs,
+)
 from ._peer_models import (
     FRONTMATTER_PATTERN, AnchorPatchPayload, AutoApplyResult, CombinedTelemetry, FileChange,
     FilePatch, PatchReplacement, PeerCondition, PeerConsensusReport, PeerPromptEnvelope,
@@ -301,6 +293,8 @@ def update_status_json(
     pending_anti: list[str],
     pending_grok: list[str],
     stale_dropped: int = 0,
+    *,
+    active_model: str | None = None,
 ) -> None:
     """Updates status.json with latest state and verdicts protected by FileMutexLock."""
     tz = datetime.timezone(datetime.timedelta(hours=7))
@@ -318,7 +312,9 @@ def update_status_json(
                 "latest_request": pending_grok[-1] if pending_grok else None,
             },
             "grok": {
-                "name": _format_peer_auditor_name(latest_verdict),
+                "name": _format_peer_auditor_name(
+                    latest_verdict, active_model=active_model if pending_grok else None
+                ),
                 "status": "in_progress" if pending_grok else "idle",
                 "pending_requests": len(pending_grok),
                 "latest_verdict": latest_verdict,
@@ -386,6 +382,8 @@ def run_sync_cycle(
     peer_exchange_dir: Path,
     auto_gate: bool = False,
     auto_grok: bool = False,
+    *,
+    active_model: str | None = None,
 ) -> list[FileChange]:
     """Executes a single serialized observation and synchronization cycle."""
     actions_to_run: list[tuple[str, Path]] = []
@@ -402,7 +400,14 @@ def run_sync_cycle(
         pending_anti, pending_grok = compute_pending_queues(
             registry, now_ts=time.time(), stale_dropped_out=stale_dropped
         )
-        update_status_json(status_file, registry, pending_anti, pending_grok, len(stale_dropped))
+        update_status_json(
+            status_file,
+            registry,
+            pending_anti,
+            pending_grok,
+            len(stale_dropped),
+            active_model=active_model,
+        )
         update_live_summary(summary_file, registry, pending_anti, pending_grok)
         if changes or new_cache != cache or not cache_file.exists():
             save_cache(cache_file, new_cache)
@@ -774,7 +779,6 @@ def invoke_grok_cli(
     if ctx is None:
         return False
     target_out, opts, cands, primary_model = ctx
-    sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
     try:
         return run_candidates_with_failover(
             cands,
@@ -782,6 +786,9 @@ def invoke_grok_cli(
             bool(model),
             lambda c, d, fb: _dispatch_grok_candidate(
                 prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb
+            ),
+            on_candidate_start=lambda c: sync_peer_exchange_dirs(
+                prompt_path.parent, target_out.parent, active_model=c
             ),
         )
     finally:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import time
 from pathlib import Path
@@ -1108,7 +1109,7 @@ def test_invoke_grok_cli_syncs_live_status_pre_and_finally(
         request_type="audit",
         profile="audit_plan",
         subject="Live status sync",
-        timestamp="2026-12-01T08:00:00+07:00",
+        timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         output_path=".md/peer_exchange/grok_live_status_test.md",
     )
     prompt.write_text(render_prompt_header(env) + "Plan body\n", encoding="utf-8")
@@ -1347,3 +1348,193 @@ def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warni
     err_auto = capsys.readouterr().err
     assert "[PEER-STICKY] Preferring claude-opus-5-5-high" in err_auto
     assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in err_auto
+
+
+def test_retrying_state_denylist_and_candidate_start_live_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify C-05 (a)-(c) retrying fallback, denylist guard, and live active_model status sync."""
+    from ccba_harness._peer_failover import (
+        classify_dispatch_failure,
+        handle_candidate_failure,
+        load_active_cooldowns,
+        run_candidates_with_failover,
+    )
+    from ccba_harness.peer import PeerPromptEnvelope, invoke_grok_cli, render_prompt_header
+
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd.json"))
+    sess_root = tmp_path / "sessions"
+
+    def _write_updates(sid: str, updates: list[dict[str, Any]]) -> None:
+        d = sess_root / sid
+        d.mkdir(parents=True, exist_ok=True)
+        lines = [json.dumps({"params": {"update": u}}) for u in updates]
+        (d / "updates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # C-05 (a): retrying 429 is last event (including repeated retrying attempts) + timeout -> QUOTA_EXHAUSTED + cooldown
+    sid_a = "aaaa1111-1111-2222-3333-444444444444"
+    _write_updates(
+        sid_a,
+        [
+            {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "go"}},
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "attempt": 1,
+                "reason": "API error (status 429 Too Many Requests): rate limit",
+            },
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "attempt": 2,
+                "reason": "API error (status 429 Too Many Requests): rate limit",
+            },
+        ],
+    )
+    r_a, s_a = classify_dispatch_failure(
+        "", "", None, True, session_id=sid_a, session_root=sess_root
+    )
+    assert r_a == "QUOTA_EXHAUSTED"
+    assert "429 Too Many Requests" in s_a
+    handle_candidate_failure(
+        "grok-4.7",
+        {
+            "stderr": "",
+            "stdout": "",
+            "returncode": None,
+            "timed_out": True,
+            "session_id": sid_a,
+            "session_root": sess_root,
+        },
+    )
+    assert "grok-4.7" in load_active_cooldowns(now=time.time())
+
+    # C-05 (b): retrying 429 followed by progress or non-retrying retry_state -> TIMEOUT, no cooldown
+    sid_b = "bbbb1111-1111-2222-3333-444444444444"
+    _write_updates(
+        sid_b,
+        [
+            {"sessionUpdate": "retry_state", "type": "retrying", "reason": "429 Too Many Requests"},
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}},
+        ],
+    )
+    assert (
+        classify_dispatch_failure("", "", None, True, session_id=sid_b, session_root=sess_root)[0]
+        == "TIMEOUT"
+    )
+    sid_b2 = "bbbb2222-1111-2222-3333-444444444444"
+    _write_updates(
+        sid_b2,
+        [
+            {"sessionUpdate": "retry_state", "type": "retrying", "reason": "429 Too Many Requests"},
+            {"sessionUpdate": "retry_state", "type": "recovered"},
+        ],
+    )
+    assert (
+        classify_dispatch_failure("", "", None, True, session_id=sid_b2, session_root=sess_root)[0]
+        == "TIMEOUT"
+    )
+
+    # C-05 (c): retrying with non-quota reason -> TIMEOUT, no cooldown recorded
+    sid_c = "cccc1111-1111-2222-3333-444444444444"
+    _write_updates(
+        sid_c,
+        [
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "reason": "503 temporary backend reset",
+            }
+        ],
+    )
+    assert (
+        classify_dispatch_failure("", "", None, True, session_id=sid_c, session_root=sess_root)[0]
+        == "TIMEOUT"
+    )
+    handle_candidate_failure(
+        "claude-opus-5-5-high",
+        {
+            "stderr": "",
+            "stdout": "",
+            "returncode": None,
+            "timed_out": True,
+            "session_id": sid_c,
+            "session_root": sess_root,
+        },
+    )
+    assert "claude-opus-5-5-high" not in load_active_cooldowns(now=time.time())
+
+    # C-04: on_candidate_start exception must never block failover dispatch
+    seen_cands: list[str] = []
+
+    def _boom_hook(cand: str) -> None:
+        seen_cands.append(cand)
+        raise RuntimeError("status write failed")
+
+    ok_hook = run_candidates_with_failover(
+        ["grok-4.7", "claude-opus-5-5-high"],
+        "grok-4.7",
+        False,
+        lambda c, d, fb: c == "claude-opus-5-5-high",
+        on_candidate_start=_boom_hook,
+    )
+    assert ok_hook is True
+    assert seen_cands == ["grok-4.7", "claude-opus-5-5-high"]
+
+    # #2: invoke_grok_cli shows live active_model in status.json per candidate and restores latest_verdict on finally
+    pe_dir = tmp_path / "live_mod" / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prior_resp = pe_dir / "grok_prev_live.md"
+    prior_resp.write_text(
+        "---\nrequest_id: req-prev-live\nverdict: APPROVE_PLAN\nrisk_score: 1\n"
+        "conditions: []\nsummary: prev\ntelemetry:\n  session_id: prev-1\n"
+        "  primary_model: claude-opus-5-5-high\n---\nPrev\n",
+        encoding="utf-8",
+    )
+    prompt = pe_dir / "prompt_grok_live_model.md"
+    env = PeerPromptEnvelope(
+        request_id="req-live-model-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="plan",
+        profile="audit_plan",
+        subject="Live model sync",
+        timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        output_path=".md/peer_exchange/grok_live_model.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Plan body\n", encoding="utf-8")
+
+    mid_names: list[str] = []
+
+    def _fake_disp(
+        p_path: Path, out_file: Path, cand: str, opts: dict[str, Any], wt: bool, **kw: Any
+    ) -> bool:
+        st = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
+        mid_names.append(st["peers"]["grok"]["name"])
+        return False
+
+    monkeypatch.setattr("ccba_harness.peer._dispatch_grok_candidate", _fake_disp)
+    assert invoke_grok_cli(prompt, model="grok-4.7") is False
+    assert mid_names == ["Peer Auditor & Gatekeeper (grok-4.7)"]
+    after = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
+    assert after["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"
+
+    # C-04: 2-candidate failover without explicit model updates name candidate1 -> candidate2 -> latest_verdict
+    monkeypatch.setenv("CCBA_PEER_IGNORE_COOLDOWN", "1")
+    mid_fb: list[str] = []
+
+    def _fake_fb(
+        p_path: Path, out_file: Path, cand: str, opts: dict[str, Any], wt: bool, **kw: Any
+    ) -> bool:
+        st = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
+        mid_fb.append(st["peers"]["grok"]["name"])
+        return False
+
+    monkeypatch.setattr("ccba_harness.peer._dispatch_grok_candidate", _fake_fb)
+    assert invoke_grok_cli(prompt, profile="audit_plan") is False
+    assert mid_fb[:2] == [
+        "Peer Auditor & Gatekeeper (grok-4.7)",
+        "Peer Auditor & Gatekeeper (claude-opus-5-5-high)",
+    ]
+    after_fb = json.loads((pe_dir / "status.json").read_text(encoding="utf-8"))
+    assert after_fb["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"

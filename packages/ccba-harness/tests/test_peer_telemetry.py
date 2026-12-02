@@ -1381,3 +1381,16 @@ def test_latest_verdict_model_combined_telemetry_and_dynamic_status_name(tmp_pat
     update_status_json(status_file, {}, [], [])
     status_empty = json.loads(status_file.read_text(encoding="utf-8"))
     assert status_empty["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper"
+
+    # 5. active_model overrides latest_verdict.model ONLY when pending_grok is non-empty
+    update_status_json(status_file, reg_known, [], ["prompt_grok_live.md"], active_model="grok-4.7")
+    status_live = json.loads(status_file.read_text(encoding="utf-8"))
+    assert status_live["peers"]["grok"]["status"] == "in_progress"
+    assert status_live["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (grok-4.7)"
+
+    update_status_json(status_file, reg_known, [], [], active_model="grok-4.7")
+    status_idle = json.loads(status_file.read_text(encoding="utf-8"))
+    assert status_idle["peers"]["grok"]["status"] == "idle"
+    assert (
+        status_idle["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"
+    )

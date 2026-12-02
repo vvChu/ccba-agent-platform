@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Wave 3 Skills & Eval Hardening (`PR #961`, `PR #962`, `PR #963`)
-## Fix(evals+skills+harness): AutoItemScorer Hard Gate, Hub/Spoke Dual-Paths & Fleet/Economy Guards
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Follow-up Hardening Cơ Chế Phối Hợp Peer (`PR #967`)
+## Fix(harness): Nhận Diện `retry_state(type="retrying")` 429, Live `active_model` Trong `status.json` & Cảnh Báo `--dry-run`
+
+> **Pull Request:** [#967](https://github.com/vvChu/ccba-agent-platform/pull/967) | **Branch:** `fix/peer-followup-hardening-retrying-live-model` | **Base:** `main` (`03531109`)
+>
+> **Trạng thái chung:** ✅ **ĐÃ VÁ CODERABBIT INLINE COMMENT `4762301298` (DYNAMIC UTC TIMESTAMP), `142/142` `test_peer*.py`, `verify-patch --preset ci` `7/7 PASS`, `verify-patch --preset code` `3/3 PASS`, `9/9` CI CHECKS PASS TRÊN `152995c2`, PEER PLAN AUDIT `99254f25` `APPROVE_PLAN`, POST-IMPL `arch_audit` `b0699605` `APPROVE`, OUTSIDE CHECKS `1–2` PASS**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#967`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. `retry_state(type="retrying")` 429 Fallback (`#1`)** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L262-L300) | Bổ sung tầng fallback thứ 3 (`turn_completed > exhausted > retrying > legacy`) chỉ kích hoạt khi `retrying_idx >= 0 and retrying_idx == len(events) - 1` (`797/800` LOC), chống cooldown giả khi có tiến triển hoặc subtype `retry_state` khác phía sau. | Verified |
+| **2. Live `active_model` Trong `status.json` (`#2`)** | [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L290-L420), [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py#L718-L726) & [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L380-L400) | Thêm kwarg `active_model: str \| None = None` và callback `on_candidate_start` (bọc `try/except Exception`) đồng bộ model đang chạy chỉ khi `pending_grok` khác rỗng; bỏ sync dư trước `try:` trong `invoke_grok_cli`, trả về `latest_verdict.model` trong `finally:` (`795/800` & `771/800` LOC, `0` đổi `peer.__all__`). | Verified |
+| **3. `--dry-run` Triage Parity (`#3`)** | [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py#L201-L245) | Gọi `_check_signoff_triage_tags` trong `_print_dispatch_dry_run` phát `[WARN-SIGNOFF-MISSING-TRIAGE]` ra `stderr`, giữ `stdout` sạch và `exit 0` (`756/800` LOC). | Verified |
+| **4. Bộ Kiểm Thử & Decision Log** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1104-L1539), [`test_peer_telemetry.py`](../../../packages/ccba-harness/tests/test_peer_telemetry.py#L1385-L1396), [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py#L194-L226) & [Decision Log](../../../.md/knowledge/decisions/2026-12-01_peer_coordination_followup_hardening_grilling_resolution.md) | Phủ đầy đủ `C-05 (a)–(d)`, lặp `retrying`, `recovered`, failover 2 ứng viên, và dùng timestamp UTC động theo phản hồi CodeRabbit. | Verified |
+
+---
+
+## 2. Giải Trình Phản Hồi AI Reviewer (`PR #967`)
+
+| Nguồn / Comment ID | Vị Trí | Phân Loại & Xử Lý |
+| :--- | :--- | :--- |
+| **CodeRabbit Inline `4762301298`** *(Major · Functional Correctness)* | [`test_peer_failover.py#L1501`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1501) (và `#L1111`) | **VALID — Đã sửa:** Chuyển cả hai `timestamp` tĩnh (`"2026-12-01T21:50:00+07:00"` và `"2026-12-01T08:00:00+07:00"`) sang `datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")` để prompt luôn nằm trong cửa sổ `PENDING_QUEUE_TTL_SECONDS = 86_400.0` (24h). |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Wave 3 Skills & Eval Hardening (`PR #961`, `PR #962`, `PR #963`)
+### Fix(evals+skills+harness): AutoItemScorer Hard Gate, Hub/Spoke Dual-Paths & Fleet/Economy Guards
 
 > **Pull Requests Đã Hợp Nhất:**
 > - [#961](https://github.com/vvChu/ccba-agent-platform/pull/961) (`f7ffc6a3e443d63b044e1f62da45fb93e8767075`, `--squash --delete-branch`, hợp nhất `2026-12-01T10:28:12Z`) | **Branch:** `fix/wave3-pr1-eval-auto-scorer` (`a80654f2`, đã xóa local & remote) | **Base:** `d73456c4`

@@ -263,15 +263,16 @@ def _signals_from_turn_events(
     events: list[dict[str, Any]], *, candidate: str = ""
 ) -> UpdatesFailureSignals:
     """Derive failure signals from current-turn control events (ignoring tool/agent payloads)."""
-    turn_completed: list[dict[str, Any]] = []
-    exhausted_retries: list[dict[str, Any]] = []
-    legacy_evts: list[dict[str, Any]] = []
-    for evt in events:
+    turn_completed, exhausted_retries, legacy_evts = [], [], []
+    retrying_idx = -1
+    for idx, evt in enumerate(events):
         su = evt.get("sessionUpdate")
         if su == "turn_completed":
             turn_completed.append(evt)
         elif su == "retry_state" and evt.get("type") == "exhausted":
             exhausted_retries.append(evt)
+        elif su == "retry_state" and evt.get("type") == "retrying":
+            retrying_idx = idx
         elif su is None and any(
             k in evt for k in ("stop_reason", "is_rate_limited", "error", "reason")
         ):
@@ -288,6 +289,10 @@ def _signals_from_turn_events(
         ex = exhausted_retries[-1]
         msg = _clean_error_message(ex)
         return UpdatesFailureSignals(_is_quota_update(ex, msg), msg, 0, 0.0)
+    if retrying_idx >= 0 and retrying_idx == len(events) - 1:
+        rt = events[retrying_idx]
+        msg = _clean_error_message(rt)
+        return UpdatesFailureSignals(_is_quota_update(rt, msg), msg, 0, 0.0)
     if legacy_evts:
         lg = legacy_evts[-1]
         msg = _clean_error_message(lg)
@@ -372,7 +377,9 @@ def classify_dispatch_failure(
     return "INVALID_VERDICT", snippet or "missing/invalid PeerVerdictBlock"
 
 
-def sync_peer_exchange_dirs(directory: Path, extra_dir: Path | None = None) -> None:
+def sync_peer_exchange_dirs(
+    directory: Path, extra_dir: Path | None = None, *, active_model: str | None = None
+) -> None:
     """Run best-effort sync cycle when directory is peer_exchange or tracks status.json."""
     from .peer import run_sync_cycle
 
@@ -384,7 +391,10 @@ def sync_peer_exchange_dirs(directory: Path, extra_dir: Path | None = None) -> N
         target = d if is_pe else (d.parent / "peer_exchange")
         if target.is_dir():
             try:
-                run_sync_cycle(target, auto_grok=False)
+                if active_model is None:
+                    run_sync_cycle(target, auto_grok=False)
+                else:
+                    run_sync_cycle(target, auto_grok=False, active_model=active_model)
             except Exception:
                 pass
 
@@ -646,9 +656,16 @@ def run_candidates_with_failover(
     primary_model: str,
     explicit_model: bool,
     dispatch_fn: Any,
+    *,
+    on_candidate_start: Any = None,
 ) -> bool:
     """Iterate candidate models, calling dispatch_fn(cand, diag_out, is_fb) until success."""
     for cand in candidates:
+        if on_candidate_start is not None:
+            try:
+                on_candidate_start(cand)
+            except Exception:
+                pass
         diag_out: dict[str, Any] = {}
         is_fb = (not explicit_model) and bool(primary_model) and (cand != primary_model)
         if dispatch_fn(cand, diag_out, is_fb):
