@@ -1,5 +1,34 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Follow-up Hardening Cơ Chế Phối Hợp Peer (`PR #967`)
-## Fix(harness): Nhận Diện `retry_state(type="retrying")` 429, Live `active_model` Trong `status.json` & Cảnh Báo `--dry-run`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Hardening `signoff_diff`, Local Resume Guard & Cooldown TTL (`PR #972`)
+## Fix(harness): Bổ Sung `gemini-4-carbon-high` cho `signoff_diff`, Bảo Vệ Ngữ Cảnh Local Khi `--resume` & Cooldown TTL Động
+
+> **Pull Request Đã Hợp Nhất:** [#972](https://github.com/vvChu/ccba-agent-platform/pull/972) (`8b06afa8`, `--squash --delete-branch`, hợp nhất `2026-12-02`) | **Branch:** `fix/peer-signoff-resume-and-cooldown-hardening` (`7a048843`, đã xóa local & remote) | **Base:** `58037313`
+>
+> **Trạng thái chung:** ✅ **PR #972 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS, `verify-patch --preset code --target packages/ccba-harness` `4/4` PASS (`831 passed, 6 skipped, 81 deselected`), `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED`), `audit_pr_comments.py --pr 972` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`PUBLIC_API_SEAM`, `Streak: 9`), Outside Check Replay (`8f077453` / `fe7cb351` / `50b7aff8`) PASS, `validate_docs.py --changed` Exit `0`, POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#972` (`Q1`–`Q5`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. `signoff_diff` Tier 3 (`Q2`)** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L315-L324) | Chèn `gemini-4-carbon-high` trước `gemini-4-hydrogen-xhigh` trong `PROFILE_SPECS["signoff_diff"]["fallback_models"]` để bảo toàn KV-cache Pass 1 mà không phá invariant khôi phục chéo họ trong `apply_session_sticky_affinity()`. | Verified |
+| **2. Local Resume Context Guard (`Q3`)** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L349-L393), [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py#L174-L180) | Tách `_load_session_usage_data()` và thêm `estimate_parent_session_context_tokens()` (`inputTokens // max(1, modelCalls) + outputTokens`); loại `local-*` trong `_apply_local_size_guard()`, `filter_candidates_for_dispatch()`, `prepare_invoke_context()` (`45` dòng, `599` LOC) và `--dry-run` khi vượt `CCBA_PEER_LOCAL_RESUME_MAX_TOKENS` (`18000`). | Verified |
+| **3. Gateway Cooldown TTL Động (`Q4`)** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L115-L143) | Parse `Cooldown wait <N>s` trong `_resolve_cooldown_ttl()` khi không có `CCBA_PEER_COOLDOWN_TTL` override, kẹp trong `[60s, CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL]` (trần `7200s`); lỗi không có `Cooldown wait` giữ `1800s`. | Verified |
+| **4. Quy Ước Vận Hành (`Q5`)** | [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md#L57-L68) | Ghi nhận bảng `signoff_diff`, TTL động, `CCBA_PEER_LOCAL_RESUME_MAX_TOKENS`, và cấu hình **Permission Preset** (**Request Review** / **Turbo**) trên Antigravity App cho `SANDBOX_PROXY_BLOCKED` (giữ `"write_file"` và `--reasoning-effort`). | Verified |
+| **5. Unit Tests** | [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L1267-L1275), [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1792-L1904), [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py#L637-L692) | Phủ đầy đủ chuỗi `signoff_diff`, `Cooldown wait` clamp/override, guard `--resume` lớn/nhỏ/fail-open, và `--dry-run` CLI. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Pre-Release TRIHT & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **TRIHT Pre-Release (`Cổng 0.1–0.3` trên worktree `7a048843`):** `check_release_cleanliness.py --phase pre` & `--phase post` **PASS**; `verify-patch --preset code --target packages/ccba-harness` **4/4 PASS** (`ruff check`, `ruff format --check`, `mypy packages/ccba-harness/src/ --follow-imports=silent`, `pytest packages/ccba-harness/tests -q`: **`831 passed, 6 skipped, 81 deselected`**).
+- **GitHub Actions & AI Review:** `8/8` CI checks PASS (`Py 3.10/3.11/3.12`, `Deterministic Parity`, `Lint Markdown`, `Security & Privacy`, `Documentation Check`, `PR Danger Triage`); `audit_pr_comments.py --pr 972` Exit `0`.
+- **Replay & Hậu Hợp Nhất trên `main @ 8b06afa8`:** `estimate_parent_session_context_tokens("8f077453-...") == 192159`, `_resolve_cooldown_ttl(fe7cb351) == 7200.0`, `_resolve_cooldown_ttl(50b7aff8) == 1800.0`, `compile_catalog.py --check` trả về `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Follow-up Hardening Cơ Chế Phối Hợp Peer (`PR #967`)
+### Fix(harness): Nhận Diện `retry_state(type="retrying")` 429, Live `active_model` Trong `status.json` & Cảnh Báo `--dry-run`
 
 > **Pull Request Đã Hợp Nhất:** [#967](https://github.com/vvChu/ccba-agent-platform/pull/967) (`9e721f34790140a0c7230710cbbcc4bbd9a6b0bd`, `--squash --delete-branch`, hợp nhất `2026-12-02T07:53:04+07:00`) | **Branch:** `fix/peer-followup-hardening-retrying-live-model` (`c745b6f6`, đã xóa local & remote) | **Base:** `03531109`
 >
