@@ -56,7 +56,7 @@ triggers:
 ---
 # Kỹ Năng: SharePoint, Power Apps, Power Automate & M365 IaC (`sharepoint-iac`)
 
-Kỹ năng này hướng dẫn AI Agent thiết kế, kiểm định ngữ nghĩa và triển khai hạ tầng dữ liệu, giao diện 3 tầng bản địa và luồng tự động hóa trên **SharePoint Online, Power Apps (Canvas `.pa.yaml` & Code Apps), Power Automate và Microsoft 365** bằng phương pháp **Infrastructure-as-Code (IaC)** chuẩn hóa của CCBA Platform (áp dụng điển hình tại Spoke `IDOP-CCBA-WAY`).
+Chuẩn IaC thiết kế, kiểm định và triển khai SharePoint Online, Power Apps, Power Automate & M365 trên CCBA Platform (điển hình `IDOP-CCBA-WAY`).
 
 ## 🎯 1. Bốn Trụ Cột Thiết Kế & Kiểm Định Cốt Lõi (Core Invariants)
 
@@ -128,28 +128,28 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
    python tools/validator/schema_validator.py --verbose
    pytest scripts/tests/test_idop_schema_compatibility.py -v
    ```
-   * **Tiêu chí hoàn thành:** Toàn bộ SharePoint Lists và kiểm chứng BFS Liveness/Safety đạt 100% pass (`exit code 0`), không có cột vượt trần 20 chỉ mục hoặc đứt gãy khóa ngoại.
+   * **Tiêu chí hoàn thành:** Schema Lists & BFS pass 100% (`exit code 0`), `<= 20` chỉ mục/List, không gãy khóa ngoại.
 
 2. **Bước 2: Kiểm Toán Sức Khỏe Hạ Tầng Thực Tế & Phân Vùng Bảo Mật (Live Graph Audit):**
    ```powershell
    .\idop.ps1 validate datamodel
    python tools/governance/system_health_auditor.py
    ```
-   * Phân hạng drift 3 bậc (*RBAC Isolation -> Schema/State -> Content/Navigation*), kiểm chứng `Pre-Deploy Role Verification` và áp dụng quy tắc tự phục hồi DLQ 5 cổng (`W8-DLQ-MATCH-01`, `PRAGMA busy_timeout = 5000`, cấm `--dlq-replay`).
-   * **Tiêu chí hoàn thành:** Xác nhận toàn bộ Lists đã khởi tạo trên SharePoint Online khớp Schema, phân vùng `Zone 2` khóa `IDOP Members` ở mức `Read`, không rò rỉ quyền `CCBA_VCNLD_All`, và cấu trúc thư mục `Documents/iOPS/` + `Documents/iCDE/` nguyên vẹn.
+   * Phân hạng drift 3 bậc (*RBAC Isolation -> Schema/State -> Content/Navigation*), `Pre-Deploy Role Verification`, và DLQ 5 cổng (`W8-DLQ-MATCH-01`, `PRAGMA busy_timeout = 5000`, cấm `--dlq-replay`).
+   * **Tiêu chí hoàn thành:** Lists khớp Schema; `Zone 2` khóa `IDOP Members` mức `Read`, không rò `CCBA_VCNLD_All`; `Documents/iOPS/` + `Documents/iCDE/` nguyên vẹn.
 
 3. **Bước 3: Triển Khai Thử Nghiệm (`DryRun`) & Triển Khai Thật (`Full Deployment`):**
    ```powershell
    .\idop.ps1 deploy lists -Environment IDOP -DryRun
    .\idop.ps1 deploy lists -Environment IDOP -Full
    ```
-   * **Tiêu chí hoàn thành:** Toàn bộ SharePoint Lists và Managed Metadata được provisioning thành công trên SharePoint Online mà không phát sinh lỗi throttling hay quyền truy cập.
+   * **Tiêu chí hoàn thành:** Provision thành công Lists và Managed Metadata trên SharePoint Online (`exit code 0`).
 
 4. **Bước 4: Khóa Hoàn Tất Tự Động (`Hard Completion Lock`):**
    ```bash
    python -m ccba_harness verify-patch --preset skill
    ```
-   * **Tiêu chí hoàn thành:** Cổng kiểm định `verify-patch` và `validate_skills.py --enforce-gpi` trả về `exit code 0`.
+   * **Tiêu chí hoàn thành:** `verify-patch` và `validate_skills.py --enforce-gpi` trả về `exit code 0`.
 
 ---
 
@@ -157,7 +157,7 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 
 Áp dụng triết lý **3-Tier Progression of Attention** (chi tiết đặc tả kỹ thuật nằm ở 2 tệp M365 Level 3 bên dưới):
 - **SharePoint List Formatting:** `commandBarProps` ẩn nút nhiễu, `customCardProps` mở proximity card, `customRowAction` chạy Flow (`executeFlow`).
-- **Form JSON & Field Validation:** `bodyJSONFormatter` dùng Display Name + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` gửi chuỗi `=` thô qua REST `MERGE`, và bảo vệ blank-state trên `NewForm` (chi tiết mục 2.3 tệp Level 3).
+- **Form JSON & Validation (§2.3 Level 3):** `bodyJSONFormatter` DisplayName + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` `=` thô qua REST `MERGE`, `NewForm` blank-state guard.
 - **Power Apps Canvas (`.pa.yaml`) & Code Apps:** Standard connectors bảo vệ quota `40.000 PPR/24h`; chỉ dùng hàm delegable (`Filter`/`StartsWith`/`Sort`) trên cột `"Indexed": true` (<= 20/bảng), cấm `Search`/`Lower` trong `Filter`.
 - **Power Automate & Adaptive Cards:** Dùng `"type": "OpenApiConnection"` qua Connection References (cấm `ApiConnection`/`Invoker` — `SLOP-09`); tối đa 5 trường Tier 1, ẩn bảng chi tiết qua `Action.ToggleVisibility`.
 - **Viva Connections ACEs, SPFx, Purview & Modern Search:** Đóng gói zero-Node (`WebPart`), `Purview Retention Label` cho `A1 - Published`, và Modern Search v4 vượt ngưỡng 5.000 items.
@@ -167,7 +167,7 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 - [ ] Số cột `"Indexed": true` <= 20/bảng, không lập chỉ mục `NON_INDEXABLE_COLUMN_TYPES`, `TermSet.Name` tồn tại trong `taxonomy/`.
 - [ ] Không có Attachment/Binary hay `FORBIDDEN_SHARING_MARKERS` (`10` markers — `SLOP-09`); tệp trỏ về `Documents/iOPS/` hoặc `Documents/iCDE/` qua `driveId` + `itemId`.
 - [ ] `Submissions`/`ApprovalNodes` pass BFS Liveness + `IBST_Gateway_Review`; Power Fx delegable 100%; Flow dùng `OpenApiConnection` + Trigger Condition; OneDrive & App Catalog (`ClientComponentManifest`, SHA-256) pass kiểm toán 2 mặt phẳng.
-- [ ] `bodyJSONFormatter` không trùng Display Name, cột plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`), `ClientValidationFormula` gửi chuỗi `=` thô qua REST `MERGE`, và mọi biểu thức `NewForm` có blank-state guard + tách `OOB_FORM_READONLY_FIELDS`.
+- [ ] `bodyJSONFormatter` không trùng DisplayName; plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`); `ClientValidationFormula` `=` thô qua REST `MERGE`; `NewForm` có blank-state guard + tách `OOB_FORM_READONLY_FIELDS`.
 
 ---
 
@@ -179,6 +179,6 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/sharepoint_contracts_schema.md` | JSON Schema mẫu `Contracts`, Storage `iOPS`/`iCDE`, OneDrive 2 mặt phẳng (`Slice P8.17`), 4 Canonical Site IDs và `W8-DLQ-MATCH-01` |
-| `references/m365-3tier-list-formatting-and-adaptive-cards.md` | Kiến trúc 3 tầng bản địa cho SharePoint List/View/Form JSON Formatting (`pnp/List-Formatting`: `commandBarProps`, `customCardProps`, `executeFlow`) và Teams Adaptive Cards (`Action.ToggleVisibility`) |
-| `references/powerapps-canvas-codeapps-and-power-automate.md` | Kiến trúc Power Apps Canvas (`.pa.yaml` / Power Fx SharePoint Delegation), Power Apps Code Apps (`@microsoft/power-apps`), Power Automate (`OpenApiConnection`, `pa_solution_packager.py`) và bảo vệ hạn mức `40.000 PPR/24h` |
+| `references/sharepoint_contracts_schema.md` | Schema `Contracts`, Storage `iOPS`/`iCDE`, OneDrive (`Slice P8.17`), 4 Site IDs, `W8-DLQ-MATCH-01` |
+| `references/m365-3tier-list-formatting-and-adaptive-cards.md` | List/View/Form JSON Formatting (§2.3 DisplayName, CSOM `SetShowIn*Form`, `ClientValidationFormula`, `NewForm`), Adaptive Cards |
+| `references/powerapps-canvas-codeapps-and-power-automate.md` | Canvas (`.pa.yaml`/Delegation), Code Apps, Power Automate (`OpenApiConnection`), `40.000 PPR/24h` |
