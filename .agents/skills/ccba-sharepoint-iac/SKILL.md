@@ -1,11 +1,10 @@
 ---
 name: ccba-sharepoint-iac
-description: Quản trị hạ tầng SharePoint Online, Power Apps, Power Automate & M365
-  dạng mã nguồn (IaC). Hướng dẫn thiết kế List/View JSON schema, Canvas App (.pa.yaml),
-  Code Apps, Adaptive Cards, bảo mật Dual-Zone và kiểm chứng phê duyệt BFS.
-disable-model-invocation: true
+description: IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View/Form
+  JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
+disable-model-invocation: false
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   author: "CCBA Hub"
 bundle: _software
 scope: universal
@@ -56,18 +55,17 @@ triggers:
 ---
 # Kỹ Năng: SharePoint, Power Apps, Power Automate & M365 IaC (`sharepoint-iac`)
 
-Chuẩn IaC thiết kế, kiểm định và triển khai SharePoint Online, Power Apps, Power Automate & M365 trên CCBA Platform (điển hình `IDOP-CCBA-WAY`).
+Chuẩn IaC thiết kế, kiểm định và triển khai SharePoint Online, Power Apps, Power Automate & M365 trên CCBA Platform theo nguyên tắc **M365 Native-First** (điển hình `IDOP-CCBA-WAY`).
 
 ## 🎯 1. Bốn Trụ Cột Thiết Kế & Kiểm Định Cốt Lõi (Core Invariants)
 
 1. **Metadata-First (`<5GB`), `Core (62 Lists) × Satellite Modules` & Storage Offloading (`5TB`):**
-   - **Tầng Lõi (`datamodel/sharepoint/lists/<domain>/*.json`):** Khóa `62` Lists (`710` Columns, `82` Views, `21` Term Sets); chỉ lưu metadata, cấm đính kèm binary (bảo vệ 2TB Tenant Quota). Mọi tệp mở rộng (`satellites/<module>/*.json`) đăng ký vào `module_manifest.json` và liên kết về Core qua `Lookup`/`ManagedMetadata` không đổi `active_list_count: 62`.
-   - **OneDrive (`ccba-storage` 5TB) & RBAC Hai Mặt Phẳng (`Slice P8.17`):** Phân tách `Documents/iOPS/` và `Documents/iCDE/` (ISO 19650 `S0 -> S1 -> S2 -> S3 -> A1`; `WorkPackages.DeliverableFolderPath` chỉ trỏ `iCDE/`). Tách `idop_client` vs `mysite_client`, giữ quyền kế thừa (`if perm.get("inheritedFrom") is not None: continue` — tránh lỗi `HTTP 400` trên `{}` — xem chi tiết tại `references/sharepoint_contracts_schema.md`).
+   - **Tầng Lõi (`datamodel/sharepoint/lists/<domain>/*.json`):** Khóa `62` Lists (`710` Columns, `82` Views, `21` Term Sets); chỉ lưu metadata, cấm binary. Mở rộng (`satellites/<module>/*.json`) đăng ký vào `module_manifest.json`, liên kết về Core qua `Lookup`/`ManagedMetadata` không đổi `active_list_count: 62`.
+   - **OneDrive (`ccba-storage` 5TB) & RBAC 2 Mặt Phẳng:** Tách `Documents/iOPS/` và `Documents/iCDE/` (ISO 19650 `S0..A1`; `DeliverableFolderPath` chỉ trỏ `iCDE/`); tách `idop_client` vs `mysite_client`, giữ quyền kế thừa (`if perm.get("inheritedFrom") is not None: continue` — xem `references/sharepoint_contracts_schema.md`).
 2. **Bảo Mật Đa Phân Vùng (Zone 1, `/sites/iCDE`, Zone 2, App Catalog):**
-   - Định danh 4 Canonical Site Collections trong `tools.auth.site_preflight` (UUID & cổng chi tiết tại `references/sharepoint_contracts_schema.md`): Zone 1 (`CCBA_VCNLD_All` đọc, gỡ `'Everyone except external users'`, 0 List WebParts `controlType=3`); `/sites/iCDE` (khóa Read-Only 3 thư viện lịch sử, qua `_assert_safe_portal_canvas()`); Zone 2 (`/sites/idop` bảo vệ `62` Lists, khóa `IDOP Members` `Read`, cấm `CCBA_VCNLD_All`, đồng bộ `Employees.SystemRoles`); App Catalog (`idop-cockpit-spfx.sppkg`, truy vấn `ClientComponentManifest`, SHA-256 trên `'Client Side Assets'`).
+   - Quản lý 4 Canonical Site Collections trong `tools.auth.site_preflight` (UUID/chi tiết tại `references/sharepoint_contracts_schema.md`): Zone 1 (`CCBA_VCNLD_All`, gỡ `'Everyone except external users'`, 0 `controlType=3`), `/sites/iCDE` (`_assert_safe_portal_canvas()`), Zone 2 (`/sites/idop`, `IDOP Members` `Read`, cấm `CCBA_VCNLD_All`, đồng bộ `Employees.SystemRoles`), App Catalog (`idop-cockpit-spfx.sppkg`, `ClientComponentManifest`, SHA-256).
 3. **Rào Chắn Cột, Chỉ Mục (`<= 20`) & Lookup trên View (`<= 8`):**
-   - `InternalName` PascalCase không dấu; `DisplayName <= 50` ký tự; tối đa `20` cột `"Indexed": true` / List và `8` Lookup/User/Taxonomy / View (`NON_INDEXABLE_COLUMN_TYPES`: `ManagedMetadata`, `Taxonomy`, `Note`, `MultiChoice`, `URL`, `Hyperlink`, multi-`Lookup`/`User`).
-   - Toàn vẹn `Lookup.List` & `TermSet.Name`; nạp hidden Note map (`resolve_list_hidden_note_map_async` + `apply_complex_fields_via_sp_rest_async`) trước khi ghi cột phức hợp và chạy `scan_required_column_null_blockers` trước khi bật `Required=True`.
+   - `InternalName` PascalCase không dấu; `DisplayName <= 50` ký tự; tối đa `20` `"Indexed": true`/List và `8` Lookup/User/Taxonomy/View (`NON_INDEXABLE_COLUMN_TYPES`: `ManagedMetadata`, `Taxonomy`, `Note`, `MultiChoice`, `URL`, `Hyperlink`, multi-`Lookup`/`User`). Nạp hidden Note map trước khi ghi cột phức hợp và chạy `scan_required_column_null_blockers` trước khi bật `Required=True`.
 4. **Kiểm Chứng Máy Trạng Thái Phê Duyệt Đa Cấp (`Submissions` & `ApprovalNodes`):**
    - Khi `RequiresIBSTSign = true`, mọi đường dẫn tới `Approved_Published` bắt buộc đi qua `IBST_Gateway_Review` (`ROLE_HEAD_ADMIN`).
 
@@ -113,32 +111,31 @@ bug_path:
 
 ---
 
-## 📋 2. Cấu Trúc JSON Schema Chuẩn Cho SharePoint List
+## 📋 2. Cấu Trúc JSON Schema & Chuẩn M365 Native-First
 
-Mỗi List lưu trong `datamodel/sharepoint/lists/<domain>/<list_name>.json` theo lược đồ `sp-list.schema.json` (gồm `ListName`, `Description`, `Columns` với `Name` PascalCase, `Type`, `Required`, `Indexed`, `Lookup` behavior `restrict`/`cascade`, `ManagedMetadata` trỏ đúng `TermSet.Name`, `Choice`, `DisplayName` <= 50 ký tự). Xem JSON mẫu `Contracts` và chi tiết `Slice P8.17` / 4 Canonical Site IDs / `W8-DLQ-MATCH-01` tại `references/sharepoint_contracts_schema.md`.
+- **Schema List:** Lưu tại `datamodel/sharepoint/lists/<domain>/<list_name>.json` theo `sp-list.schema.json` (`ListName`, `Columns`, `Lookup` `restrict`/`cascade`, `TermSet.Name`, `DisplayName <= 50`). Xem mẫu `Contracts`, 4 Site IDs và `W8-DLQ-MATCH-01` tại `references/sharepoint_contracts_schema.md`.
+- **Thang Leo Thang & Receipt (`T0 -> T4`):** Mọi thiết kế M365 leo đúng thang `T0 OOB -> T1 JSON/Standard Low-Code -> T2 PnP/Graph IaC -> T3 Scoped SPFx/ACE -> T4 External/OSS`, tra cứu nguồn Allowlist Tier-1/Tier-2 và đính kèm `### M365 Native Capability Receipt` (miễn Fast-Path bugfix Python nội bộ) theo `references/m365-official-sources-and-capability-audit.md`.
 
 ---
 
-## 🛠️ 3. Quy Trình Kiểm Định Đa Nền Tảng & Triển Khai (Verification & Deployment Workflow)
+## 🛠️ 3. Quy Trình Kiểm Định & Triển Khai (Verification & Deployment Workflow)
 
-Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng từ Hub:
-
-1. **Bước 1: Kiểm Định Ngữ Nghĩa Schema & Hợp Đồng Liên Repo (Linux/WSL/Windows):**
+1. **Bước 1: Kiểm Định Schema, SP v2 JSON & Hợp Đồng Liên Repo:**
    ```bash
    python tools/validator/schema_validator.py --verbose
-   pytest scripts/tests/test_idop_schema_compatibility.py -v
+   pytest tests/test_sp_v2_json_schema_validator.py -q
    ```
-   * **Tiêu chí hoàn thành:** Schema Lists & BFS pass 100% (`exit code 0`), `<= 20` chỉ mục/List, không gãy khóa ngoại.
+   * **Tiêu chí hoàn thành:** Schema Lists, SP v2 Formatting & BFS pass 100% (`exit code 0`), `<= 20` chỉ mục/List, không gãy khóa ngoại.
 
-2. **Bước 2: Kiểm Toán Sức Khỏe Hạ Tầng Thực Tế & Phân Vùng Bảo Mật (Live Graph Audit):**
+2. **Bước 2: Kiểm Toán Sức Khỏe Hạ Tầng & Phân Vùng Bảo Mật:**
    ```powershell
    .\idop.ps1 validate datamodel
-   python tools/governance/system_health_auditor.py
+   python tools/governance/system_health_auditor.py --dry-run
    ```
-   * Phân hạng drift 3 bậc (*RBAC Isolation -> Schema/State -> Content/Navigation*), `Pre-Deploy Role Verification`, và DLQ 5 cổng (`W8-DLQ-MATCH-01`, `PRAGMA busy_timeout = 5000`, cấm `--dlq-replay`).
-   * **Tiêu chí hoàn thành:** Lists khớp Schema; `Zone 2` khóa `IDOP Members` mức `Read`, không rò `CCBA_VCNLD_All`; `Documents/iOPS/` + `Documents/iCDE/` nguyên vẹn.
+   * Phân hạng drift 3 bậc, `Pre-Deploy Role Verification`, DLQ 5 cổng (`PRAGMA busy_timeout = 5000`, cấm `--dlq-replay`).
+   * **Tiêu chí hoàn thành:** Lists khớp Schema; `Zone 2` khóa `IDOP Members` `Read`, không rò `CCBA_VCNLD_All`; `Documents/iOPS/` + `Documents/iCDE/` nguyên vẹn.
 
-3. **Bước 3: Triển Khai Thử Nghiệm (`DryRun`) & Triển Khai Thật (`Full Deployment`):**
+3. **Bước 3: Triển Khai Thử Nghiệm (`DryRun`) & Triển Khai Thật (`Full`):**
    ```powershell
    .\idop.ps1 deploy lists -Environment IDOP -DryRun
    .\idop.ps1 deploy lists -Environment IDOP -Full
@@ -153,32 +150,27 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 
 ---
 
-## 🧩 4. Kiến Trúc 3 Tầng Bản Địa M365 & 🔍 5. Checklist Rà Soát Chất Lượng
+## 🧩 4. Kiến Trúc 3 Tầng Bản Địa M365 & 🔍 5. Checklist Rà Soát
 
-Áp dụng triết lý **3-Tier Progression of Attention** (chi tiết đặc tả kỹ thuật nằm ở 2 tệp M365 Level 3 bên dưới):
-- **SharePoint List Formatting:** `commandBarProps` ẩn nút nhiễu, `customCardProps` mở proximity card, `customRowAction` chạy Flow (`executeFlow`).
-- **Form JSON & Validation (§2.3 Level 3):** `bodyJSONFormatter` DisplayName + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` `=` thô qua REST `MERGE`, `NewForm` blank-state guard.
-- **Power Apps Canvas (`.pa.yaml`) & Code Apps:** Standard connectors bảo vệ quota `40.000 PPR/24h`; chỉ dùng hàm delegable (`Filter`/`StartsWith`/`Sort`) trên cột `"Indexed": true` (<= 20/bảng), cấm `Search`/`Lower` trong `Filter`.
-- **Power Automate & Adaptive Cards:** Dùng `"type": "OpenApiConnection"` qua Connection References (cấm `ApiConnection`/`Invoker` — `SLOP-09`); tối đa 5 trường Tier 1, ẩn bảng chi tiết qua `Action.ToggleVisibility`.
-- **Viva Connections ACEs, SPFx, Purview & Modern Search:** Đóng gói zero-Node (`WebPart`), `Purview Retention Label` cho `A1 - Published`, và Modern Search v4 vượt ngưỡng 5.000 items.
+- **List/View/Form JSON:** `commandBarProps`, `customCardProps`, `customRowAction`; `bodyJSONFormatter` DisplayName + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` `=` thô qua REST `MERGE`, `NewForm` blank-state guard; kiểm định offline theo `datamodel/sharepoint/schemas/sp_v2/`.
+- **Power Apps & Power Automate:** Standard connectors (`40.000 PPR/24h`), hàm delegable trên cột `"Indexed": true` (cấm `Search`/`Lower` trong `Filter`); Flow dùng `"type": "OpenApiConnection"` + Connection References + Trigger Condition (cấm `ApiConnection`/`Invoker` — `SLOP-09`).
+- **Viva ACEs, SPFx, Purview & Search:** Đóng gói zero-Node/SHA-256, `Purview Retention Label` (`A1`), Modern Search v4.
 
 **Quality Gate Checklist:**
-- [ ] `ListName` và cột khớp hợp đồng Hub (`CORE_REQUIRED_FIELDS`, `CdeDocumentSyncService`, `m365_bridge_worker.py`).
-- [ ] Số cột `"Indexed": true` <= 20/bảng, không lập chỉ mục `NON_INDEXABLE_COLUMN_TYPES`, `TermSet.Name` tồn tại trong `taxonomy/`.
-- [ ] Không có Attachment/Binary hay `FORBIDDEN_SHARING_MARKERS` (`10` markers — `SLOP-09`); tệp trỏ về `Documents/iOPS/` hoặc `Documents/iCDE/` qua `driveId` + `itemId`.
-- [ ] `Submissions`/`ApprovalNodes` pass BFS Liveness + `IBST_Gateway_Review`; Power Fx delegable 100%; Flow dùng `OpenApiConnection` + Trigger Condition; OneDrive & App Catalog (`ClientComponentManifest`, SHA-256) pass kiểm toán 2 mặt phẳng.
-- [ ] `bodyJSONFormatter` không trùng DisplayName; plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`); `ClientValidationFormula` `=` thô qua REST `MERGE`; `NewForm` có blank-state guard + tách `OOB_FORM_READONLY_FIELDS`.
+- [ ] `### M365 Native Capability Receipt` đầy đủ (hoặc thuộc diện miễn Fast-Path Python nội bộ); không `SLOP-09`/`FORBIDDEN_SHARING_MARKERS`.
+- [ ] Số cột `"Indexed": true` <= 20/List, không lập chỉ mục `NON_INDEXABLE_COLUMN_TYPES`, `TermSet.Name` hợp lệ.
+- [ ] `Submissions`/`ApprovalNodes` pass BFS + `IBST_Gateway_Review`; Power Fx delegable 100%; JSON formatting pass offline `sp_v2`.
+- [ ] `bodyJSONFormatter` không trùng DisplayName; plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`); `OOB_FORM_READONLY_FIELDS` tách riêng.
 
 ---
 
-## 🔗 6. Tích Hợp Hệ Sinh Thái Kỹ Năng & Progressive Disclosure (Level 3)
+## 🔗 6. Tích Hợp Hệ Sinh Thái & Progressive Disclosure (Level 3)
 
-- **Thượng nguồn:** `/ccba-domain-modeling` + `/ccba-to-spec` + `/ccba-design` (`STK-07`, `STK-08`, chống `SLOP-09`).
-- **Mã nguồn Python IaC:** Phối hợp `/ccba-codebase-design` (DAG + PEP 562 `__getattr__`).
-- **Hạ nguồn:** `/ccba-web-testing` + `/ccba-session-retrospective`.
+- **Thượng nguồn:** `/ccba-domain-modeling` + `/ccba-to-spec` + `/ccba-design` (`STK-07`, `STK-08`) | **Python IaC:** `/ccba-codebase-design` | **Hạ nguồn:** `/ccba-web-testing` + `/ccba-session-retrospective`.
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
 | `references/sharepoint_contracts_schema.md` | Schema `Contracts`, Storage `iOPS`/`iCDE`, OneDrive (`Slice P8.17`), 4 Site IDs, `W8-DLQ-MATCH-01` |
 | `references/m365-3tier-list-formatting-and-adaptive-cards.md` | List/View/Form JSON Formatting (§2.3 DisplayName, CSOM `SetShowIn*Form`, `ClientValidationFormula`, `NewForm`), Adaptive Cards |
 | `references/powerapps-canvas-codeapps-and-power-automate.md` | Canvas (`.pa.yaml`/Delegation), Code Apps, Power Automate (`OpenApiConnection`), `40.000 PPR/24h` |
+| `references/m365-official-sources-and-capability-audit.md` | M365 Escalation Ladder (`T0→T4`), Allowlist Tier-1/Tier-2, Live Lookup Playbook (`learn.microsoft.com`, `context7`, `gh`), mẫu `### M365 Native Capability Receipt` |

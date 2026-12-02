@@ -1240,9 +1240,8 @@ skills:
   posture: seam-exempt
 - name: ccba-sharepoint-iac
   bundle: _software
-  description: Quản trị hạ tầng SharePoint Online, Power Apps, Power Automate & M365
-    dạng mã nguồn (IaC). Hướng dẫn thiết kế List/View JSON schema, Canvas App (.pa.yaml),
-    Code Apps, Adaptive Cards, bảo mật Dual-Zone và kiểm chứng phê duyệt BFS.
+  description: IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View/Form
+    JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
   triggers:
   - ccba-sharepoint-iac
   - sharepoint iac
