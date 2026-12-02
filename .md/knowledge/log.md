@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-02] [synthesize] | Tổng Kết Phiên Máy Chủ `stdio` MCP `ccba-peer` (PR #974–#975) & Đúc Kết Mục 84
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py](../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py)
+- **Summary**: Chẩn đoán thực nghiệm cơ chế egress proxy của Antigravity App `v2.37.0+` trên Linux và hoàn tất phát hành máy chủ JSON-RPC 2.0 `stdio` MCP thuần thư viện chuẩn `ccba-harness peer-mcp` (`ccba-peer`) trên Hub `main @ 4f040585` (`PR #974` `92d0be04` hợp nhất bằng `--merge --delete-branch` theo `RULE-2.21`, Walkthrough `PR #975` `4f040585`; `38/38` unit/contract/lazy-seam tests PASS, `8/8` CI PASS, live `call_mcp_tool` `audit_direct` qua `:8090` đạt `APPROVE`), kích hoạt cấu hình chính thức trong `~/.gemini/config/mcp_config.json` (`open("w")` giữ inode cho `fsnotify`) và bảo toàn WIP song song trên workspace chính. Cập nhật `RULE-2.21`, `RULE-4.20`, `RULE-5.12` trong `session_learnings.md` và lưu hồi cứu Mục 84 (`16.75M` tokens, `147` turns, `2` lỗi transcript đã khắc phục, `1` dry-run miner case, `0` `SKILL.md` sửa thêm).
+
 ## [2026-12-02] [synthesize] | Tổng Kết Phiên Peer Follow-up Hardening (PR #967–#968), Issue #969, Spoke IDOP PR #218 & Đúc Kết Mục 83
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
