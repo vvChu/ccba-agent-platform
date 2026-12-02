@@ -42,7 +42,8 @@ from ._peer_models import (
     resolve_spoke_slug_from_path,
 )
 from ._peer_sync import (
-    PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues, load_cache, save_cache,
+    PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues,
+    infer_workspace_root_from_prompt, load_cache, mirror_worktree_peer_artifacts, save_cache,
     scan_peer_exchange, update_live_summary, update_status_json,
 )
 from ._peer_telemetry import (
@@ -356,6 +357,7 @@ def _spawn_and_poll_grok(
     session_id: str | None,
     *,
     diag_out: dict[str, Any] | None = None,
+    cwd: Path | None = None,
 ) -> tuple[str, bool]:
     """Spawns grok subprocess with temp stdout/stderr and runs watchdog poll loop."""
     with (
@@ -376,6 +378,8 @@ def _spawn_and_poll_grok(
                 "GROK_CURSOR_MCPS_ENABLED": "0",
             },
         }
+        if cwd is not None:
+            popen_kw["cwd"] = str(cwd)
         if sys.platform != "win32":
             popen_kw["start_new_session"] = True
         proc = subprocess.Popen(cmd, **popen_kw)
@@ -402,12 +406,16 @@ def _run_single_grok_attempt(
     *,
     diag_out: dict[str, Any] | None = None,
     same_family_fallback: bool = False,
+    cwd: Path | None = None,
 ) -> bool:
     """Executes a single invocation of grok CLI and verifies output verdict (ADR-0064 / ADR-0065)."""
     start_time = time.time()
     try:
+        spawn_kw: dict[str, Any] = {"diag_out": diag_out}
+        if cwd is not None:
+            spawn_kw["cwd"] = cwd
         stdout_text, ok = _spawn_and_poll_grok(
-            cmd, output_file, start_time, timeout, session_id, diag_out=diag_out
+            cmd, output_file, start_time, timeout, session_id, **spawn_kw
         )
         if not ok:
             return False
@@ -443,6 +451,7 @@ def _execute_candidate_once(
     *,
     diag_out: dict[str, Any] | None,
     is_fallback: bool,
+    cwd: Path | None = None,
 ) -> bool:
     """Builds CLI command and executes one single attempt for a candidate model."""
     is_synth = bool(opts.get("is_synthesis_turn"))
@@ -467,6 +476,7 @@ def _execute_candidate_once(
             parent_session_id=opts.get("resume_session_id") if is_synth else None,
             diag_out=diag_out,
             same_family_fallback=(is_fallback and is_same_family_model(candidate)),
+            cwd=cwd,
         )
     finally:
         if synth_prompt is not None:
@@ -482,6 +492,7 @@ def _dispatch_grok_candidate(
     *,
     diag_out: dict[str, Any] | None = None,
     is_fallback: bool = False,
+    cwd: Path | None = None,
 ) -> bool:
     """Dispatches candidate model and triggers in-place synthesis turn on max_turns exhaustion."""
     is_synth = bool(opts.get("is_synthesis_turn"))
@@ -500,6 +511,7 @@ def _dispatch_grok_candidate(
         eff_sid,
         diag_out=diag_out,
         is_fallback=is_fallback,
+        cwd=cwd,
     )
     if diag_out is not None and not diag_out.get("session_id"):
         diag_out["session_id"] = eff_sid
@@ -517,12 +529,43 @@ def _dispatch_grok_candidate(
         worktree,
         diag_out=diag_out,
         is_fallback=is_fallback,
+        cwd=cwd,
     )
 
 
 def _sync_if_peer_exchange_dir(directory: Path, extra_dir: Path | None = None) -> None:
     """Runs best-effort sync cycle when directory is peer_exchange or tracks status.json."""
     sync_peer_exchange_dirs(directory, extra_dir)
+
+
+def _run_failover_with_mirror(
+    prompt_path: Path,
+    target_out: Path,
+    cands: list[str],
+    primary_model: str,
+    explicit_model: bool,
+    opts: dict[str, Any],
+    worktree: bool,
+    eff_cwd: Path | None,
+) -> bool:
+    """Runs candidate failover loop, mirrors worktree artifacts on success, and syncs exchange."""
+    try:
+        ok = run_candidates_with_failover(
+            cands,
+            primary_model,
+            explicit_model,
+            lambda c, d, fb: _dispatch_grok_candidate(
+                prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb, cwd=eff_cwd
+            ),
+            on_candidate_start=lambda c: sync_peer_exchange_dirs(
+                prompt_path.parent, target_out.parent, active_model=c
+            ),
+        )
+        if ok:
+            mirror_worktree_peer_artifacts(eff_cwd, prompt_path, target_out)
+        return ok
+    finally:
+        sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
 
 
 def invoke_grok_cli(
@@ -537,8 +580,14 @@ def invoke_grok_cli(
     resume_session_id: str | None = None,
     fork_session: bool | None = None,
     output_file: str | Path | None = None,
+    workspace_root: Path | None = None,
 ) -> bool:
     """Invokes Grok CLI with Level-2 execution profile mapping and budget guardrails (ADR-0063 / ADR-0064)."""
+    eff_cwd = (
+        workspace_root.resolve()
+        if workspace_root is not None
+        else infer_workspace_root_from_prompt(prompt_path)
+    )
     ctx = prepare_invoke_context(
         prompt_path,
         model,
@@ -550,21 +599,11 @@ def invoke_grok_cli(
         resume_session_id,
         fork_session,
         output_file,
+        workspace_root=eff_cwd,
     )
     if ctx is None:
         return False
     target_out, opts, cands, primary_model = ctx
-    try:
-        return run_candidates_with_failover(
-            cands,
-            primary_model,
-            bool(model),
-            lambda c, d, fb: _dispatch_grok_candidate(
-                prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb
-            ),
-            on_candidate_start=lambda c: sync_peer_exchange_dirs(
-                prompt_path.parent, target_out.parent, active_model=c
-            ),
-        )
-    finally:
-        sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
+    return _run_failover_with_mirror(
+        prompt_path, target_out, cands, primary_model, bool(model), opts, worktree, eff_cwd
+    )

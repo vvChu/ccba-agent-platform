@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import tempfile
@@ -262,6 +263,7 @@ def _run_co_review_workers(
     max_workers: int,
     timeout: float | None,
     worktree: bool,
+    workspace_root: Path | None = None,
 ) -> dict[str, PeerVerdictBlock]:
     """Dispatches co-review profile tasks in parallel via ThreadPoolExecutor."""
     from . import peer as _peer_mod
@@ -274,6 +276,7 @@ def _run_co_review_workers(
             profile=p_name,
             timeout=timeout if timeout is not None else spec.get("timeout"),
             worktree=worktree,
+            workspace_root=workspace_root,
         )
         if not ok or not p_out.exists():
             return p_name, None
@@ -325,6 +328,27 @@ def _validate_co_review_profiles(profiles: Sequence[str]) -> None:
             )
 
 
+def _finalize_co_review_report(
+    prompt_path: Path,
+    output_file: Path | None,
+    eff_root: Path | None,
+    report: PeerConsensusReport,
+) -> None:
+    """Writes consensus markdown, syncs peer_exchange, and mirrors linked worktree artifacts."""
+    from . import _peer_sync
+    from . import peer as _peer_mod
+
+    stem = prompt_path.stem.replace("prompt_", "")
+    final_out = (
+        _peer_sync.resolve_path_against_root(output_file, eff_root)
+        if output_file is not None
+        else (prompt_path.parent / f"grok_consensus_{stem}.md")
+    )
+    _peer_mod.atomic_write_text(final_out, render_consensus_report_markdown(report))
+    _peer_mod._sync_if_peer_exchange_dir(final_out.parent)
+    _peer_sync.mirror_worktree_peer_artifacts(eff_root, prompt_path, final_out)
+
+
 def orchestrate_peer_co_review(
     prompt_path: Path,
     profiles: Sequence[str] = ("code_review", "arch_audit"),
@@ -332,8 +356,10 @@ def orchestrate_peer_co_review(
     max_workers: int | None = None,
     timeout: float | None = None,
     worktree: bool = False,
+    workspace_root: Path | None = None,
 ) -> PeerConsensusReport | None:
     """Orchestrates multi-agent co-review execution in parallel threads with isolated outputs (ADR-0065)."""
+    from . import _peer_sync
     from . import peer as _peer_mod
 
     _validate_co_review_profiles(profiles)
@@ -342,28 +368,29 @@ def orchestrate_peer_co_review(
     if not envelope:
         return None
 
+    eff_root = (
+        workspace_root.resolve()
+        if workspace_root is not None
+        else _peer_sync.infer_workspace_root_from_prompt(prompt_path)
+    )
     temp_dir_obj = tempfile.TemporaryDirectory(prefix=f"peer_co_review_{envelope.request_id[:8]}_")
     temp_dir = Path(temp_dir_obj.name)
     try:
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(temp_dir, 0o700)
-        except Exception:
-            pass
         start_time = time.time()
         tasks = _prepare_co_review_tasks(profiles, envelope, content or "", temp_dir)
         workers_count = max_workers if max_workers is not None else min(len(profiles), 4)
-        verdicts = _run_co_review_workers(tasks, workers_count, timeout, worktree)
+        verdicts = _run_co_review_workers(
+            tasks, workers_count, timeout, worktree, workspace_root=eff_root
+        )
         report = synthesize_verdicts(
             request_id=envelope.request_id,
             verdicts=verdicts,
             expected_profiles=profiles,
             duration_seconds=time.time() - start_time,
         )
-        final_out = output_file or (
-            prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
-        )
-        _peer_mod.atomic_write_text(final_out, render_consensus_report_markdown(report))
-        _peer_mod._sync_if_peer_exchange_dir(final_out.parent)
+        _finalize_co_review_report(prompt_path, output_file, eff_root, report)
         return report
     finally:
         temp_dir_obj.cleanup()

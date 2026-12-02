@@ -10,6 +10,7 @@ from typing import Any
 def _validate_dispatch_output_for_auto_apply(
     prompt_path: Path,
     active_profile: str | None,
+    output_file: Path | None = None,
 ) -> tuple[Path | None, Any | None]:
     """Validates prompt profile, output file, HANDOFF verdict, and AnchorPatchPayload."""
     from ccba_harness.peer import (
@@ -27,15 +28,14 @@ def _validate_dispatch_output_for_auto_apply(
         print(msg, file=sys.stderr)
         return None, None
 
-    out_name = Path(envelope.output_path).name if (envelope and envelope.output_path) else None
-    if not out_name:
-        print(
-            "[FAIL] --auto-apply requested but envelope does not specify output_path.",
-            file=sys.stderr,
-        )
-        return None, None
-
-    output_path = (prompt_path.parent / out_name).resolve()
+    if output_file is not None:
+        output_path = output_file.resolve()
+    else:
+        out_name = Path(envelope.output_path).name if (envelope and envelope.output_path) else None
+        if not out_name:
+            print("[FAIL] --auto-apply requires output_path in envelope.", file=sys.stderr)
+            return None, None
+        output_path = (prompt_path.parent / out_name).resolve()
     if not output_path.exists():
         print(f"[FAIL] Output file not found for auto-apply: {output_path}", file=sys.stderr)
         return None, None
@@ -47,13 +47,9 @@ def _validate_dispatch_output_for_auto_apply(
         msg = f"[FAIL] --auto-apply rejected worker verdict '{worker_verdict}': only HANDOFF is accepted (COND-LEVEL3-TRUST)."
         print(msg, file=sys.stderr)
         return None, None
-
     payload = extract_anchor_payload(out_content or "")
     if payload is None:
-        print(
-            "[FAIL] --auto-apply requested but output contains no AnchorPatchPayload.",
-            file=sys.stderr,
-        )
+        print("[FAIL] --auto-apply output contains no AnchorPatchPayload.", file=sys.stderr)
         return None, None
     return output_path, payload
 
@@ -64,11 +60,14 @@ def handle_peer_dispatch_auto_apply(
     verify_preset: str | None,
     keep_backups: bool,
     active_profile: str | None,
+    output_file: Path | None = None,
 ) -> int:
     """Handles Level-3 auto-apply verification gate for peer-dispatch (ADR-0065)."""
     from ccba_harness.peer import auto_apply_and_verify_patch
 
-    output_path, payload = _validate_dispatch_output_for_auto_apply(prompt_path, active_profile)
+    output_path, payload = _validate_dispatch_output_for_auto_apply(
+        prompt_path, active_profile, output_file=output_file
+    )
     if output_path is None or payload is None:
         return 1
 
@@ -204,3 +203,77 @@ def handle_peer_co_review_auto_apply(
         preset=verify_preset or "ci",
         title="Level-3 Consensus Orchestrator Gate Result",
     )
+
+
+def execute_peer_dispatch_cli(
+    prompt_path: Path,
+    output_path: Path | None,
+    eff_root: Path | None,
+    args: Any,
+    summary_fn: Any,
+) -> int:
+    """Executes invoke_grok_cli, handles --auto-apply, and prints verdict summary."""
+    from ccba_harness.peer import invoke_grok_cli
+
+    ok = invoke_grok_cli(
+        prompt_path=prompt_path,
+        model=args.model,
+        profile=args.profile,
+        tier=args.tier,
+        max_turns=args.max_turns,
+        timeout=args.timeout,
+        worktree=args.worktree,
+        no_tools=args.no_tools,
+        resume_session_id=args.resume_session_id,
+        fork_session=args.fork_session,
+        output_file=output_path,
+        workspace_root=eff_root,
+    )
+    if not ok:
+        print("[FAIL] Peer dispatch failed or returned invalid verdict.", file=sys.stderr)
+        return 1
+    if args.auto_apply:
+        root_str = str(eff_root) if eff_root else args.root
+        return handle_peer_dispatch_auto_apply(
+            prompt_path, root_str, args.verify_preset, args.keep_backups, args.profile, output_path
+        )
+    print("[OK] Peer dispatch completed successfully with valid verdict.")
+    summary_fn(prompt_path, output_path, profile=args.profile, model=args.model)
+    return 0
+
+
+def execute_co_review_cli(
+    prompt_path: Path,
+    output_path: Path | None,
+    patch_path: Path | None,
+    eff_root: Path | None,
+    args: Any,
+    render_fn: Any,
+) -> int:
+    """Executes orchestrate_peer_co_review and handles optional --auto-apply."""
+    from ccba_harness.peer import orchestrate_peer_co_review
+
+    report = orchestrate_peer_co_review(
+        prompt_path=prompt_path,
+        profiles=args.profiles,
+        output_file=output_path,
+        max_workers=args.max_workers,
+        timeout=args.timeout,
+        worktree=args.worktree,
+        workspace_root=eff_root,
+    )
+    if report is None:
+        print("[FAIL] Failed to orchestrate peer co-review: prompt is unreadable.", file=sys.stderr)
+        return 1
+    exit_code = int(render_fn(report, args.json))
+    if args.auto_apply:
+        return handle_peer_co_review_auto_apply(
+            prompt_path=prompt_path,
+            output_path=output_path,
+            report=report,
+            patch_file=str(patch_path) if patch_path else args.patch_file,
+            root=str(eff_root) if eff_root else args.root,
+            verify_preset=args.verify_preset,
+            keep_backups=args.keep_backups,
+        )
+    return exit_code

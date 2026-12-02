@@ -383,3 +383,59 @@ def test_peer_mcp_cli_help_exits_zero() -> None:
     assert rc == 0
     assert cli_main(["peer-mcp", "--help"]) == 0
     assert cli_main(["mcp-peer", "--help"]) == 0
+
+
+@pytest.mark.fast
+def test_mcp_instructions_and_relative_root_dry_run(tmp_path: Path) -> None:
+    """Verifies MCP guidance on turn-separation/root and relative prompt_file resolution via root."""
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    other_repo = tmp_path / "spoke_mcp"
+    pe_dir = other_repo / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt_file = pe_dir / "prompt_grok_mcp_rel.md"
+    prompt_file.write_text(
+        "---\n"
+        'request_id: "req-mcp-root-rel-001"\n'
+        'from_agent: "antigravity"\n'
+        'to_agent: "grok"\n'
+        'request_type: "plan"\n'
+        'profile: "audit_plan"\n'
+        'subject: "MCP Relative Root"\n'
+        f'timestamp: "{now_iso}"\n'
+        'output_path: ".md/peer_exchange/grok_mcp_rel.md"\n'
+        "---\n"
+        "Body\n",
+        encoding="utf-8",
+    )
+    responses = _run_jsonrpc_session(
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "peer_dispatch",
+                    "arguments": {
+                        "prompt_file": ".md/peer_exchange/prompt_grok_mcp_rel.md",
+                        "root": str(other_repo),
+                        "profile": "audit_plan",
+                        "dry_run": True,
+                    },
+                },
+            },
+        ]
+    )
+    init_instr = responses[0]["result"]["instructions"]
+    assert "prior turn" in init_instr
+    assert "root" in init_instr
+    tools = {t["name"]: t for t in responses[1]["result"]["tools"]}
+    for tname in ("peer_dispatch", "peer_co_review"):
+        assert "prior turn" in tools[tname]["description"]
+        assert "cwd" in tools[tname]["inputSchema"]["properties"]["root"]["description"]
+    call_res = responses[2]["result"]
+    assert call_res["isError"] is False
+    text = call_res["content"][0]["text"]
+    assert f"[DRY-RUN] Working Dir: {other_repo.resolve()}" in text
+    assert f"[DRY-RUN] Expected Output: {(pe_dir / 'grok_mcp_rel.md').resolve()}" in text

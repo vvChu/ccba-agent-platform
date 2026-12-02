@@ -689,3 +689,107 @@ def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
         "[DRY-RUN] Effective Chain: grok-4.7 -> claude-opus-5-5-high -> "
         "gemini-4-carbon-high -> gemini-4-hydrogen-xhigh" in out
     )
+
+
+def test_peer_dispatch_root_validation_and_relative_paths(tmp_path, capsys) -> None:
+    """Verify --root fails closed when invalid and resolves relative prompt/output paths."""
+    rc_bad = run_peer_dispatch_cli(
+        ["--prompt-file", "p.md", "--root", str(tmp_path / "missing_dir")]
+    )
+    assert rc_bad == 1
+    assert "[FAIL] Workspace root not found" in capsys.readouterr().err
+
+    repo = tmp_path / "other_spoke"
+    pe_dir = repo / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt = pe_dir / "prompt_grok_rel.md"
+    env = PeerPromptEnvelope(
+        request_id="req-root-rel-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="plan",
+        profile="audit_plan",
+        subject="Relative Root Dry Run",
+        timestamp="2026-12-02T21:40:00+07:00",
+        output_path=".md/peer_exchange/grok_rel.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Plan body", encoding="utf-8")
+
+    rc_ok = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            ".md/peer_exchange/prompt_grok_rel.md",
+            "-o",
+            ".md/peer_exchange/custom_out.md",
+            "--root",
+            str(repo),
+            "--dry-run",
+        ]
+    )
+    assert rc_ok == 0
+    out = capsys.readouterr().out
+    assert f"[DRY-RUN] Working Dir: {repo.resolve()}" in out
+    assert f"[DRY-RUN] Expected Output: {(pe_dir / 'custom_out.md').resolve()}" in out
+
+    # Infer workspace root automatically when --root is omitted and prompt is in .md/peer_exchange/
+    rc_inferred = run_peer_dispatch_cli(["--prompt-file", str(prompt), "--dry-run"])
+    assert rc_inferred == 0
+    assert f"[DRY-RUN] Working Dir: {repo.resolve()}" in capsys.readouterr().out
+
+
+def test_invoke_grok_cli_propagates_cwd_to_popen(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Popen receives cwd from explicit workspace_root or inferred repo, and omits it otherwise."""
+    import subprocess
+    from unittest.mock import MagicMock
+
+    from ccba_harness import peer as peer_mod
+
+    seen_cwds: list[str | None] = []
+
+    def fake_popen(cmd, **kwargs):
+        seen_cwds.append(kwargs.get("cwd"))
+        proc = MagicMock()
+        proc.poll.return_value = 0
+        proc.returncode = 0
+        out = kwargs["stdout"]
+        out.write("---\nrequest_id: req-cwd-001\nverdict: APPROVE\nsummary: ok\n---\nOK\n")
+        out.flush()
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(peer_mod, "extract_grok_session_telemetry", lambda *a, **k: None)
+    monkeypatch.setenv("CCBA_PEER_IGNORE_COOLDOWN", "1")
+
+    repo = tmp_path / "spoke_repo"
+    pe_dir = repo / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt_pe = pe_dir / "prompt_grok_cwd.md"
+    env = PeerPromptEnvelope(
+        request_id="req-cwd-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="audit_direct",
+        subject="CWD test",
+        timestamp="2026-12-02T21:40:00+07:00",
+        output_path=".md/peer_exchange/grok_cwd.md",
+    )
+    prompt_pe.write_text(render_prompt_header(env) + "Body", encoding="utf-8")
+    assert peer_mod.invoke_grok_cli(prompt_pe, model="grok-4.7") is True
+    assert seen_cwds == [str(repo.resolve())]
+
+    # Prompt outside .md/peer_exchange/ with workspace_root=None omits cwd for backward compat
+    flat_dir = tmp_path / "flat"
+    flat_dir.mkdir()
+    prompt_flat = flat_dir / "prompt_flat.md"
+    prompt_flat.write_text(render_prompt_header(env) + "Body", encoding="utf-8")
+    assert peer_mod.invoke_grok_cli(prompt_flat, model="grok-4.7") is True
+    assert seen_cwds == [str(repo.resolve()), None]
+
+    # Explicit workspace_root overrides flat prompt path
+    explicit_dir = tmp_path / "explicit_root"
+    explicit_dir.mkdir()
+    assert (
+        peer_mod.invoke_grok_cli(prompt_flat, model="grok-4.7", workspace_root=explicit_dir) is True
+    )
+    assert seen_cwds == [str(repo.resolve()), None, str(explicit_dir.resolve())]
