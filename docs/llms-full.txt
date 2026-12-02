@@ -6517,7 +6517,7 @@ python scripts/validate_skills.py --file .agents/skills/ccba-setup-skills/SKILL.
 <!-- SKILL 63/77: ccba-sharepoint-iac -->
 # ccba-sharepoint-iac
 
-> **Mô tả ngắn**: Quản trị hạ tầng SharePoint Online, Power Apps, Power Automate & M365 dạng mã nguồn (IaC). Hướng dẫn thiết kế List/View JSON schema, Canvas App (.pa.yaml), Code Apps, Adaptive Cards, bảo mật Dual-Zone và kiểm chứng phê duyệt BFS.
+> **Mô tả ngắn**: IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View/Form JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
 
 ---
 
@@ -6539,7 +6539,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py" --spoke . --sync-item ccba-sharepo
 | **Cổng Điều Hướng (Portal)** | 🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu |
 | **Phân Tầng Kiến Trúc (Tier)** | `Tier 2B (Kernel)` |
 | **Gói Bundle** | `_software` |
-| **Phương Thức Triệu Hồi** | User-invoked (Chỉ lệnh Slash Command) |
+| **Phương Thức Triệu Hồi** | Song song (Slash Command & Model Trigger) |
 | **Điểm Đánh Giá GPI (ADR-0057)** | `S=3.0 | K=2.0 | A=1.0 | P=1.0 (GPI: 12.00)` |
 
 ---
@@ -6547,7 +6547,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py" --spoke . --sync-item ccba-sharepo
 ## 2. Mục Đích & Rào Chắn Bất Biến (Defining Constraints)
 
 ### Mục Đích Hoạt Động
-Quản trị hạ tầng SharePoint Online, Power Apps, Power Automate & M365 dạng mã nguồn (IaC). Hướng dẫn thiết kế List/View JSON schema, Canvas App (.pa.yaml), Code Apps, Adaptive Cards, bảo mật Dual-Zone và kiểm chứng phê duyệt BFS.
+IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View/Form JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
 
 Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mực cho AI Agent và kỹ sư, đảm bảo tính tất định và khả năng tái lập trong toàn bộ vòng đời dự án.
 
