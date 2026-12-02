@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Máy Chủ `stdio` MCP `ccba-peer` Cho Điều Phối Ngang Hàng (`PR #974`)
-## Feat(harness): Bổ Sung `ccba-harness peer-mcp` Thuần Thư Viện Chuẩn Cho Điều Phối Peer Ngoài Sandbox Proxy
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Truyền `--root`/`cwd` Điều Phối Peer & Auto-Mirror Biên Bản Worktree (`PR #979`)
+## Fix(harness): Khắc Phục Lệch `cwd` Trên `ccba-peer` MCP / CLI & Tự Động Bảo Toàn Biên Bản Từ Linked `git worktree`
+
+> **Pull Request Đã Hợp Nhất:** [#979](https://github.com/vvChu/ccba-agent-platform/pull/979) (`87cd99ab`, `--squash --delete-branch`, hợp nhất `2026-12-03`) | **Branch:** `fix/peer-root-cwd-and-worktree-mirror` (`ab033958`, đã xóa local & remote) | **Base:** `f685229d`
+>
+> **Trạng thái chung:** ✅ **PR #979 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS, `11/11` package/script suites PASS (`ccba-harness` `847 passed`), `root-tests` `646 passed, 1 skipped` trong sandbox & `8/8` CI CHECKS PASS trên GitHub Actions (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 979` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`PUBLIC_API_SEAM`, `Tradeoff Card` hợp lệ), Peer Audits `82666a1a` (`APPROVE_PLAN`) & `c11ad90f` (`APPROVE`, Risk `1/5`), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#979`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Trạng Thái |
+| :--- | :--- | :--- | :---: |
+| **1. Root/CWD & Worktree Auto-Mirror** | [`_peer_sync.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_sync.py#L266-L373) | Bổ sung `resolve_explicit_workspace_root`, `resolve_path_against_root`, `infer_workspace_root_from_prompt`, `resolve_peer_cli_paths`, `resolve_main_worktree_root` (thuần stdlib đọc `.git` `gitdir:`/`commondir`) và `mirror_worktree_peer_artifacts` (copy nguyên tử có rào chắn `is_relative_to`, loại trừ `/tmp/peer_co_review_*` và `-o` ngoài `.md/peer_exchange/`). | Verified |
+| **2. Dispatch, Failover & Co-Review Seams** | [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L352-L609), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L249-L440), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py#L260-L379) | Truyền tùy chọn `workspace_root` / `cwd` xuống `subprocess.Popen` (chỉ gán khi non-`None` để giữ tương thích mock cố định), ưu tiên O(1) lookup theo `cwd` trong `_find_session_usage_file`, đồng bộ `resolve_path_against_root` cho `output_file` (`COND-IMPL-01`). | Verified |
+| **3. CLI Preflight, `peer-mcp` & Giao Thức** | [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py#L208-L595), [`_peer_auto_apply.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/_peer_auto_apply.py#L10-L279), [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py#L28-L115), [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md#L68-L86) | Giữ thân post-`parse_args` `<= 40` dòng (`21–22` dòng), in `[DRY-RUN] Working Dir: ...`, đồng bộ đường dẫn cho `--auto-apply`, và cập nhật `_INSTRUCTIONS`/`_TOOLS` về tách lượt `write_file` + truyền `root`. | Verified |
+| **4. Bộ Kiểm Thử Hồi Quy** | [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py#L694-L795), [`test_peer_co_review.py`](../../../packages/ccba-harness/tests/test_peer_co_review.py#L473-L540), [`test_peer_mcp.py`](../../../packages/ccba-harness/tests/test_peer_mcp.py#L389-L441), [`test_peer_runtime_hardening.py`](../../../packages/ccba-harness/tests/test_peer_runtime_hardening.py#L262-L360) | Kiểm chứng fail-closed `--root`, `Popen` `cwd`, co-review `workspace_root`, detect linked worktree so với submodule/bare repo, mirror nguyên tử và MCP `dry_run` với đường dẫn tương đối + `root`. | Verified |
+
+---
+
+## 2. Bằng Chứng Kiểm Chứng Pre-Release TRIHT & Hậu Hợp Nhất — PR `#979` (`ADR-0058` / `ADR-0067`)
+
+- **TRIHT Pre-Release (`Cổng 0.1–0.3` trên worktree `ab033958`):** `check_release_cleanliness.py --phase pre` & `--phase post` **PASS**; `11/11` package & script suites PASS (`ccba-ai`, `ccba-diagram`, `ccba-harness`, `ccba-legal-intel`, `ccba-maskara`, `ccba-notebooklm`, `ccba-ooxml`, `ccba-pdf-prep`, `ccba-qc-core`, `mdconverter`, `scripts`; `root-tests` đạt `646 passed, 1 skipped` trong sandbox trừ 2 test HTTP `127.0.0.1` bị proxy sandbox chặn, và `100%` xanh trên GitHub Actions CI Python 3.10–3.12).
+- **GitHub Actions, AI Review & Peer Audits:** `8/8` CI checks PASS (`Py 3.10/3.11/3.12`, `Deterministic Parity`, `Lint Markdown`, `Security & Privacy`, `Documentation Check`, `PR Danger Triage`); `audit_pr_comments.py --pr 979` Exit `0`; Pre-Impl `82666a1a` (`APPROVE_PLAN`, `0` Blocking) & Post-Impl `c11ad90f` (`APPROVE`, `0` Blocking, Risk `1/5`).
+- **Hậu Hợp Nhất trên `main @ 87cd99ab`:** Worktree `hub-wt-peer-root-cwd` và nhánh `fix/peer-root-cwd-and-worktree-mirror` đã xóa sạch local/remote; `compile_catalog.py --check` trả về `[OK]`.
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Phát Hành Máy Chủ `stdio` MCP `ccba-peer` Cho Điều Phối Ngang Hàng (`PR #974`)
+### Feat(harness): Bổ Sung `ccba-harness peer-mcp` Thuần Thư Viện Chuẩn Cho Điều Phối Peer Ngoài Sandbox Proxy
 
 > **Pull Request Đã Hợp Nhất:** [#974](https://github.com/vvChu/ccba-agent-platform/pull/974) (`92d0be04`, `--merge --delete-branch` theo `RULE-2.21`, hợp nhất `2026-12-02`) | **Branch:** `feat/peer-mcp-server` (`0c90d0fc`, đã xóa local & remote) | **Base:** `ffffadd7`
 >
