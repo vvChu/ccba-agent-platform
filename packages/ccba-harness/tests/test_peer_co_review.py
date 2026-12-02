@@ -468,3 +468,73 @@ def test_orchestrate_peer_co_review_unknown_profile_rejected(tmp_path: Path) -> 
             prompt_path=prompt_file,
             profiles=["invalid_prof_xyz"],
         )
+
+
+def test_peer_co_review_cli_root_and_worker_workspace_propagation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify peer-co-review resolves relative paths against --root and forwards workspace_root."""
+    rc_bad = run_peer_co_review_cli(
+        ["--prompt-file", "p.md", "--root", str(tmp_path / "missing_ws")]
+    )
+    assert rc_bad == 1
+    assert "[FAIL] Workspace root not found" in capsys.readouterr().err
+
+    repo = tmp_path / "co_spoke"
+    pe_dir = repo / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt = pe_dir / "prompt_grok_co.md"
+    env = PeerPromptEnvelope(
+        request_id="req-co-root-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        subject="Co-review root test",
+        timestamp="2026-12-02T21:40:00+07:00",
+        output_path=".md/peer_exchange/grok_co.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Review body", encoding="utf-8")
+
+    rc_dry = run_peer_co_review_cli(
+        [
+            "--prompt-file",
+            ".md/peer_exchange/prompt_grok_co.md",
+            "-o",
+            ".md/peer_exchange/consensus_out.md",
+            "--root",
+            str(repo),
+            "--dry-run",
+        ]
+    )
+    assert rc_dry == 0
+    out = capsys.readouterr().out
+    assert f"[DRY-RUN] Working Dir: {repo.resolve()}" in out
+    assert f"[DRY-RUN] Consensus Output: {(pe_dir / 'consensus_out.md').resolve()}" in out
+
+    seen_roots: list[Path | None] = []
+
+    def fake_invoke(prompt_path: Path, **kwargs: object) -> bool:
+        seen_roots.append(kwargs.get("workspace_root"))  # type: ignore[arg-type]
+        out_p = prompt_path.parent / f"grok_{kwargs['profile']}.md"
+        out_p.write_text(
+            render_verdict_header(
+                PeerVerdictBlock(request_id="req-co-root-001", verdict="APPROVE", summary="OK")
+            )
+            + "\nDone.\n",
+            encoding="utf-8",
+        )
+        return True
+
+    with patch("ccba_harness.peer.invoke_grok_cli", side_effect=fake_invoke):
+        rc_exec = run_peer_co_review_cli(
+            [
+                "--prompt-file",
+                ".md/peer_exchange/prompt_grok_co.md",
+                "--profiles",
+                "code_review",
+                "--root",
+                str(repo),
+            ]
+        )
+    assert rc_exec == 0
+    assert seen_roots == [repo.resolve()]

@@ -27,7 +27,9 @@ _TIERS = ["local", "gateway", "cloud"]
 _ENUM_SETS: dict[str, list[str]] = {"profile": _PROFILES, "preset": _PRESETS, "tier": _TIERS}
 _INSTRUCTIONS = (
     "CCBA Level-2 Peer Coordination MCP Server. Invoke peer_dispatch or peer_co_review "
-    "for structured audit handshakes outside shell egress proxies."
+    "for structured audit handshakes outside shell egress proxies. "
+    "Always finish write_file(prompt_file) in a prior turn before calling these tools, "
+    "and pass root for cross-repo or git-worktree runs so grok uses the target cwd."
 )
 
 FlagSpec = tuple[str, str, str, str]
@@ -48,7 +50,12 @@ _DISPATCH_SPECS: tuple[FlagSpec, ...] = (
     ("auto_apply", "--auto-apply", "bool", "Auto-apply anchor patch."),
     ("verify_preset", "--verify-preset", "preset", "Verification preset."),
     ("keep_backups", "--keep-backups", "bool", "Keep transaction backups."),
-    ("root", "--root", "str", "Workspace root directory."),
+    (
+        "root",
+        "--root",
+        "str",
+        "Workspace root directory (sets grok cwd and resolves relative paths).",
+    ),
 )
 
 _CO_REVIEW_SPECS: tuple[FlagSpec, ...] = (
@@ -64,7 +71,12 @@ _CO_REVIEW_SPECS: tuple[FlagSpec, ...] = (
     ("patch_file", "--patch-file", "str", "Explicit anchor patch path."),
     ("verify_preset", "--verify-preset", "preset", "Verification preset."),
     ("keep_backups", "--keep-backups", "bool", "Keep transaction backups."),
-    ("root", "--root", "str", "Workspace root directory."),
+    (
+        "root",
+        "--root",
+        "str",
+        "Workspace root directory (sets grok cwd and resolves relative paths).",
+    ),
 )
 
 
@@ -95,12 +107,18 @@ def _schema_for(specs: tuple[FlagSpec, ...]) -> dict[str, Any]:
 _TOOLS: list[dict[str, Any]] = [
     {
         "name": "peer_dispatch",
-        "description": "Level-2 Peer Agent Dispatcher (`ccba-harness peer-dispatch`).",
+        "description": (
+            "Level-2 Peer Agent Dispatcher (`ccba-harness peer-dispatch`). "
+            "Finish write_file(prompt_file) in a prior turn and pass root for cross-repo/worktree cwd."
+        ),
         "inputSchema": _schema_for(_DISPATCH_SPECS),
     },
     {
         "name": "peer_co_review",
-        "description": "Parallel multi-profile peer co-review (`ccba-harness peer-co-review`).",
+        "description": (
+            "Parallel multi-profile peer co-review (`ccba-harness peer-co-review`). "
+            "Finish write_file(prompt_file) in a prior turn and pass root for cross-repo/worktree cwd."
+        ),
         "inputSchema": _schema_for(_CO_REVIEW_SPECS),
     },
 ]

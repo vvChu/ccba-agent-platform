@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -213,10 +214,9 @@ def update_status_json(
         },
     }
     lock_path = status_file.with_name(f"{status_file.name}.lock")
+    payload = json.dumps(status_data, indent=2, ensure_ascii=False)
     with FileMutexLock(lock_path, timeout=5.0):
-        _peer_mod.atomic_write_text(
-            status_file, json.dumps(status_data, indent=2, ensure_ascii=False)
-        )
+        _peer_mod.atomic_write_text(status_file, payload)
 
 
 def update_live_summary(
@@ -261,3 +261,113 @@ def update_live_summary(
     lock_path = summary_file.with_name(f"{summary_file.name}.lock")
     with FileMutexLock(lock_path, timeout=5.0):
         _peer_mod.atomic_write_text(summary_file, "\n".join(lines) + "\n")
+
+
+def resolve_explicit_workspace_root(root_arg: str | Path | None) -> Path | None:
+    """Validates and resolves an explicit --root directory argument, failing closed if invalid."""
+    if root_arg is None or not str(root_arg).strip():
+        return None
+    root_path = Path(root_arg).expanduser().resolve()
+    if not root_path.is_dir():
+        raise ValueError(f"Workspace root not found or not a directory: {root_path}")
+    return root_path
+
+
+def resolve_path_against_root(raw_path: str | Path, root_path: Path | None) -> Path:
+    """Resolves a CLI path relative to root_path when not already absolute."""
+    p = Path(raw_path).expanduser()
+    if p.is_absolute() or root_path is None:
+        return p.resolve()
+    return (root_path / p).resolve()
+
+
+def infer_workspace_root_from_prompt(prompt_path: Path) -> Path | None:
+    """Infers workspace root when prompt_path resides in <repo>/.md/peer_exchange/."""
+    resolved = prompt_path.resolve()
+    if resolved.parent.name == "peer_exchange" and resolved.parent.parent.name == ".md":
+        candidate = resolved.parent.parent.parent
+        return candidate if candidate.is_dir() else None
+    return None
+
+
+def resolve_peer_cli_paths(
+    prompt_file: str,
+    output_file: str | None,
+    root_arg: str | None,
+    patch_file: str | None = None,
+) -> tuple[Path, Path | None, Path | None, Path | None]:
+    """Validates --root and resolves prompt, output, patch paths and effective workspace root."""
+    explicit_root = resolve_explicit_workspace_root(root_arg)
+    prompt_path = resolve_path_against_root(prompt_file, explicit_root)
+    output_path = resolve_path_against_root(output_file, explicit_root) if output_file else None
+    patch_path = resolve_path_against_root(patch_file, explicit_root) if patch_file else None
+    effective_root = explicit_root or infer_workspace_root_from_prompt(prompt_path)
+    return prompt_path, output_path, patch_path, effective_root
+
+
+def resolve_main_worktree_root(workspace_root: Path) -> Path | None:
+    """Detects a linked git worktree via pure-stdlib .git/commondir and returns main repo root."""
+    ws = workspace_root.resolve()
+    dot_git = ws / ".git"
+    if not dot_git.is_file():
+        return None
+    try:
+        lines = dot_git.read_text(encoding="utf-8").splitlines()
+        first = next((ln.strip() for ln in lines if ln.strip()), "")
+        if not first.lower().startswith("gitdir:"):
+            return None
+        raw_gitdir = first.split(":", 1)[1].strip()
+        gitdir = Path(raw_gitdir)
+        gitdir = (ws / gitdir).resolve() if not gitdir.is_absolute() else gitdir.resolve()
+        commondir_file = gitdir / "commondir"
+        if not commondir_file.is_file():
+            return None
+        raw_common = commondir_file.read_text(encoding="utf-8").strip()
+        common_path = Path(raw_common)
+        main_git_dir = (
+            (gitdir / common_path).resolve()
+            if not common_path.is_absolute()
+            else common_path.resolve()
+        )
+    except (OSError, UnicodeDecodeError):
+        return None
+    if main_git_dir.name != ".git" or not (main_git_dir / "worktrees").is_dir():
+        return None
+    main_root = main_git_dir.parent.resolve()
+    return main_root if main_root.is_dir() and main_root != ws else None
+
+
+def mirror_worktree_peer_artifacts(
+    workspace_root: Path | None, prompt_path: Path, output_file: Path
+) -> Path | None:
+    """Best-effort atomic mirror of worktree peer artifacts to the main repo .md/peer_exchange/."""
+    if workspace_root is None:
+        return None
+    ws = workspace_root.resolve()
+    main_root = resolve_main_worktree_root(ws)
+    if main_root is None:
+        return None
+    wt_exchange = (ws / ".md" / "peer_exchange").resolve()
+    if prompt_path.resolve().parent != wt_exchange:
+        return None
+    main_exchange = (main_root / ".md" / "peer_exchange").resolve()
+    if not main_exchange.is_relative_to(main_root):
+        return None
+    try:
+        from . import peer as _peer_mod
+
+        main_exchange.mkdir(parents=True, exist_ok=True)
+        sources = [p for p in (prompt_path,) if p.is_file()]
+        if output_file.is_file() and output_file.resolve().parent == wt_exchange:
+            sources.append(output_file)
+        for src in sources:
+            dest = main_exchange / src.name
+            if src.resolve() != dest.resolve():
+                _peer_mod.atomic_write_bytes(dest, src.read_bytes())
+        _peer_mod._sync_if_peer_exchange_dir(main_exchange)
+        return main_exchange
+    except OSError as exc:
+        sys.stderr.write(
+            f"[WARN] Failed to mirror worktree peer artifacts to {main_exchange}: {exc}\n"
+        )
+        return None

@@ -247,9 +247,12 @@ def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> str:
 
 
 def _load_validated_envelope(
-    prompt_path: Path, output_file: str | Path | None
+    prompt_path: Path,
+    output_file: str | Path | None,
+    workspace_root: Path | None = None,
 ) -> tuple[str, Any, Path] | None:
     """Read prompt markdown, validate YAML envelope, and resolve target output path."""
+    from ._peer_sync import resolve_path_against_root
     from .peer import parse_envelope_from_md, safe_read_and_hash
 
     content, _ = safe_read_and_hash(prompt_path)
@@ -260,11 +263,41 @@ def _load_validated_envelope(
         )
         return None
     target_out = (
-        Path(output_file).resolve()
+        resolve_path_against_root(output_file, workspace_root)
         if output_file
         else (prompt_path.parent / Path(envelope.output_path).name)
     )
     return (content or ""), envelope, target_out
+
+
+def _select_dispatch_candidates(
+    raw_cands: list[str],
+    *,
+    prompt_bytes: int | None,
+    explicit_model: bool,
+    eff_resume: str | None,
+    cwd: Path | None,
+) -> list[str]:
+    """Applies local size guard, logs cooldowns, filters candidates, and applies sticky affinity."""
+    sized = _apply_local_size_guard(
+        raw_cands,
+        prompt_bytes=prompt_bytes,
+        explicit_model=explicit_model,
+        resume_session_id=eff_resume,
+        cwd=cwd,
+    )
+    _emit_cooldown_logs(sized, explicit_model=explicit_model)
+    cands = filter_candidates_for_dispatch(
+        raw_cands,
+        prompt_bytes=prompt_bytes,
+        explicit_model=explicit_model,
+        resume_session_id=eff_resume,
+        cwd=cwd,
+    )
+    selected, _ = apply_session_sticky_affinity(
+        cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd
+    )
+    return selected
 
 
 def prepare_invoke_context(
@@ -278,12 +311,13 @@ def prepare_invoke_context(
     resume_session_id: str | None,
     fork_session: bool | None,
     output_file: str | Path | None,
+    workspace_root: Path | None = None,
 ) -> tuple[Path, dict[str, Any], list[str], str] | None:
     """Validate prompt envelope and resolve target path, CLI options, and filtered candidates."""
     from .peer import DEFAULT_GROK_SPEC, PROFILE_SPECS
     from .peer import _resolve_grok_profile_options, _resolve_target_models
 
-    if not (loaded := _load_validated_envelope(prompt_path, output_file)):
+    if not (loaded := _load_validated_envelope(prompt_path, output_file, workspace_root)):
         return None
     content, envelope, target_out = loaded
     eff_prof = str(profile or envelope.profile or "").strip() or None
@@ -303,14 +337,13 @@ def prepare_invoke_context(
     p_bytes = len(content.encode("utf-8")) if content else None
     exp, eff_resume = bool(model), opts.get("resume_session_id")
     _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
-    sized = _apply_local_size_guard(
-        raw_cands, prompt_bytes=p_bytes, explicit_model=exp, resume_session_id=eff_resume
+    cands = _select_dispatch_candidates(
+        raw_cands,
+        prompt_bytes=p_bytes,
+        explicit_model=exp,
+        eff_resume=eff_resume,
+        cwd=workspace_root,
     )
-    _emit_cooldown_logs(sized, explicit_model=exp)
-    cands = filter_candidates_for_dispatch(
-        raw_cands, prompt_bytes=p_bytes, explicit_model=exp, resume_session_id=eff_resume
-    )
-    cands, _ = apply_session_sticky_affinity(cands, eff_resume, explicit_model=exp, emit_log=True)
     return target_out, opts, cands, str(spec.get("model") or "")
 
 
@@ -323,14 +356,19 @@ def _resolve_session_root(session_root: Path | None = None) -> Path | None:
     return None if os.getenv("PYTEST_CURRENT_TEST") else (Path.home() / ".grok" / "sessions")
 
 
-def _find_session_usage_file(root: Path, session_id: str) -> Path | None:
-    """Locate <session_id>/usage.json via direct encoded-cwd lookup first, then sorted rglob."""
-    try:
-        direct = root / _url_quote(str(Path.cwd()), safe="") / session_id / "usage.json"
-        if direct.is_file():
-            return direct
-    except OSError:
-        pass
+def _find_session_usage_file(root: Path, session_id: str, cwd: Path | None = None) -> Path | None:
+    """Locate <session_id>/usage.json via encoded-cwd O(1) lookup first, then sorted rglob."""
+    probes: list[Path] = []
+    for candidate in (cwd, Path.cwd()):
+        if candidate is not None and candidate not in probes:
+            probes.append(candidate)
+    for probe in probes:
+        try:
+            direct = root / _url_quote(str(probe), safe="") / session_id / "usage.json"
+            if direct.is_file():
+                return direct
+        except OSError:
+            pass
     try:
         for p in sorted(root.rglob(f"{session_id}/usage.json")):
             if p.is_file():
@@ -341,7 +379,7 @@ def _find_session_usage_file(root: Path, session_id: str) -> Path | None:
 
 
 def _load_session_usage_data(
-    session_id: str | None, session_root: Path | None = None
+    session_id: str | None, session_root: Path | None = None, cwd: Path | None = None
 ) -> dict[str, Any] | None:
     """Load parsed usage.json payload for a prior Grok session, returning None if absent/invalid."""
     sid = str(session_id or "").strip()
@@ -350,7 +388,7 @@ def _load_session_usage_data(
     root = _resolve_session_root(session_root)
     if root is None or not root.is_dir():
         return None
-    usage_path = _find_session_usage_file(root, sid)
+    usage_path = _find_session_usage_file(root, sid, cwd=cwd)
     if usage_path is None:
         return None
     try:
@@ -361,10 +399,10 @@ def _load_session_usage_data(
 
 
 def resolve_parent_session_model(
-    session_id: str | None, session_root: Path | None = None
+    session_id: str | None, session_root: Path | None = None, cwd: Path | None = None
 ) -> str | None:
     """Read primaryModelId from a parent session's usage.json, returning None if absent/invalid."""
-    data = _load_session_usage_data(session_id, session_root=session_root)
+    data = _load_session_usage_data(session_id, session_root=session_root, cwd=cwd)
     if data is None:
         return None
     turns = data.get("turns")
@@ -379,10 +417,10 @@ def resolve_parent_session_model(
 
 
 def estimate_parent_session_context_tokens(
-    session_id: str | None, session_root: Path | None = None
+    session_id: str | None, session_root: Path | None = None, cwd: Path | None = None
 ) -> int | None:
     """Estimate latest-turn context tokens from parent session usage.json (fail-open None)."""
-    data = _load_session_usage_data(session_id, session_root=session_root)
+    data = _load_session_usage_data(session_id, session_root=session_root, cwd=cwd)
     if data is None:
         return None
     turns = data.get("turns")
@@ -423,12 +461,13 @@ def apply_session_sticky_affinity(
     explicit_model: bool,
     session_root: Path | None = None,
     emit_log: bool = False,
+    cwd: Path | None = None,
 ) -> tuple[list[str], str | None]:
     """Promote cross-family Tier 1-2 parent session model to the front of candidates on resume."""
     sid = str(resume_session_id or "").strip()
     if explicit_model or not sid or len(candidates) <= 1:
         return list(candidates), None
-    parent_model = resolve_parent_session_model(sid, session_root=session_root)
+    parent_model = resolve_parent_session_model(sid, session_root=session_root, cwd=cwd)
     if not parent_model or is_same_family_model(parent_model) or is_local_model(parent_model):
         return list(candidates), None
     matched = _match_sticky_candidate(parent_model, candidates)
@@ -511,6 +550,7 @@ def _apply_local_size_guard(
     explicit_model: bool,
     resume_session_id: str | None = None,
     session_root: Path | None = None,
+    cwd: Path | None = None,
 ) -> list[str]:
     """Drop local models when prompt bytes or resumed parent context exceed local safety limits."""
     if not candidates or explicit_model:
@@ -526,7 +566,7 @@ def _apply_local_size_guard(
         )
         if max_resume_tokens > 0:
             est = estimate_parent_session_context_tokens(
-                resume_session_id, session_root=session_root
+                resume_session_id, session_root=session_root, cwd=cwd
             )
             over_resume = est is not None and est > max_resume_tokens
     if over_prompt or over_resume:
@@ -568,6 +608,7 @@ def filter_candidates_for_dispatch(
     now: float | None = None,
     resume_session_id: str | None = None,
     session_root: Path | None = None,
+    cwd: Path | None = None,
 ) -> list[str]:
     """Filter candidate models by prompt/resume size guards and active cooldowns."""
     sized = _apply_local_size_guard(
@@ -576,6 +617,7 @@ def filter_candidates_for_dispatch(
         explicit_model=explicit_model,
         resume_session_id=resume_session_id,
         session_root=session_root,
+        cwd=cwd,
     )
     if not sized or explicit_model or is_cooldown_ignored():
         return sized

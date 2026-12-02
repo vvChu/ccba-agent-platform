@@ -162,6 +162,7 @@ def _resolve_dry_run_chain_and_lines(
     content: str | None,
     explicit_model: bool,
     eff_resume: str | None,
+    cwd: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Resolve effective dry-run candidate chain (size-guard, cooldown, sticky) and diagnostic lines."""
     from ccba_harness._peer_failover import (
@@ -177,13 +178,14 @@ def _resolve_dry_run_chain_and_lines(
         prompt_bytes=p_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
+        cwd=cwd,
     )
     dropped = [m for m in models if m not in sized]
     cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
     active_cd = [(m, cooldowns[m]) for m in sized if m in cooldowns]
     effective = [m for m in sized if m not in cooldowns] or sized
     effective, sticky_model = apply_session_sticky_affinity(
-        effective, eff_resume, explicit_model=explicit_model, emit_log=False
+        effective, eff_resume, explicit_model=explicit_model, emit_log=False, cwd=cwd
     )
     if not dropped and not active_cd and not sticky_model:
         return effective, []
@@ -203,7 +205,38 @@ def _resolve_dry_run_chain_and_lines(
     return effective, lines
 
 
-def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
+def _emit_dispatch_dry_run_lines(
+    active_profile: str | None,
+    model: str,
+    models: list[str],
+    filter_lines: list[str],
+    max_turns: Any,
+    out_p: Path,
+    workspace_root: Path | None,
+    cmd: list[str],
+) -> int:
+    """Prints formatted dry-run lines for peer-dispatch."""
+    lines = [
+        f"[DRY-RUN] Profile: {active_profile}",
+        f"[DRY-RUN] Model: {model}",
+        f"[DRY-RUN] Fallback Chain: {' -> '.join(models)}",
+        *filter_lines,
+        f"[DRY-RUN] Max Turns: {max_turns}",
+        f"[DRY-RUN] Expected Output: {out_p}",
+        f"[DRY-RUN] Working Dir: {workspace_root or Path.cwd()}",
+        f"[DRY-RUN] Command: {' '.join(cmd)}",
+    ]
+    print("\n".join(lines))
+    return 0
+
+
+def _print_dispatch_dry_run(
+    prompt_path: Path,
+    args: argparse.Namespace,
+    *,
+    output_path: Path | None = None,
+    workspace_root: Path | None = None,
+) -> int:
     """Resolves profile options via shared peer helpers and prints dry-run summary."""
     from ccba_harness import peer as _peer
     from ccba_harness._peer_failover import _check_signoff_triage_tags
@@ -227,7 +260,7 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     )
     _check_signoff_triage_tags(prompt_path, content or "", eff_prof, opts.get("resume_session_id"))
     effective, filter_lines = _resolve_dry_run_chain_and_lines(
-        models, content, bool(args.model), opts.get("resume_session_id")
+        models, content, bool(args.model), opts.get("resume_session_id"), cwd=workspace_root
     )
     model = effective[0] if effective else models[0]
     cmd_kw = {k: v for k, v in opts.items() if k != "timeout"}
@@ -236,16 +269,10 @@ def _print_dispatch_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
     )
     out_arg = getattr(args, "output_file", None)
     out_name = Path(envelope.output_path).name if envelope and envelope.output_path else "stdout"
-    out_p = Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name)
-    print(f"[DRY-RUN] Profile: {active_profile}")
-    print(f"[DRY-RUN] Model: {model}")
-    print(f"[DRY-RUN] Fallback Chain: {' -> '.join(models)}")
-    for line in filter_lines:
-        print(line)
-    print(f"[DRY-RUN] Max Turns: {opts['max_turns']}")
-    print(f"[DRY-RUN] Expected Output: {out_p}")
-    print(f"[DRY-RUN] Command: {' '.join(cmd)}")
-    return 0
+    out_p = output_path or (Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name))
+    return _emit_dispatch_dry_run_lines(
+        active_profile, model, models, filter_lines, opts["max_turns"], out_p, workspace_root, cmd
+    )
 
 
 def run_peer_dispatch_cli(args_list: Sequence[str] | None = None) -> int:
@@ -370,42 +397,27 @@ def run_peer_dispatch_cli(args_list: Sequence[str] | None = None) -> int:
     )
 
     args = parser.parse_args(args_list)
-    prompt_path = Path(args.prompt_file).resolve()
+    from ccba_harness._peer_sync import resolve_peer_cli_paths
+
+    try:
+        prompt_path, output_path, _patch, eff_root = resolve_peer_cli_paths(
+            args.prompt_file, args.output_file, args.root
+        )
+    except ValueError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 1
     if not prompt_path.exists():
         print(f"[FAIL] Prompt file not found: {prompt_path}", file=sys.stderr)
         return 1
     if args.dry_run:
-        return _print_dispatch_dry_run(prompt_path, args)
-
-    from ccba_harness.peer import invoke_grok_cli
-
-    ok = invoke_grok_cli(
-        prompt_path=prompt_path,
-        model=args.model,
-        profile=args.profile,
-        tier=args.tier,
-        max_turns=args.max_turns,
-        timeout=args.timeout,
-        worktree=args.worktree,
-        no_tools=args.no_tools,
-        resume_session_id=args.resume_session_id,
-        fork_session=args.fork_session,
-        output_file=args.output_file,
-    )
-    if not ok:
-        print("[FAIL] Peer dispatch failed or returned invalid verdict.", file=sys.stderr)
-        return 1
-    if args.auto_apply:
-        from ._peer_auto_apply import handle_peer_dispatch_auto_apply
-
-        return handle_peer_dispatch_auto_apply(
-            prompt_path, args.root, args.verify_preset, args.keep_backups, args.profile
+        return _print_dispatch_dry_run(
+            prompt_path, args, output_path=output_path, workspace_root=eff_root
         )
-    print("[OK] Peer dispatch completed successfully with valid verdict.")
-    _print_dispatch_verdict_summary(
-        prompt_path, args.output_file, profile=args.profile, model=args.model
+    from ._peer_auto_apply import execute_peer_dispatch_cli
+
+    return execute_peer_dispatch_cli(
+        prompt_path, output_path, eff_root, args, _print_dispatch_verdict_summary
     )
-    return 0
 
 
 def _print_dispatch_verdict_summary(
@@ -456,7 +468,13 @@ def _print_dispatch_verdict_summary(
     )
 
 
-def _print_co_review_dry_run(prompt_path: Path, args: argparse.Namespace) -> int:
+def _print_co_review_dry_run(
+    prompt_path: Path,
+    args: argparse.Namespace,
+    *,
+    output_path: Path | None = None,
+    workspace_root: Path | None = None,
+) -> int:
     """Prints planned co-review execution summary for --dry-run."""
     from ccba_harness.peer import PROFILE_SPECS, parse_envelope_from_md, safe_read_and_hash
 
@@ -471,10 +489,15 @@ def _print_co_review_dry_run(prompt_path: Path, args: argparse.Namespace) -> int
         timeout = args.timeout if args.timeout is not None else spec.get("timeout", 180.0)
         print(f"  - Profile: {p:12s} | Model: {model:20s} | Timeout: {timeout}s")
     out_target = (
-        Path(args.output_file)
-        if args.output_file
-        else prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
+        output_path
+        if output_path is not None
+        else (
+            Path(args.output_file)
+            if args.output_file
+            else prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
+        )
     )
+    print(f"[DRY-RUN] Working Dir: {workspace_root or Path.cwd()}")
     print(f"[DRY-RUN] Consensus Output: {out_target}")
     return 0
 
@@ -507,7 +530,12 @@ def _render_co_review_cli_result(report: Any, as_json: bool) -> int:
     return 1
 
 
-def _validate_co_review_preconditions(prompt_path: Path, args: argparse.Namespace) -> bool:
+def _validate_co_review_preconditions(
+    prompt_path: Path,
+    args: argparse.Namespace,
+    *,
+    patch_path: Path | None = None,
+) -> bool:
     """Validates prompt existence and --auto-apply patch-file requirement before co-review."""
     if not prompt_path.exists():
         print(f"[FAIL] Prompt file not found: {prompt_path}", file=sys.stderr)
@@ -519,9 +547,9 @@ def _validate_co_review_preconditions(prompt_path: Path, args: argparse.Namespac
                 file=sys.stderr,
             )
             return False
-        patch_path = Path(args.patch_file).resolve()
-        if not patch_path.exists():
-            print(f"[FAIL] Specified patch file not found: {patch_path}", file=sys.stderr)
+        resolved_patch = patch_path if patch_path is not None else Path(args.patch_file).resolve()
+        if not resolved_patch.exists():
+            print(f"[FAIL] Specified patch file not found: {resolved_patch}", file=sys.stderr)
             return False
     return True
 
@@ -610,44 +638,26 @@ def run_peer_co_review_cli(args_list: Sequence[str] | None = None) -> int:
     )
 
     args = parser.parse_args(args_list)
-    prompt_path = Path(args.prompt_file).resolve()
-    if not _validate_co_review_preconditions(prompt_path, args):
+    from ccba_harness._peer_sync import resolve_peer_cli_paths
+
+    try:
+        prompt_path, output_path, patch_path, eff_root = resolve_peer_cli_paths(
+            args.prompt_file, args.output_file, args.root, args.patch_file
+        )
+    except ValueError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 1
+    if not _validate_co_review_preconditions(prompt_path, args, patch_path=patch_path):
         return 1
     if args.dry_run:
-        return _print_co_review_dry_run(prompt_path, args)
+        return _print_co_review_dry_run(
+            prompt_path, args, output_path=output_path, workspace_root=eff_root
+        )
+    from ._peer_auto_apply import execute_co_review_cli
 
-    from ccba_harness.peer import orchestrate_peer_co_review
-
-    output_path = Path(args.output_file).resolve() if args.output_file else None
-    report = orchestrate_peer_co_review(
-        prompt_path=prompt_path,
-        profiles=args.profiles,
-        output_file=output_path,
-        max_workers=args.max_workers,
-        timeout=args.timeout,
-        worktree=args.worktree,
+    return execute_co_review_cli(
+        prompt_path, output_path, patch_path, eff_root, args, _render_co_review_cli_result
     )
-    if report is None:
-        print(
-            "[FAIL] Failed to orchestrate peer co-review: prompt is unreadable.",
-            file=sys.stderr,
-        )
-        return 1
-
-    exit_code = _render_co_review_cli_result(report, args.json)
-    if args.auto_apply:
-        from ._peer_auto_apply import handle_peer_co_review_auto_apply
-
-        return handle_peer_co_review_auto_apply(
-            prompt_path=prompt_path,
-            output_path=output_path,
-            report=report,
-            patch_file=args.patch_file,
-            root=args.root,
-            verify_preset=args.verify_preset,
-            keep_backups=args.keep_backups,
-        )
-    return exit_code
 
 
 def _emit_patch_cli_error(err_msg: str, as_json: bool) -> int:

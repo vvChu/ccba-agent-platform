@@ -257,3 +257,103 @@ def test_run_sync_cycle_cross_process_file_lock(tmp_path: Path) -> None:
     # .bridge_cache.json and status.json are created
     assert (peer_dir / ".bridge_cache.json").exists()
     assert (peer_dir / "status.json").exists()
+
+
+def _make_linked_worktree(tmp_path: Path, *, relative_gitdir: bool = False) -> tuple[Path, Path]:
+    """Creates a simulated main git repo and linked worktree directory layout."""
+    main_repo = tmp_path / "main_repo"
+    wt_repo = tmp_path / "wt_feature"
+    wt_gitdir = main_repo / ".git" / "worktrees" / "wt_feature"
+    wt_gitdir.mkdir(parents=True)
+    wt_repo.mkdir(parents=True)
+    (wt_gitdir / "commondir").write_text("../..\r\n", encoding="utf-8")
+    gitdir_val = "../main_repo/.git/worktrees/wt_feature" if relative_gitdir else str(wt_gitdir)
+    (wt_repo / ".git").write_text(f"gitdir: {gitdir_val}\r\n", encoding="utf-8")
+    return main_repo, wt_repo
+
+
+def test_resolve_main_worktree_root_variants(tmp_path: Path) -> None:
+    """Verify linked worktree detection vs normal repo, submodule, bare repo, and non-git dir."""
+    from ccba_harness._peer_sync import resolve_main_worktree_root
+
+    main_repo, wt_abs = _make_linked_worktree(tmp_path, relative_gitdir=False)
+    assert resolve_main_worktree_root(wt_abs) == main_repo.resolve()
+    assert resolve_main_worktree_root(main_repo) is None
+
+    _, wt_rel = _make_linked_worktree(tmp_path / "rel_case", relative_gitdir=True)
+    assert resolve_main_worktree_root(wt_rel) == (tmp_path / "rel_case" / "main_repo").resolve()
+
+    submod = tmp_path / "submod"
+    (main_repo / ".git" / "modules" / "submod").mkdir(parents=True)
+    submod.mkdir()
+    (submod / ".git").write_text(f"gitdir: {main_repo / '.git' / 'modules' / 'submod'}\n")
+    assert resolve_main_worktree_root(submod) is None
+
+    bare_wt = tmp_path / "bare_wt"
+    bare_wt.mkdir()
+    bare_git = tmp_path / "bare.git" / "worktrees" / "w1"
+    bare_git.mkdir(parents=True)
+    (bare_git / "commondir").write_text("../..\n")
+    (bare_wt / ".git").write_text(f"gitdir: {bare_git}\n")
+    assert resolve_main_worktree_root(bare_wt) is None
+    assert resolve_main_worktree_root(tmp_path / "non_git") is None
+
+
+def test_mirror_worktree_peer_artifacts_and_guards(tmp_path: Path) -> None:
+    """Verify worktree peer artifacts mirror to main repo while /tmp and traversal are skipped."""
+    from ccba_harness._peer_sync import mirror_worktree_peer_artifacts
+    from ccba_harness.peer import PeerPromptEnvelope, render_prompt_header
+
+    main_repo, wt_repo = _make_linked_worktree(tmp_path)
+    wt_pe = wt_repo / ".md" / "peer_exchange"
+    wt_pe.mkdir(parents=True)
+    prompt = wt_pe / "prompt_grok_wt_mirror.md"
+    out = wt_pe / "grok_wt_mirror.md"
+    env = PeerPromptEnvelope(
+        request_id="req-wt-mirror-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        subject="WT Mirror",
+        timestamp="2026-12-02T21:40:00+07:00",
+        output_path=".md/peer_exchange/grok_wt_mirror.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Prompt body", encoding="utf-8")
+    out.write_text("---\nrequest_id: req-wt-mirror-001\nverdict: APPROVE\nsummary: ok\n---\nOK\n")
+
+    mirrored = mirror_worktree_peer_artifacts(wt_repo, prompt, out)
+    main_pe = (main_repo / ".md" / "peer_exchange").resolve()
+    assert mirrored == main_pe
+    assert (main_pe / prompt.name).read_text(encoding="utf-8") == prompt.read_text(encoding="utf-8")
+    assert (main_pe / out.name).read_text(encoding="utf-8") == out.read_text(encoding="utf-8")
+    assert (main_pe / "status.json").is_file()
+
+    # /tmp co-review worker prompts must NOT be mirrored
+    tmp_prompt = tmp_path / "peer_co_review_tmp" / "prompt_code_review.md"
+    tmp_prompt.parent.mkdir()
+    tmp_prompt.write_text("temp", encoding="utf-8")
+    assert mirror_worktree_peer_artifacts(wt_repo, tmp_prompt, out) is None
+
+    # External -o outside <wt>/.md/peer_exchange/ must NOT be copied to main ledger
+    ext_out = tmp_path / "external_out.md"
+    ext_out.write_text("scratch", encoding="utf-8")
+    mirror_worktree_peer_artifacts(wt_repo, prompt, ext_out)
+    assert not (main_pe / "external_out.md").exists()
+
+
+def test_find_session_usage_file_prefers_cwd_hint(tmp_path: Path) -> None:
+    """Verify _find_session_usage_file probes cwd hint ahead of Path.cwd() and rglob."""
+    from urllib.parse import quote
+
+    from ccba_harness._peer_failover import _find_session_usage_file
+
+    sess_root = tmp_path / "sessions"
+    sid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    target_ws = tmp_path / "spoke_ws"
+    target_ws.mkdir()
+    usage = sess_root / quote(str(target_ws), safe="") / sid / "usage.json"
+    usage.parent.mkdir(parents=True)
+    usage.write_text('{"session": {"primaryModelId": "grok-4.7"}}', encoding="utf-8")
+
+    with patch.object(Path, "rglob", side_effect=AssertionError("rglob should not run")):
+        assert _find_session_usage_file(sess_root, sid, cwd=target_ws) == usage
