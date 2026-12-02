@@ -5,7 +5,7 @@ description: Quản trị hạ tầng SharePoint Online, Power Apps, Power Autom
   Code Apps, Adaptive Cards, bảo mật Dual-Zone và kiểm chứng phê duyệt BFS.
 disable-model-invocation: true
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   author: "CCBA Hub"
 bundle: _software
 scope: universal
@@ -157,6 +157,7 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 
 Áp dụng triết lý **3-Tier Progression of Attention** (chi tiết đặc tả kỹ thuật nằm ở 2 tệp M365 Level 3 bên dưới):
 - **SharePoint List Formatting:** `commandBarProps` ẩn nút nhiễu, `customCardProps` mở proximity card, `customRowAction` chạy Flow (`executeFlow`).
+- **Form JSON & Field Validation:** `bodyJSONFormatter` dùng Display Name + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` gửi chuỗi `=` thô qua REST `MERGE`, và bảo vệ blank-state trên `NewForm` (chi tiết mục 2.3 tệp Level 3).
 - **Power Apps Canvas (`.pa.yaml`) & Code Apps:** Standard connectors bảo vệ quota `40.000 PPR/24h`; chỉ dùng hàm delegable (`Filter`/`StartsWith`/`Sort`) trên cột `"Indexed": true` (<= 20/bảng), cấm `Search`/`Lower` trong `Filter`.
 - **Power Automate & Adaptive Cards:** Dùng `"type": "OpenApiConnection"` qua Connection References (cấm `ApiConnection`/`Invoker` — `SLOP-09`); tối đa 5 trường Tier 1, ẩn bảng chi tiết qua `Action.ToggleVisibility`.
 - **Viva Connections ACEs, SPFx, Purview & Modern Search:** Đóng gói zero-Node (`WebPart`), `Purview Retention Label` cho `A1 - Published`, và Modern Search v4 vượt ngưỡng 5.000 items.
@@ -166,6 +167,7 @@ Khi làm việc trên Spoke (`IDOP-CCBA-WAY`) hoặc đối soát hợp đồng 
 - [ ] Số cột `"Indexed": true` <= 20/bảng, không lập chỉ mục `NON_INDEXABLE_COLUMN_TYPES`, `TermSet.Name` tồn tại trong `taxonomy/`.
 - [ ] Không có Attachment/Binary hay `FORBIDDEN_SHARING_MARKERS` (`10` markers — `SLOP-09`); tệp trỏ về `Documents/iOPS/` hoặc `Documents/iCDE/` qua `driveId` + `itemId`.
 - [ ] `Submissions`/`ApprovalNodes` pass BFS Liveness + `IBST_Gateway_Review`; Power Fx delegable 100%; Flow dùng `OpenApiConnection` + Trigger Condition; OneDrive & App Catalog (`ClientComponentManifest`, SHA-256) pass kiểm toán 2 mặt phẳng.
+- [ ] `bodyJSONFormatter` không trùng Display Name, cột plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`), `ClientValidationFormula` gửi chuỗi `=` thô qua REST `MERGE`, và mọi biểu thức `NewForm` có blank-state guard + tách `OOB_FORM_READONLY_FIELDS`.
 
 ---
 

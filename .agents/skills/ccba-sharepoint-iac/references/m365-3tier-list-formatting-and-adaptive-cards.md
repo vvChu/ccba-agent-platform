@@ -120,8 +120,16 @@ Instead of forcing users to open the full SharePoint side form (`dispform.aspx`)
 }
 ```
 
-### 2.3. Tier 3 — Form Layout Sections (`headerJSON`, `bodyJSON`, `footerJSON`)
+### 2.3. Tier 3 — Form Layout Sections (`headerJSON`, `bodyJSON`, `footerJSON`) & Field Validation
 When an operator opens an item for editing, group fields into progressive logical sections (`Thông tin Định danh`, `Phân bổ & Hạn mức`, `Cổng Phê duyệt Phòng Tổng hợp`) using SharePoint Form JSON configuration rather than exposing a flat 30-field vertical list.
+1. **`bodyJSONFormatter` Display Names & CSOM `SetShowIn*Form(false)` Hiding:**
+   - `bodyJSONFormatter` resolves `sections[].fields[]` strictly by **Display Name** (never `InternalName`); run a preflight check rejecting duplicate Display Names across list fields so SharePoint never silently drops sections.
+   - To hide internal/plumbing columns from New/Edit/Display forms without turning them into invisible system columns, keep `Hidden=false` (distinct from the hidden multi-line `Note` map column in `SKILL.md` §1) and invoke CSOM `SetShowInNewForm(false)`, `SetShowInEditForm(false)`, `SetShowInDisplayForm(false)` followed by `<Method Name="Update"/>` against `/_vti_bin/client.svc/ProcessQuery` (`Accept: application/json`, `Content-Type: text/xml`). Read back `SchemaXml` (`ShowInNewForm="FALSE"`, etc.) to confirm mutation.
+2. **REST `MERGE` `SP.Field.ClientValidationFormula` vs. CSOM XML Formatter Transport:**
+   - For `SP.Field.ClientValidationFormula` / `ClientValidationMessage`, send the raw Excel-style `=` string directly via the SharePoint `SP.Field` REST `MERGE` endpoint (`X-HTTP-Method: MERGE`). Never pass `=` formulas through JSON custom-formatter escapers (`encode_json_for_sp_custom_formatter` in IDOP) because `\u0026`/`\u003c` escaping corrupts formula syntax.
+   - By contrast, any JSON formatter payload embedded inside a CSOM XML envelope (`headerJSONFormatter`, `bodyJSONFormatter`, `footerJSONFormatter`, or `View.CustomFormatter` — including `NewForm` guards containing `<` or `&&`) MUST still escape `&` $\to$ `\u0026` and `<` $\to$ `\u003c` per §4 item 4.
+3. **`NewForm` Blank-State Guards & `OOB_FORM_READONLY_FIELDS` Isolation:**
+   - Guard blank `NewForm` states explicitly: when a `Choice` column has no `Default`, use positive `==` disjunctions (never `!= 'Done'`) so blank items do not falsely trigger alerts; guard `@now` date comparisons with `toString([$Date]) != '' && Number([$Date]) > 0 && Number([$Date]) < Number(@now)`; compare `@me` on single-`User` columns via `toLowerCase(toString([$Col.email])) == toLowerCase(@me)`; hide the Footer Audit Strip on `NewForm` with `toString([$ID]) == ''`; and exclude `OOB_FORM_READONLY_FIELDS` (e.g., `Title`, `Author`, `Editor`, `Created`, `Modified`) from field-validation PATCH loops.
 
 ---
 

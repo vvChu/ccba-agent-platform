@@ -503,8 +503,8 @@ def _find_indented_block_end(norm_text: str, line_end: int) -> int:
 
 
 def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) -> str | None:
-    """Insert a new rule bullet inside `## Miền <domain>.` before separator/next heading/EOF."""
-    dom_m = re.search(rf"(?m)^##\s+Miền\s+{domain}\.[^\n]*", norm_source)
+    """Insert a new rule bullet inside `## [Miền ]<domain>.` before separator/next heading/EOF."""
+    dom_m = re.search(rf"(?m)^##\s+(?:Miền\s+)?{domain}\.(?!\d)[^\n]*", norm_source)
     if dom_m is None:
         return None
     next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])
@@ -569,7 +569,7 @@ def run_upsert_rule(
             return 1
         updated_norm = _insert_new_rule_in_domain(norm_source, domain, new_block)
         if updated_norm is None:
-            print(f"[Error] Heading '## Miền {domain}.' not found in {file_path}.", file=sys.stderr)
+            print(f"[Error] Heading {domain} not found in {file_path}.", file=sys.stderr)
             return 1
 
     final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
@@ -693,26 +693,25 @@ def _resolve_profile_targets(
     args: argparse.Namespace,
 ) -> tuple[Path, Path, str, list[str]]:
     """Resolve target file, archive directory, template, and invariants for the chosen profile."""
-    if args.profile == "spoke":
-        spoke_root = (
-            args.target_dir.resolve()
-            if args.target_dir
-            else (HUB_ROOT.parent / "ccba-legal-knowledge").resolve()
-        )
-        target_file = args.file or (spoke_root / ".md" / "knowledge" / "session_learnings.md")
-        target_archive = args.archive_dir or (spoke_root / ".md" / "knowledge" / "archive")
-        return target_file, target_archive, SPOKE_COMPACTED_TEMPLATE, SPOKE_REQUIRED_INVARIANTS
-
-    if args.profile == "generic-spoke":
-        spoke_root = args.target_dir.resolve() if args.target_dir else Path.cwd().resolve()
-        target_file = args.file or (spoke_root / ".md" / "knowledge" / "session_learnings.md")
-        target_archive = args.archive_dir or (spoke_root / ".md" / "knowledge" / "archive")
-        return target_file, target_archive, "", []
-
-    hub_root = args.target_dir.resolve() if args.target_dir else HUB_ROOT
-    target_file = args.file or (hub_root / ".md" / "knowledge" / "session_learnings.md")
-    target_archive = args.archive_dir or (hub_root / ".md" / "knowledge" / "archive")
-    return target_file, target_archive, COMPACTED_WORKING_MEMORY_TEMPLATE, REQUIRED_INVARIANTS
+    defaults = {
+        "spoke": (
+            (HUB_ROOT.parent / "ccba-legal-knowledge").resolve(),
+            SPOKE_COMPACTED_TEMPLATE,
+            SPOKE_REQUIRED_INVARIANTS,
+        ),
+        "generic-spoke": (Path.cwd().resolve(), "", []),
+    }
+    default_root, template, invariants = defaults.get(
+        args.profile, (HUB_ROOT, COMPACTED_WORKING_MEMORY_TEMPLATE, REQUIRED_INVARIANTS)
+    )
+    root = args.target_dir.resolve() if args.target_dir else default_root
+    target_file = args.file or (root / ".md" / "knowledge" / "session_learnings.md")
+    default_archive = (
+        target_file.resolve().parent / "archive"
+        if args.file
+        else root / ".md" / "knowledge" / "archive"
+    )
+    return target_file, (args.archive_dir or default_archive), template, invariants
 
 
 def _dispatch_mutation_modes(

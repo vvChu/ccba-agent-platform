@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.6"
+  version: "1.7.7"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -171,8 +171,9 @@ Trước khi kết thúc phiên, Agent **bắt buộc** phải thực hiện quy
    ```bash
    # Trên Hub (hoặc worktree Hub qua --cwd <worktree_path>):
    python -m ccba_harness verify-patch --preset skill
-   # Trên Spoke (do --preset skill giả định scripts/* tại gốc Hub, dùng --preset doc kết hợp --cmd trỏ qua CCBA_HUB_PATH):
+   # Trên Spoke (do --preset skill giả định scripts/* tại gốc Hub, dùng --preset doc và chỉ truyền ĐÚNG 1 tệp hoặc 1 thư mục sau --target ở mỗi lệnh; tham số phụ đi sau bị argparse nhận thành pos_commands):
    python -m ccba_harness verify-patch --preset doc --target .md/knowledge/session_learnings.md
+   python -m ccba_harness verify-patch --preset doc --target .md/knowledge/archive/session_learnings_history.md
    ```
 - **Tiêu chí hoàn thành:** Cả 4 lệnh kiểm tra cốt lõi, scoped test suite/guardrails và khóa cứng `verify-patch` đều trả về Exit code 0 (100% PASS). Cấm báo cáo hoàn thành nếu có kiểm định fail. `validate_docs.py` trả Exit 0 kèm `[WARN]` là hợp lệ; chỉ Exit 1 (`[ERROR]`) mới chặn.
 
