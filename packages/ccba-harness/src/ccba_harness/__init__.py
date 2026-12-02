@@ -47,6 +47,7 @@ if TYPE_CHECKING:
         run_notify_cli,
         run_peer_co_review_cli,
         run_peer_dispatch_cli,
+        run_peer_mcp_cli,
     )
     from .door_policy import (
         DoorClassificationResult,
@@ -319,6 +320,7 @@ __all__ = [
     "run_apply_anchor_patch_cli",
     "run_peer_co_review_cli",
     "run_peer_dispatch_cli",
+    "run_peer_mcp_cli",
     "CombinedTelemetry",
     "PeerConsensusReport",
     "ProfileTelemetryItem",
@@ -385,6 +387,7 @@ _LAZY_EXPORTS = {
     "run_notify_cli": "ccba_harness.cli",
     "run_peer_co_review_cli": "ccba_harness.cli",
     "run_peer_dispatch_cli": "ccba_harness.cli",
+    "run_peer_mcp_cli": "ccba_harness.cli",
     "generate_swarm_dashboard_html": "ccba_harness.dashboard",
     "render_swarm_dashboard": "ccba_harness.dashboard",
     "ONE_WAY_DOOR_MANIFEST": "ccba_harness.door_policy",

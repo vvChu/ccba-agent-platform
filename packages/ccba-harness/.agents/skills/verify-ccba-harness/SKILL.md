@@ -17,9 +17,9 @@ gpi:
 metadata:
   author: CCBA
   version: 1.0.2
-sync_commit: "13bec7b4720d6562e1d8ca56f391e767da706017"
+sync_commit: "ffffadd79b96bcbb8534ef202a9067d175414a95"
 covered_sha256:
-  packages/ccba-harness/src/ccba_harness/cli/core.py: "fd9d2db945faf2fdbfadf51700176d84cd4ab9940f81aff77b062f648c690d8f"
+  packages/ccba-harness/src/ccba_harness/cli/core.py: "0dae280c0bfcd61a6287000cbec3d74f421ef7b32b5f4a7ee0f130d3e581688a"
   packages/ccba-harness/src/ccba_harness/cli/_envelope.py: "1e69ea3b4558bc3e35fcbfd437a13e09866c3889655a40bb559092db2d1a4036"
   packages/ccba-harness/src/ccba_harness/cli/commands/verifier.py: "65c8efb485b9faeb8a74bc9df180d912ab3a3c67cbe94774bbb0cf9cb873cf16"
   packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py: "7fbf0de6c0077baf1b9cd273561fb02b1d8a749ff990d8704cba6e62813f0b43"
@@ -59,7 +59,7 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-har
 ## 🏛️ Platform-Aware Architecture Posture
 
 - **Seam Capability Posture**: `package-bound`. Kỹ năng kiểm định trực tiếp các Public Deep Seams của `ccba_harness` (`calculate_gpi`, `evaluate_two_stage_decision`, `verify_patch_execution`, `verify_document_artifact`, `classify_pr_door`, `SkillValidator`), bộ định tuyến CLI `ccba_harness.cli.core.main`, và hợp đồng Additive Flat JSON Envelope (`cli/_envelope.py`, `--semantic-exit-codes`, fail-closed `door-triage` thuộc `FEAT-007`).
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `13bec7b4720d6562e1d8ca56f391e767da706017` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `11` tệp `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `ffffadd79b96bcbb8534ef202a9067d175414a95` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `11` tệp `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
 
 ---
 

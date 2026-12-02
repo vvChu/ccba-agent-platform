@@ -1573,7 +1573,7 @@ seams:
     run_full_gate, run_implementation_gate, check_harness_git_provenance, compute_file_lf_sha256,
     BlastRadiusReport, analyze_blast_radius, ADRMatch, WhyExplanation, explain_architecture_why,
     apply_anchor_patch, extract_anchor_payload, AutoApplyResult, auto_apply_and_verify_patch,
-    run_apply_anchor_patch_cli, run_peer_dispatch_cli, orchestrate_peer_co_review,
+    run_apply_anchor_patch_cli, run_peer_dispatch_cli, run_peer_mcp_cli, orchestrate_peer_co_review,
     synthesize_verdicts, PeerConsensusReport, run_peer_co_review_cli, inspect_session_liveness,
     OneWayDoorCategory, DoorClassificationResult, classify_pr_door, compute_cumulative_streak,
     is_sampled_for_audit, TradeoffCard, validate_tradeoff_card, BackpressureStatus,
