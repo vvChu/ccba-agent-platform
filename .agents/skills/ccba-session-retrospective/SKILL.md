@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.5"
+  version: "1.7.6"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -134,8 +134,13 @@ Trước khi kết thúc phiên, Agent **bắt buộc** phải thực hiện quy
      ```bash
      # Trên Hub:
      python scripts/validate_skills.py --enforce-gpi
-     # Trên Spoke:
-     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validate_skills.py" --enforce-gpi .agents/skills
+     # Trên Spoke thuần chuẩn CCBA:
+     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validate_skills.py" --enforce-gpi "$PWD/.agents/skills"
+     # Trên Spoke còn bảo tồn legacy/custom skills ngoài tiền tố ccba-* (như dgx-spark-toolkit sau PR #316):
+     # Truyền đường dẫn tuyệt đối từng skill chuẩn CCBA đã đồng bộ/chạm tới để tránh lỗi resolve tương đối về Hub hoặc false-positive từ skill tùy biến nội bộ:
+     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validate_skills.py" --enforce-gpi \
+       "$PWD/.agents/skills/ccba-session-retrospective/SKILL.md" \
+       "$PWD/.agents/skills/platform-loader/SKILL.md"
      ```
    - Kiểm tra sức khỏe LLM-Wiki Knowledge Hub:
      ```bash
