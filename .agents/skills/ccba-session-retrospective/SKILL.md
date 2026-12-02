@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.5"
+  version: "1.7.6"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -134,8 +134,8 @@ Trước khi kết thúc phiên, Agent **bắt buộc** phải thực hiện quy
      ```bash
      # Trên Hub:
      python scripts/validate_skills.py --enforce-gpi
-     # Trên Spoke:
-     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validate_skills.py" --enforce-gpi .agents/skills
+     # Trên Spoke (nếu còn legacy/custom skill ngoài ccba-*, truyền đường dẫn tuyệt đối từng skill chuẩn CCBA thay vì cả .agents/skills):
+     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validate_skills.py" --enforce-gpi "$PWD/.agents/skills/ccba-session-retrospective/SKILL.md"
      ```
    - Kiểm tra sức khỏe LLM-Wiki Knowledge Hub:
      ```bash
@@ -181,11 +181,11 @@ Trước khi kết thúc phiên, Agent **bắt buộc** phải thực hiện quy
   ```bash
   python scripts/session_cleanup.py --execute  # Chỉ chạy trên Hub (Spoke dùng git status & guardrails tương ứng)
   ```
-- **Bảo tồn `.agents/teams/`:** `session_cleanup.py` tuyệt đối bảo tồn thư mục canonical `.agents/teams/` (`*_team_sheet.md` theo ADR-0053, ADR-0060).
-- **Phân phối tài liệu thô (nếu có):** Di chuyển các file tài liệu đã xử lý từ `input_documents/` sang `.md/extracted_docs/` hoặc vị trí lưu trữ phù hợp theo quy định của dự án.
-- **Vượt cổng `simplify_gate` an toàn (Commit Bypass Protocol — RULE-2.10):**
-  * Rào chắn `simplify_gate` (`scripts/hooks/simplify.py`) tự động chặn các commit có quy mô lớn (> 400 LOC, > 8 files) hoặc chứa động từ nhạy cảm.
-  * Khi phiên làm việc sinh diff lớn do tái biên dịch tài liệu web portal tự động (`docs/skills/`, `catalog.yaml`), sử dụng tiền tố `# APPROVED: <lý do>` trong câu lệnh commit hoặc chú thích (ví dụ: `git commit -m "docs(skills): update portal # APPROVED: recompilation gate"`). Điều này kích hoạt `context.is_approved = True` cho phép commit an toàn.
+- **Bảo tồn `.agents/teams/`:** `session_cleanup.py` luôn giữ `.agents/teams/` (`*_team_sheet.md`, ADR-0053/0060).
+- **Phân phối tài liệu thô (nếu có):** Chuyển file đã xử lý từ `input_documents/` sang `.md/extracted_docs/`.
+- **Vượt cổng `simplify_gate` (`RULE-2.10`):**
+  * `scripts/hooks/simplify.py` chặn commit lớn (> 400 LOC, > 8 files) hoặc chứa động từ nhạy cảm.
+  * Khi diff lớn do tái biên dịch portal (`docs/skills/`, `catalog.yaml`), thêm `# APPROVED: <lý do>` vào message/chú thích (`git commit -m "docs(skills): update portal # APPROVED: recompilation gate"`) để bật `context.is_approved = True`.
 - **Commit & Nộp PR tuân thủ Rào chắn Nhánh Bảo vệ (`RULE-4.21`):**
   * Tại Spoke **non-git** (như thư mục `project_delivery` trên OneDrive chưa có `.git`): bỏ qua `git`, kiểm tra Root sạch, dọn `.md/scratch/eval_runs/` và đạt Exit `0` cho `wiki_health_linter.py`, `compact_session_learnings.py --check`, `verify-patch`.
   * Tại Spoke dùng Git không khóa nhánh mặc định: tạo commit trực tiếp với message chuẩn `docs(knowledge): session retrospective ...`.
