@@ -644,3 +644,117 @@ def test_append_entry_history_log_dedupe_and_crlf_preservation(
     assert log_raw.index("## [2026-11-30] [adr] | Latest") < log_raw.index(
         "## [2026-11-29] [adr] | Earlier"
     )
+
+
+def test_file_infers_sibling_archive_without_leaking_hub_and_plain_domain_heading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify --file infers sibling archive/, omits --file keeps profile root, and --domain matches '## <N>.'."""
+    from argparse import Namespace
+
+    from scripts.governance.compact_session_learnings import (
+        HUB_ROOT,
+        _resolve_profile_targets,
+    )
+
+    hub_hist = DEFAULT_ARCHIVE_DIR / "session_learnings_history.md"
+    hub_hist_before = hub_hist.read_bytes() if hub_hist.exists() else None
+
+    kb = tmp_path / "spoke" / ".md" / "knowledge"
+    (kb / "archive").mkdir(parents=True)
+    spoke_sl = kb / "session_learnings.md"
+    spoke_sl.write_text(
+        "# Active\n\n## 1.2 Nested\n- Keep\n\n## 3. SharePoint\n- Old rule\n",
+        encoding="utf-8",
+    )
+    spoke_hist = kb / "archive" / "session_learnings_history.md"
+    spoke_hist.write_text("# History\n", encoding="utf-8")
+
+    # 1. --append-entry --entry-target history with --file only writes into sibling archive/
+    entry = tmp_path / "hist_entry.md"
+    entry.write_text("## 2026-12-02 Snapshot\n- No Hub leak\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(spoke_sl),
+            "--append-entry",
+            "--entry-target",
+            "history",
+            "--text-file",
+            str(entry),
+        ],
+    )
+    assert compact_main() == 0
+    assert "## 2026-12-02 Snapshot" in spoke_hist.read_text(encoding="utf-8")
+    assert (hub_hist.read_bytes() if hub_hist.exists() else None) == hub_hist_before
+
+    # 2. Plain '## 3. SharePoint' matches --domain 3, while '## 1.2 Nested' does NOT match --domain 1
+    r31 = tmp_path / "r31.md"
+    r31.write_text("- **RULE-3.1 [SP]**: Plain domain heading works\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(spoke_sl),
+            "--upsert-rule",
+            "RULE-3.1",
+            "--domain",
+            "3",
+            "--text-file",
+            str(r31),
+        ],
+    )
+    assert compact_main() == 0
+    assert "- **RULE-3.1 [SP]**: Plain domain heading works\n" in spoke_sl.read_text(
+        encoding="utf-8"
+    )
+
+    r11 = tmp_path / "r11.md"
+    r11.write_text("- **RULE-1.1 [SP]**: Must not match 1.2\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(spoke_sl),
+            "--upsert-rule",
+            "RULE-1.1",
+            "--domain",
+            "1",
+            "--text-file",
+            str(r11),
+        ],
+    )
+    assert compact_main() == 1
+
+    # 3. Omitting --file preserves profile archive root; explicit --archive-dir always wins
+    _, hub_arch, _, _ = _resolve_profile_targets(
+        Namespace(profile="hub", target_dir=None, file=None, archive_dir=None)
+    )
+    _, spoke_arch, _, _ = _resolve_profile_targets(
+        Namespace(profile="spoke", target_dir=None, file=None, archive_dir=None)
+    )
+    _, gen_arch, _, _ = _resolve_profile_targets(
+        Namespace(profile="generic-spoke", target_dir=tmp_path, file=None, archive_dir=None)
+    )
+    explicit_arch = tmp_path / "custom_arch"
+    _, win_arch, _, _ = _resolve_profile_targets(
+        Namespace(profile="hub", target_dir=None, file=spoke_sl, archive_dir=explicit_arch)
+    )
+    assert hub_arch == HUB_ROOT / ".md" / "knowledge" / "archive"
+    assert (
+        spoke_arch
+        == (HUB_ROOT.parent / "ccba-legal-knowledge").resolve() / ".md" / "knowledge" / "archive"
+    )
+    assert gen_arch == tmp_path.resolve() / ".md" / "knowledge" / "archive"
+    assert win_arch == explicit_arch
