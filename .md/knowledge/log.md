@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-02] [synthesize] | Tổng Kết Phiên Peer Follow-up Hardening (PR #967–#968), Issue #969, Spoke IDOP PR #218 & Đúc Kết Mục 83
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hoàn tất toàn trình Follow-up Hardening phối hợp Antigravity ↔ Grok trên Hub `main @ d5fbc5c5` (`PR #967` `9e721f34`, Walkthrough `PR #968` `d5fbc5c5`; `142/142` `test_peer*.py`, TRIHT `12/12` targets PASS, `8/8` CI PASS), mở Issue `#969` (`C-03` tách module `_peer_failover.py`/`peer.py`/`_peer_models.py` dưới `800` LOC), đồng bộ & hợp nhất `PEER_HANDSHAKE.md` trên Spoke `vvChu/idop-ccba-way` (`PR #218` `0e0ca60`, bảo toàn WIP `idop_system_health_report.md`). Cập nhật `RULE-4.20` & `RULE-5.12` trong `session_learnings.md` (`10,197 / 10,240 B`), lưu hồi cứu Mục 83 (`16.82M` tokens, `140` turns, `0` lỗi transcript, `0` Eval Miner cases, `0` `SKILL.md` sửa).
+
 ## [2026-12-01] [adr] | Chốt Grilling (`Q1`–`Q4`) & Triển Khai Follow-up Hardening Cơ Chế Phối Hợp Antigravity ↔ Grok (`#1`–`#3` — `IMPLEMENTED & VERIFIED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + Implementation)
 - **Affected Files**: [decisions/2026-12-01_peer_coordination_followup_hardening_grilling_resolution.md](decisions/2026-12-01_peer_coordination_followup_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_peer_failover.py](../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py](../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py), [../../packages/ccba-harness/src/ccba_harness/peer.py](../../packages/ccba-harness/src/ccba_harness/peer.py), [../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py](../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py)
