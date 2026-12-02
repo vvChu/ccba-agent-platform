@@ -1,9 +1,9 @@
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phát Hành Follow-up Hardening Cơ Chế Phối Hợp Peer (`PR #967`)
 ## Fix(harness): Nhận Diện `retry_state(type="retrying")` 429, Live `active_model` Trong `status.json` & Cảnh Báo `--dry-run`
 
-> **Pull Request:** [#967](https://github.com/vvChu/ccba-agent-platform/pull/967) | **Branch:** `fix/peer-followup-hardening-retrying-live-model` | **Base:** `main` (`03531109`)
+> **Pull Request Đã Hợp Nhất:** [#967](https://github.com/vvChu/ccba-agent-platform/pull/967) (`9e721f34790140a0c7230710cbbcc4bbd9a6b0bd`, `--squash --delete-branch`, hợp nhất `2026-12-02T07:53:04+07:00`) | **Branch:** `fix/peer-followup-hardening-retrying-live-model` (`c745b6f6`, đã xóa local & remote) | **Base:** `03531109`
 >
-> **Trạng thái chung:** ✅ **ĐÃ VÁ CODERABBIT INLINE COMMENT `4762301298` (DYNAMIC UTC TIMESTAMP), `142/142` `test_peer*.py`, `verify-patch --preset ci` `7/7 PASS`, `verify-patch --preset code` `3/3 PASS`, `9/9` CI CHECKS PASS TRÊN `152995c2`, PEER PLAN AUDIT `99254f25` `APPROVE_PLAN`, POST-IMPL `arch_audit` `b0699605` `APPROVE`, OUTSIDE CHECKS `1–2` PASS**
+> **Trạng thái chung:** ✅ **PR #967 MERGED (`--squash --delete-branch`), TRIHT CỔNG 0.1–0.3 PASS (`12/12` TARGETS; `root-tests`: `647 passed, 1 skipped, 10 deselected` `30.54s` / `31.19s` tổng), `142/142` `test_peer*.py` PASS (`2.74s`), `verify-patch --preset ci` `7/7 PASS`, `verify-patch --preset code` `3/3 PASS`, `8/8` CI CHECKS PASS (`CodeRabbit SKIPPED` trên `c745b6f6`; đã vá `4762301298`), `audit_pr_comments.py --pr 967` Exit `0`, PEER PLAN AUDIT `99254f25` `APPROVE_PLAN`, POST-IMPL `arch_audit` `b0699605` `APPROVE`, OUTSIDE CHECKS `1–2` PASS, `door-triage` `ONE_WAY_DOOR` (`Streak: 9`), POST-MERGE `compile_catalog.py --check` `[OK]`**
 
 ---
 
@@ -23,6 +23,14 @@
 | Nguồn / Comment ID | Vị Trí | Phân Loại & Xử Lý |
 | :--- | :--- | :--- |
 | **CodeRabbit Inline `4762301298`** *(Major · Functional Correctness)* | [`test_peer_failover.py#L1501`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1501) (và `#L1111`) | **VALID — Đã sửa:** Chuyển cả hai `timestamp` tĩnh (`"2026-12-01T21:50:00+07:00"` và `"2026-12-01T08:00:00+07:00"`) sang `datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")` để prompt luôn nằm trong cửa sổ `PENDING_QUEUE_TTL_SECONDS = 86_400.0` (24h). |
+
+---
+
+## 3. Bằng Chứng Kiểm Chứng Pre-Release TRIHT & Hậu Hợp Nhất (`ADR-0058` / `ADR-0067`)
+
+- **TRIHT Cổng 0.1–0.3 (`c745b6f6`):** `check_release_cleanliness.py --phase pre` & `--phase post` **PASS**; `run_isolated_tests.py --all --stress` (`NO_PROXY=127.0.0.1,localhost`) **12/12 targets PASS** (`ccba-ai` `4.06s`, `ccba-diagram` `0.35s`, `ccba-harness` `12.71s`, `ccba-legal-intel` `49.06s`, `ccba-maskara` `0.30s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.02s`, `ccba-pdf-prep` `9.64s`, `ccba-qc-core` `1.10s`, `mdconverter` `2.26s`, `scripts` `16.76s`, `root-tests` **`647 passed, 1 skipped, 10 deselected` in `30.54s`** / `31.19s`).
+- **GitHub Actions & AI Review (`c745b6f6`):** `8/8` CI checks PASS (`CodeRabbit SKIPPED` trên commit bổ sung), `audit_pr_comments.py --pr 967` Exit `0` (`CLEAN`), `door-triage --enforce-tradeoff-card`: `ONE_WAY_DOOR` (`PUBLIC_API_SEAM`, `Streak: 9`).
+- **Hậu Hợp Nhất trên `main @ 9e721f34`:** `compile_catalog.py --check` trả về `[OK] [Catalog Compiler] catalog.yaml is 100% in-sync with frontmatters and packages.`
 
 ---
 
