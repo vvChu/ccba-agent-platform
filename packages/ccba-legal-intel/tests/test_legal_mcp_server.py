@@ -30,8 +30,12 @@ def _run_rpc(messages: list[str | dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @pytest.fixture(autouse=True)
-def _clear_engine_cache() -> None:
+def _clear_engine_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _ENGINE_CACHE.clear()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg_cfg"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RAG_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("RAG_SERVICE_URL", raising=False)
 
 
 def test_legal_mcp_handshake_tools_list_and_cli_help() -> None:
@@ -335,3 +339,108 @@ def test_legal_mcp_rejects_malformed_types_dot_segments_and_keeps_loop_alive() -
     assert "[INVALID_ARGS]" in resps[1]["result"]["content"][0]["text"]
     assert "[INVALID_ARGS]" in resps[2]["result"]["content"][0]["text"]
     assert resps[4] == {"jsonrpc": "2.0", "id": 5, "result": {}}
+
+
+def test_legal_mcp_env_precedence_quoting_and_xdg_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify os.environ > cwd/.env > XDG/ccba-mcp/rag.env, inline comments, and relative XDG fallback."""
+    xdg_cfg = tmp_path / "xdg_cfg"
+    rag_dir = xdg_cfg / "ccba-mcp"
+    rag_dir.mkdir(parents=True)
+    (rag_dir / "rag.env").write_text(
+        "\n".join(
+            [
+                "# comment line",
+                'export RAG_SERVICE_URL="https://xdg-host.ts.net:8005" # trailing comment',
+                "RAG_SERVICE_TOKEN=xdg-val # inline note",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    fake_resp = MagicMock(status_code=200)
+    fake_resp.json.return_value = {"chunks": 100}
+    with patch("ccba_legal.mcp_server.requests.request", return_value=fake_resp) as req_mock:
+        resps = _run_rpc(
+            [
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "inspect_vector_stats", "arguments": {}},
+                }
+            ]
+        )
+    assert resps[0]["result"]["isError"] is False
+    assert req_mock.call_args.args[1] == "https://xdg-host.ts.net:8005/stats"
+    assert req_mock.call_args.kwargs["headers"] == {"Authorization": "Bearer xdg-val"}
+
+    # cwd/.env overrides XDG rag.env and preserves `#` inside matching quotes
+    (tmp_path / ".env").write_text(
+        "\n".join(
+            [
+                "RAG_SERVICE_URL='https://cwd-host.ts.net:8005/'",
+                'RAG_SERVICE_TOKEN="tok#cwd"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with patch("ccba_legal.mcp_server.requests.request", return_value=fake_resp) as req_mock:
+        _run_rpc(
+            [
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "inspect_vector_stats", "arguments": {}},
+                }
+            ]
+        )
+    assert req_mock.call_args.args[1] == "https://cwd-host.ts.net:8005/stats"
+    assert req_mock.call_args.kwargs["headers"] == {"Authorization": "Bearer tok#cwd"}
+
+    # os.environ overrides both cwd/.env and XDG rag.env
+    monkeypatch.setenv("RAG_SERVICE_TOKEN", "os-val")
+    monkeypatch.setenv("RAG_SERVICE_URL", "https://os-host.ts.net:8005")
+    with patch("ccba_legal.mcp_server.requests.request", return_value=fake_resp) as req_mock:
+        _run_rpc(
+            [
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "inspect_vector_stats", "arguments": {}},
+                }
+            ]
+        )
+    assert req_mock.call_args.args[1] == "https://os-host.ts.net:8005/stats"
+    assert req_mock.call_args.kwargs["headers"] == {"Authorization": "Bearer os-val"}
+
+    # Relative XDG_CONFIG_HOME is ignored in favor of ~/.config fallback (does not read tmp_path relative dir)
+    rel_xdg = tmp_path / "rel_xdg" / "ccba-mcp"
+    rel_xdg.mkdir(parents=True)
+    (rel_xdg / "rag.env").write_text("RAG_SERVICE_TOKEN=no-ld" + "\n", encoding="utf-8")
+    (tmp_path / ".env").unlink()
+    monkeypatch.delenv("RAG_SERVICE_TOKEN", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", "rel_xdg")
+    fake_home = tmp_path / "fake_home"
+    (fake_home / ".config" / "ccba-mcp").mkdir(parents=True)
+    (fake_home / ".config" / "ccba-mcp" / "rag.env").write_text(
+        "RAG_SERVICE_TOKEN=hm-val" + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+    with patch("ccba_legal.mcp_server.requests.request", return_value=fake_resp) as req_mock:
+        _run_rpc(
+            [
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {"name": "inspect_vector_stats", "arguments": {}},
+                }
+            ]
+        )
+    assert req_mock.call_args.kwargs["headers"] == {"Authorization": "Bearer hm-val"}
