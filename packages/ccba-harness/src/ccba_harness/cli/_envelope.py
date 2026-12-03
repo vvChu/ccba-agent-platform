@@ -16,6 +16,10 @@ from ccba_harness.verifier import CommandResult, PatchVerificationReport
 
 _SEM_EXIT: dict[str, int] = {"COMMAND_TIMEOUT": 124, "INVALID_INPUT": 2}
 _CARD_CMD = "ccba-harness door-triage --enforce-tradeoff-card --pr-body-file <pr.md>"
+_POST_IMPL_CMD = (
+    "ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_review_<slug>.md "
+    "--profile code_review"
+)
 _APPROVAL_CMD = "Request Taste-Holder approval per ADR-0067"
 
 
@@ -106,15 +110,34 @@ def enrich_doc_result_dict(
 
 
 def enrich_door_triage_dict(
-    payload: dict[str, Any], door: str, enforce: bool
+    payload: dict[str, Any],
+    door: str,
+    enforce: bool,
+    *,
+    require_post_impl: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
     """Attach Additive Flat envelope to door-triage payload dict."""
-    if door != "ONE_WAY_DOOR":
+    if door != "ONE_WAY_DOOR" and not (
+        require_post_impl and payload.get("post_impl_review_required")
+    ):
         return _attach(payload, "ok"), None
-    if enforce and not payload.get("tradeoff_card_valid", True):
+    if door == "ONE_WAY_DOOR" and enforce and not payload.get("tradeoff_card_valid", True):
         msg = "; ".join(payload.get("tradeoff_card_errors") or []) or "Missing Tradeoff Card"
         c = "TRADEOFF_CARD_INVALID"
         return _attach(payload, "error", (c, msg, False), [(_CARD_CMD, "Add valid card")]), c
+    ev = payload.get("post_impl_review_evidence") or {}
+    if (
+        require_post_impl
+        and payload.get("post_impl_review_required")
+        and not ev.get("valid", False)
+    ):
+        msg = str(ev.get("reason") or "Missing valid Post-Impl code_review verdict")
+        c = "POST_IMPL_REVIEW_MISSING"
+        return _attach(
+            payload, "error", (c, msg, False), [(_POST_IMPL_CMD, "Run Post-Impl review")]
+        ), c
+    if door != "ONE_WAY_DOOR":
+        return _attach(payload, "ok"), None
     st, c = "approval_required", "HUMAN_APPROVAL_REQUIRED"
     msg = "ONE_WAY_DOOR PR requires human Taste-Holder approval (ADR-0067)"
     return _attach(payload, st, (c, msg, False), [(_APPROVAL_CMD, "Sign-off PR")]), c

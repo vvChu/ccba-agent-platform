@@ -160,3 +160,186 @@ def test_extract_canonical_module_and_git_fallback(tmp_path: Path) -> None:
     )
     assert extract_canonical_module("README.md") == "root"
     assert load_recent_merges_from_git(tmp_path) == []
+
+
+def test_v27_deployer_posture_and_litellm_patterns_with_test_exclusion() -> None:
+    """Verifies litellm_config and deployer/posture manifest matches while excluding test paths."""
+    assert OneWayDoorCategory.CROSS_SPOKE_CONTRACT in match_one_way_categories(
+        ["services/ai-gateway/litellm_config.yaml"]
+    )
+    assert OneWayDoorCategory.AUTHZ_SECURITY in match_one_way_categories(
+        [
+            "tools/deployment/sp_tenant_posture_deployer.py",
+            "scripts/deploy_gateway.sh",
+            "scripts/posture_audit.py",
+        ]
+    )
+    assert (
+        match_one_way_categories(
+            [
+                "tests/test_tenant_posture.py",
+                "scripts/tests/test_deployer.py",
+                "tools/deployment/tests/test_posture.py",
+            ]
+        )
+        == []
+    )
+
+
+def test_resolve_repo_visibility_fail_closed(tmp_path: Path) -> None:
+    """Verifies repo_visibility resolution: missing->public, private->private, bad->private+warn."""
+    from ccba_harness.door_policy import resolve_repo_visibility
+
+    assert resolve_repo_visibility(tmp_path) == ("public", None)
+
+    md_dir = tmp_path / ".md"
+    md_dir.mkdir()
+    ctx = md_dir / "workspace_context.yaml"
+    ctx.write_text("project:\n  name: demo\n", encoding="utf-8")
+    assert resolve_repo_visibility(tmp_path) == ("public", None)
+
+    ctx.write_text("repo_visibility: private\n", encoding="utf-8")
+    assert resolve_repo_visibility(tmp_path) == ("private", None)
+
+    ctx.write_text("repo_visibility: internal_only\n", encoding="utf-8")
+    vis, warn = resolve_repo_visibility(tmp_path)
+    assert vis == "private" and warn is not None and "Unknown repo_visibility" in warn
+
+    ctx.write_text("::: [broken yaml", encoding="utf-8")
+    vis_bad, warn_bad = resolve_repo_visibility(tmp_path)
+    assert vis_bad == "private" and warn_bad is not None and "Invalid" in warn_bad
+
+
+def test_evaluate_post_impl_review_policy_hybrid_gate() -> None:
+    """Verifies Hybrid Post-Impl review triggers across door types, visibility, and wave modes."""
+    from ccba_harness.door_policy import DoorClassificationResult, evaluate_post_impl_review_policy
+
+    two_way = DoorClassificationResult(door_type="TWO_WAY_DOOR")
+    paved = DoorClassificationResult(door_type="PAVED_ROAD")
+    one_way_authz = DoorClassificationResult(
+        door_type="ONE_WAY_DOOR",
+        matched_categories=[OneWayDoorCategory.AUTHZ_SECURITY],
+    )
+    assert evaluate_post_impl_review_policy(
+        two_way, repo_visibility="private", wave_mode="pre-live", logic_loc=500
+    ) == (False, None)
+    assert evaluate_post_impl_review_policy(
+        one_way_authz, repo_visibility="private", wave_mode="mid-wave", logic_loc=350
+    ) == (False, None)
+    assert evaluate_post_impl_review_policy(
+        paved, repo_visibility="private", wave_mode="standalone", logic_loc=50
+    ) == (False, None)
+    assert evaluate_post_impl_review_policy(
+        paved, repo_visibility="private", wave_mode="pre-live", logic_loc=50
+    ) == (True, "code_review")
+    assert evaluate_post_impl_review_policy(
+        one_way_authz, repo_visibility="private", wave_mode="standalone", logic_loc=80
+    ) == (True, "code_review")
+    assert evaluate_post_impl_review_policy(
+        one_way_authz, repo_visibility="private", wave_mode="pre-live", logic_loc=250
+    ) == (True, "peer-co-review")
+
+
+def _write_pe_pair(
+    pe_dir: Path,
+    stem: str,
+    req_id: str,
+    *,
+    profile: str | None = "code_review",
+    request_type: str = "review",
+    verdict: str = "APPROVE",
+    blocking: bool = False,
+    session_id: str | None = "sess-valid-1",
+    prompt_ts: str = "2026-12-03T12:00:00+00:00",
+    verdict_ts: str | None = "2026-12-03T12:05:00+00:00",
+    co_review: bool = False,
+) -> None:
+    """Helper writing paired prompt + verdict markdown fixtures in peer_exchange dir."""
+    prof_line = f"profile: {profile}\n" if profile else ""
+    (pe_dir / f"prompt_grok_{stem}.md").write_text(
+        f"---\nrequest_id: {req_id}\nfrom_agent: antigravity\nto_agent: grok\n"
+        f"request_type: {request_type}\n{prof_line}subject: Test {stem}\n"
+        f"timestamp: '{prompt_ts}'\noutput_path: .md/peer_exchange/grok_{stem}.md\n---\nBody\n",
+        encoding="utf-8",
+    )
+    ts_line = f"timestamp: '{verdict_ts}'\n" if verdict_ts else ""
+    cond_block = (
+        "conditions:\n  - id: C1\n    description: Fix bug\n    blocking: true\n"
+        if blocking
+        else "conditions: []\n"
+    )
+    if co_review:
+        tel_block = (
+            "telemetry:\n  total_tokens: 100\n  profile_breakdown:\n"
+            "    code_review:\n      model: grok-4.7\n      total_tokens: 50\n"
+            "    arch_audit:\n      model: claude-opus-5-5-high\n      total_tokens: 50\n"
+        )
+    else:
+        sid_val = session_id if session_id is not None else ""
+        tel_block = (
+            f"telemetry:\n  session_id: '{sid_val}'\n  primary_model: grok-4.7\n"
+            "  input_tokens: 10\n  output_tokens: 10\n  total_tokens: 20\n"
+        )
+    (pe_dir / f"grok_{stem}.md").write_text(
+        f"---\nrequest_id: {req_id}\nverdict: {verdict}\nrisk_score: 2\n"
+        f"{cond_block}{ts_line}summary: Ok\n{tel_block}---\nReview\n",
+        encoding="utf-8",
+    )
+
+
+def test_verify_post_impl_review_evidence_six_invariants(tmp_path: Path) -> None:
+    """Verifies all 6 fail-closed invariants including audit_plan rejection and co-review acceptance."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    assert verify_post_impl_review_evidence(pe_dir)["valid"] is False
+
+    pe_dir.mkdir(parents=True)
+    # 1. Rejects audit_plan, REJECT verdict, blocking condition, empty session_id, and stale timestamp
+    _write_pe_pair(pe_dir, "plan", "req-plan", profile="audit_plan", request_type="plan")
+    _write_pe_pair(pe_dir, "rej", "req-rej", verdict="REJECT")
+    _write_pe_pair(pe_dir, "blk", "req-blk", blocking=True)
+    _write_pe_pair(pe_dir, "nosid", "req-nosid", session_id="none")
+    _write_pe_pair(
+        pe_dir,
+        "old",
+        "req-old",
+        prompt_ts="2026-12-03T10:00:00+00:00",
+        verdict_ts=None,
+    )
+    import datetime
+
+    since_epoch = datetime.datetime(2026, 12, 3, 11, 0, tzinfo=datetime.timezone.utc).timestamp()
+    res_fail = verify_post_impl_review_evidence(pe_dir, since_epoch=since_epoch)
+    assert res_fail["valid"] is False
+
+    # 2. Accepts valid code_review using prompt fallback timestamp when verdict timestamp is None
+    _write_pe_pair(
+        pe_dir,
+        "ok",
+        "req-ok",
+        profile="code_review",
+        prompt_ts="2026-12-03T12:00:00+00:00",
+        verdict_ts=None,
+        session_id="sess-cr-99",
+    )
+    res_ok = verify_post_impl_review_evidence(pe_dir, since_epoch=since_epoch)
+    assert res_ok["valid"] is True
+    assert res_ok["matched_file"] == "grok_ok.md"
+    assert res_ok["session_id"] == "sess-cr-99"
+
+    # 3. Accepts valid CombinedTelemetry peer-co-review even when prompt profile is omitted
+    pe_co = tmp_path / "co_pe"
+    pe_co.mkdir()
+    _write_pe_pair(
+        pe_co,
+        "corev",
+        "req-corev",
+        profile=None,
+        request_type="review",
+        prompt_ts="2026-12-03T13:00:00+00:00",
+        co_review=True,
+    )
+    res_co = verify_post_impl_review_evidence(pe_co, since_epoch=since_epoch)
+    assert res_co["valid"] is True
+    assert res_co["session_id"] == "co-review:code_review+arch_audit"

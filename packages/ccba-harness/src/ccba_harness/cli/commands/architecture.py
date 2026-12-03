@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from ccba_harness.cli._envelope import (
     enrich_door_triage_dict,
@@ -104,8 +105,81 @@ def _evaluate_one_way_card(pr_body_file: str | None, enforce: bool) -> list[str]
     return validate_tradeoff_card(body_text)
 
 
+def _resolve_triage_post_impl(
+    args: argparse.Namespace,
+    res: Any,
+    root_p: Path,
+) -> tuple[bool, str | None, dict[str, Any] | None]:
+    """Evaluates Post-Impl review policy and optional local pre-live evidence."""
+    from ccba_harness.door_policy import (
+        evaluate_post_impl_review_policy,
+        resolve_repo_visibility,
+        resolve_since_ref_epoch,
+        verify_post_impl_review_evidence,
+    )
+
+    visibility, vis_warn = resolve_repo_visibility(root_p, args.repo_visibility)
+    if vis_warn:
+        print(vis_warn, file=sys.stderr)
+    post_req, rec_prof = evaluate_post_impl_review_policy(
+        res,
+        repo_visibility=visibility,
+        wave_mode=args.wave_mode,
+        logic_loc=args.logic_loc,
+    )
+    evidence: dict[str, Any] | None = None
+    if args.require_post_impl_review and post_req:
+        since_epoch: float | None = None
+        if args.since_ref:
+            since_epoch = resolve_since_ref_epoch(root_p, args.since_ref)
+            if since_epoch is None:
+                evidence = {
+                    "valid": False,
+                    "reason": f"Invalid --since-ref '{args.since_ref}'",
+                    "matched_file": None,
+                    "session_id": None,
+                }
+        if evidence is None:
+            pe_dir = (
+                Path(args.peer_exchange_dir).resolve()
+                if args.peer_exchange_dir
+                else (root_p / ".md" / "peer_exchange")
+            )
+            evidence = verify_post_impl_review_evidence(pe_dir, since_epoch=since_epoch)
+    return post_req, rec_prof, evidence
+
+
+def _print_door_triage_output(
+    args: argparse.Namespace,
+    res: Any,
+    payload: dict[str, Any],
+    card_errors: list[str],
+    err_code: str | None,
+    evidence: dict[str, Any] | None,
+) -> None:
+    """Prints JSON or human-readable door-triage summary and failure diagnostics."""
+    if args.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    cats = ", ".join(c.value for c in res.matched_categories) or "NONE"
+    print(
+        f"Door: {res.door_type} | Categories: {cats} | Streak: {res.cumulative_streak} | Sampled: {res.sampled_for_audit}"
+    )
+    if args.enforce_tradeoff_card and card_errors:
+        print("Tradeoff Card validation failed:", file=sys.stderr)
+        for err in card_errors:
+            print(f"  - {err}", file=sys.stderr)
+        print(
+            "Required Tradeoff Card fields: Core Invariant, Invalidation Condition, Git Hunk Reference.",
+            file=sys.stderr,
+        )
+    elif err_code == "POST_IMPL_REVIEW_MISSING":
+        reason = (evidence or {}).get("reason") or "Missing Post-Impl peer review verdict"
+        print(f"Post-Impl Peer Review gate failed: {reason}", file=sys.stderr)
+
+
 def _execute_door_triage(args: argparse.Namespace) -> int:
-    """Executes door policy classification and optional Tradeoff Card validation."""
+    """Executes door policy classification and optional Tradeoff Card / Post-Impl validation."""
     from ccba_harness.door_policy import classify_pr_door, load_recent_merges_from_git
 
     root_p = Path(args.root).resolve() if args.root else Path.cwd().resolve()
@@ -122,36 +196,29 @@ def _execute_door_triage(args: argparse.Namespace) -> int:
         if res.door_type == "ONE_WAY_DOOR"
         else []
     )
-    base_payload = {
+    post_req, rec_prof, evidence = _resolve_triage_post_impl(args, res, root_p)
+    base_payload: dict[str, Any] = {
         **res.model_dump(mode="json"),
         "tradeoff_card_errors": card_errors,
         "tradeoff_card_valid": len(card_errors) == 0,
+        "post_impl_review_required": post_req,
+        "recommended_review_profile": rec_prof,
     }
+    if evidence is not None:
+        base_payload["post_impl_review_evidence"] = evidence
     payload, err_code = enrich_door_triage_dict(
-        base_payload, res.door_type, args.enforce_tradeoff_card
+        base_payload,
+        res.door_type,
+        args.enforce_tradeoff_card,
+        require_post_impl=args.require_post_impl_review,
     )
-    if args.json:
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
-    else:
-        cats = ", ".join(c.value for c in res.matched_categories) or "NONE"
-        print(
-            f"Door: {res.door_type} | Categories: {cats} | Streak: {res.cumulative_streak} | Sampled: {res.sampled_for_audit}"
-        )
-        if args.enforce_tradeoff_card and card_errors:
-            print("Tradeoff Card validation failed:", file=sys.stderr)
-            for err in card_errors:
-                print(f"  - {err}", file=sys.stderr)
-            print(
-                "Required Tradeoff Card fields: "
-                "Core Invariant, Invalidation Condition, Git Hunk Reference.",
-                file=sys.stderr,
-            )
-    passed = err_code != "TRADEOFF_CARD_INVALID"
+    _print_door_triage_output(args, res, payload, card_errors, err_code, evidence)
+    passed = err_code not in {"TRADEOFF_CARD_INVALID", "POST_IMPL_REVIEW_MISSING"}
     return resolve_exit_code(passed=passed, semantic=args.semantic_exit_codes, error_code=err_code)
 
 
-def run_door_triage_cli(args_list: Sequence[str] | None = None) -> int:
-    """CLI entry point for 3-tier PR door classification (`ccba-harness door-triage`)."""
+def _build_door_triage_parser() -> argparse.ArgumentParser:
+    """Builds the argparse parser for `ccba-harness door-triage`."""
     parser = argparse.ArgumentParser(
         prog="ccba-harness door-triage",
         description="Classify PR into TWO_WAY_DOOR, PAVED_ROAD, or ONE_WAY_DOOR (Issue #519).",
@@ -160,23 +227,35 @@ def run_door_triage_cli(args_list: Sequence[str] | None = None) -> int:
     parser.add_argument("--logic-loc", type=int, default=0, help="Total logic LOC diff")
     parser.add_argument("--pr-number", type=int, default=0, help="Pull request number")
     parser.add_argument("--repo", type=str, default="vvChu/ccba-agent-platform", help="Repo slug")
+    parser.add_argument("--pr-body-file", type=str, default=None, help="Path to PR body file")
     parser.add_argument(
-        "--pr-body-file", type=str, default=None, help="Path to PR body markdown file"
+        "--enforce-tradeoff-card", action="store_true", help="Enforce Tradeoff Card"
     )
     parser.add_argument(
-        "--enforce-tradeoff-card",
-        action="store_true",
-        help="Exit 1 if ONE_WAY_DOOR PR lacks a valid Tradeoff Card",
+        "--repo-visibility", choices=["private", "public"], default=None, help="Repo visibility"
     )
+    parser.add_argument(
+        "--wave-mode",
+        choices=["standalone", "mid-wave", "pre-live"],
+        default="standalone",
+        help="Wave lifecycle stage for Hybrid Post-Impl review policy",
+    )
+    parser.add_argument(
+        "--require-post-impl-review", action="store_true", help="Require local Post-Impl review"
+    )
+    parser.add_argument(
+        "--peer-exchange-dir", type=str, default=None, help="Override peer_exchange"
+    )
+    parser.add_argument("--since-ref", type=str, default=None, help="Git ref lower bound")
     parser.add_argument("--root", type=str, default=None, help="Workspace root directory")
     parser.add_argument("--json", action="store_true", help="Output result in JSON format")
-    parser.add_argument(
-        "--semantic-exit-codes",
-        action="store_true",
-        help="Return semantic exit codes (0|1|2|4|124)",
-    )
+    parser.add_argument("--semantic-exit-codes", action="store_true", help="Semantic exit codes")
+    return parser
 
-    args, parse_err = parse_with_json_envelope(parser, args_list)
+
+def run_door_triage_cli(args_list: Sequence[str] | None = None) -> int:
+    """CLI entry point for 3-tier PR door classification (`ccba-harness door-triage`)."""
+    args, parse_err = parse_with_json_envelope(_build_door_triage_parser(), args_list)
     if args is None:
         return parse_err if parse_err is not None else 2
     return _execute_door_triage(args)
