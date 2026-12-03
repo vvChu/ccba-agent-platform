@@ -6,14 +6,19 @@ import argparse
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from ccba_harness._peer_sync import infer_workspace_root_from_prompt, resolve_main_worktree_root
+
 _PACKAGE_SRC_DIR = Path(__file__).resolve().parents[3]
+_CALL_CTX = threading.local()
 
 _PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _PROFILES = [
@@ -189,22 +194,197 @@ def _build_subprocess_env() -> dict[str, str]:
     return env
 
 
-def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
-    """Run `python -m ccba_harness <subcmd>` in a fresh subprocess so disk code edits take effect."""
-    proc = subprocess.run(
-        [sys.executable, "-m", "ccba_harness", subcmd, *argv],
+def _is_trackable_id(req_id: Any) -> bool:
+    return isinstance(req_id, (str, int)) and not isinstance(req_id, bool)
+
+
+def _signal_proc_group(proc: subprocess.Popen[str], sig: int) -> None:
+    if proc.poll() is not None:
+        return
+    if sys.platform != "win32" and hasattr(os, "killpg"):
+        try:
+            os.killpg(proc.pid, sig)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    with contextlib.suppress(OSError):
+        proc.kill() if sig != signal.SIGTERM else proc.terminate()
+
+
+def _popen(cmd: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        cmd,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=_build_subprocess_env(),
-        check=False,
+        env=env,
+        start_new_session=(sys.platform != "win32"),
     )
-    return int(proc.returncode), proc.stdout or "", proc.stderr or ""
 
 
-def _execute_tool(name: str, arguments: Any, dispatch_lock: threading.Lock) -> dict[str, Any]:
+class _WorkspaceLocks:
+    """FIFO per-workspace lock registry sharing locks across linked git worktrees."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._queues: dict[Path, deque[int]] = {}
+        self._next_ticket = 0
+
+    def reserve(self, key: Path) -> int:
+        with self._cond:
+            self._next_ticket += 1
+            self._queues.setdefault(key, deque()).append(self._next_ticket)
+            return self._next_ticket
+
+    def _drop_locked(self, key: Path, ticket: int) -> None:
+        q = self._queues.get(key)
+        if q and ticket in q:
+            q.remove(ticket)
+            if not q:
+                self._queues.pop(key, None)
+            self._cond.notify_all()
+
+    def release(self, key: Path, ticket: int) -> None:
+        with self._cond:
+            self._drop_locked(key, ticket)
+
+    def notify_cancel(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    @contextlib.contextmanager
+    def hold(
+        self,
+        key: Path,
+        ticket: int | None = None,
+        is_cancelled: Callable[[], bool] | None = None,
+    ) -> Iterator[bool]:
+        tkt = self.reserve(key) if ticket is None else ticket
+        cancelled = False
+        with self._cond:
+            q = self._queues[key]
+            while q[0] != tkt:
+                if is_cancelled is not None and is_cancelled():
+                    self._drop_locked(key, tkt)
+                    cancelled = True
+                    break
+                self._cond.wait(timeout=0.05)
+        if cancelled:
+            yield False
+            return
+        try:
+            yield not (is_cancelled is not None and is_cancelled())
+        finally:
+            self.release(key, tkt)
+
+
+class _CancelRegistry:
+    """Thread-safe registry tracking active child subprocesses and MCP cancellations."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active_procs: dict[Any, subprocess.Popen[str]] = {}
+        self._timers: dict[Any, threading.Timer] = {}
+        self._cancelled: deque[Any] = deque(maxlen=256)
+
+    def spawn_or_aborted(
+        self, req_id: Any, cmd: list[str], env: dict[str, str]
+    ) -> subprocess.Popen[str] | None:
+        with self._lock:
+            if _is_trackable_id(req_id) and req_id in self._cancelled:
+                return None
+            proc = _popen(cmd, env)
+            if _is_trackable_id(req_id):
+                self._active_procs[req_id] = proc
+            return proc
+
+    def unregister(self, req_id: Any) -> None:
+        if not _is_trackable_id(req_id):
+            return
+        with self._lock:
+            self._active_procs.pop(req_id, None)
+            timer = self._timers.pop(req_id, None)
+        if timer is not None:
+            timer.cancel()
+
+    def cancel(self, req_id: Any) -> None:
+        if not _is_trackable_id(req_id):
+            return
+        with self._lock:
+            if req_id not in self._cancelled:
+                self._cancelled.append(req_id)
+            proc = self._active_procs.get(req_id)
+            if proc is not None and proc.poll() is None and req_id not in self._timers:
+                sigkill = int(getattr(signal, "SIGKILL", signal.SIGTERM))
+                timer = threading.Timer(2.0, _signal_proc_group, args=(proc, sigkill))
+                timer.daemon = True
+                self._timers[req_id] = timer
+                timer.start()
+        if proc is not None:
+            _signal_proc_group(proc, int(signal.SIGTERM))
+
+    def is_cancelled(self, req_id: Any) -> bool:
+        with self._lock:
+            return _is_trackable_id(req_id) and req_id in self._cancelled
+
+    def consume_cancelled(self, req_id: Any) -> bool:
+        with self._lock:
+            if _is_trackable_id(req_id) and req_id in self._cancelled:
+                self._cancelled.remove(req_id)
+                return True
+            return False
+
+
+def _safe_resolve_path(raw: Any) -> Path | None:
+    if not isinstance(raw, str) or not raw.strip() or any(c in raw for c in ("\x00", "\r", "\n")):
+        return None
+    try:
+        return Path(raw.strip()).expanduser().resolve()
+    except (ValueError, OSError):
+        return None
+
+
+def _resolve_workspace_lock_key(arguments: Any) -> Path:
+    eff: Path | None = None
+    if isinstance(arguments, dict):
+        eff = _safe_resolve_path(arguments.get("root"))
+        if eff is None and (prompt_p := _safe_resolve_path(arguments.get("prompt_file"))):
+            eff = infer_workspace_root_from_prompt(prompt_p)
+    eff = (eff or Path.cwd()).resolve()
+    return resolve_main_worktree_root(eff) or eff
+
+
+def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
+    """Run `python -m ccba_harness <subcmd>` in a fresh subprocess so disk code edits take effect."""
+    cmd, env = [sys.executable, "-m", "ccba_harness", subcmd, *argv], _build_subprocess_env()
+    req_id = getattr(_CALL_CTX, "req_id", None)
+    cancel_reg: _CancelRegistry | None = getattr(_CALL_CTX, "cancel_reg", None)
+    if cancel_reg is None:
+        proc = _popen(cmd, env)
+        out_text, err_text = proc.communicate()
+        return int(proc.returncode or 0), out_text or "", err_text or ""
+
+    proc_or_none = cancel_reg.spawn_or_aborted(req_id, cmd, env)
+    if proc_or_none is None:
+        return 130, "", "[CANCELLED] Request cancelled before subprocess launch."
+    try:
+        out_text, err_text = proc_or_none.communicate()
+        return int(proc_or_none.returncode or 0), out_text or "", err_text or ""
+    finally:
+        cancel_reg.unregister(req_id)
+
+
+def _execute_tool(
+    name: str,
+    arguments: Any,
+    lock_source: _WorkspaceLocks | threading.Lock,
+    req_id: Any = None,
+    cancel_reg: _CancelRegistry | None = None,
+    lock_ticket: tuple[Path, int] | None = None,
+) -> dict[str, Any]:
     try:
         if name == "peer_dispatch":
             subcmd, argv = "peer-dispatch", _build_cli_argv(arguments, _DISPATCH_SPECS)
@@ -213,13 +393,31 @@ def _execute_tool(name: str, arguments: Any, dispatch_lock: threading.Lock) -> d
         else:
             raise ValueError(f"Unknown tool '{name}'")
     except ValueError as exc:
+        if isinstance(lock_source, _WorkspaceLocks) and lock_ticket is not None:
+            lock_source.release(lock_ticket[0], lock_ticket[1])
         return {"content": [{"type": "text", "text": f"[INVALID_ARGS] {exc}"}], "isError": True}
 
-    with dispatch_lock:
+    def _run_guarded() -> tuple[int, str, str]:
+        _CALL_CTX.req_id = req_id
+        _CALL_CTX.cancel_reg = cancel_reg
         try:
-            rc, out_text, err_text = _run_cli_subprocess(subcmd, argv)
+            return _run_cli_subprocess(subcmd, argv)
         except Exception as exc:
-            rc, out_text, err_text = 1, "", f"[ERROR] {type(exc).__name__}: {exc}"
+            return 1, "", f"[ERROR] {type(exc).__name__}: {exc}"
+        finally:
+            _CALL_CTX.req_id = None
+            _CALL_CTX.cancel_reg = None
+
+    if isinstance(lock_source, _WorkspaceLocks):
+        key, tkt = lock_ticket or (_resolve_workspace_lock_key(arguments), None)
+        is_cxl = (lambda: cancel_reg.is_cancelled(req_id)) if cancel_reg is not None else None
+        with lock_source.hold(key, tkt, is_cxl) as acquired:
+            rc, out_text, err_text = (
+                _run_guarded() if acquired else (130, "", "[CANCELLED] Cancelled while queued.")
+            )
+    else:
+        with lock_source:
+            rc, out_text, err_text = _run_guarded()
 
     combined = "\n".join(s.strip() for s in (out_text, err_text) if s.strip())
     return {"content": [{"type": "text", "text": combined or f"[EXIT {rc}]"}], "isError": rc != 0}
@@ -281,6 +479,7 @@ def _dispatch_jsonrpc_line(
     out_s: TextIO,
     write_lock: threading.Lock,
     spawn_call: Callable[[Any, str, Any], None],
+    on_cancel: Callable[[Any], None] | None = None,
 ) -> None:
     try:
         msg = json.loads(line)
@@ -294,6 +493,9 @@ def _dispatch_jsonrpc_line(
         _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": rid, "error": err})
         return
     if "id" not in msg:
+        params = msg.get("params")
+        if msg["method"] == "notifications/cancelled" and on_cancel and isinstance(params, dict):
+            on_cancel(params.get("requestId"))
         return
     req_id, method, params = msg["id"], msg["method"], msg.get("params")
     if sync_resp := _handle_sync_request(req_id, method, params):
@@ -314,24 +516,35 @@ def _dispatch_jsonrpc_line(
 
 def serve_peer_mcp(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
     """Serves newline-delimited JSON-RPC 2.0 MCP requests over stdio."""
-    write_lock, dispatch_lock = threading.Lock(), threading.Lock()
+    write_lock = threading.Lock()
+    workspace_locks, cancel_reg = _WorkspaceLocks(), _CancelRegistry()
     workers: list[threading.Thread] = []
 
     with _claim_stdio_wire(stdin, stdout) as (in_s, out_s):
 
         def _spawn(req_id: Any, name: str, args: Any) -> None:
+            lock_key = _resolve_workspace_lock_key(args)
+            lock_ticket = (lock_key, workspace_locks.reserve(lock_key))
+
             def _worker() -> None:
-                res = _execute_tool(name, args, dispatch_lock)
+                res = _execute_tool(name, args, workspace_locks, req_id, cancel_reg, lock_ticket)
+                if cancel_reg.consume_cancelled(req_id):
+                    return
                 _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": req_id, "result": res})
 
+            workers[:] = [w for w in workers if w.is_alive()]
             t = threading.Thread(target=_worker, daemon=True)
             workers.append(t)
             t.start()
 
+        def _on_cancel(req_id: Any) -> None:
+            cancel_reg.cancel(req_id)
+            workspace_locks.notify_cancel()
+
         for raw_line in in_s:
             if line := raw_line.strip():
-                _dispatch_jsonrpc_line(line, out_s, write_lock, _spawn)
-        for worker in workers:
+                _dispatch_jsonrpc_line(line, out_s, write_lock, _spawn, _on_cancel)
+        for worker in list(workers):
             worker.join()
     return 0
 
