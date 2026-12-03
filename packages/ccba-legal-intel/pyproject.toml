@@ -18,6 +18,7 @@ dependencies = [
     "pyyaml",
     "ccba-harness",
     "ccba-ai",
+    "ccba-maskara",
     "pytest-timeout",
     "beautifulsoup4",
     "mammoth",
@@ -43,6 +44,7 @@ packages = ["src/ccba_legal"]
 [tool.uv.sources]
 ccba-harness = { workspace = true }
 ccba-ai = { workspace = true }
+ccba-maskara = { workspace = true }
 ccba-notebooklm = { workspace = true }
 
 [tool.pytest.ini_options]
@@ -51,6 +53,7 @@ pythonpath = [
     "../mdconverter/src",
     "../ccba-ai/src",
     "../ccba-harness/src",
+    "../ccba-maskara/src",
     "../ccba-notebooklm/src",
     "../ccba-pdf-prep/src",
     "../ccba-ooxml/src",
@@ -69,7 +72,7 @@ markers = [
 ]
 
 [tool.mypy]
-mypy_path = ["src"]
+mypy_path = ["src", "../ccba-maskara/src", "../ccba-harness/src", "../ccba-ai/src"]
 strict = true
 warn_return_any = true
 disallow_untyped_defs = true

@@ -60,15 +60,24 @@ _COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "get-table": handle_get_table,
     "compile-registry": handle_compile_registry,
     "pptx": handle_pptx,
+    "mcp": lambda _args: handle_mcp(_args),
 }
+
+
+def handle_mcp(_args: argparse.Namespace) -> int:
+    """Launch pure-stdlib stdio MCP server (`ccba-legal-rag`)."""
+    from ccba_legal.mcp_server import run_legal_mcp_cli
+
+    return run_legal_mcp_cli([])
 
 
 def main() -> None:
     """Main CLI entrypoint."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+    if sys.argv[1:2] != ["mcp"]:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
     parser = build_parser()
     if len(sys.argv) == 1:
@@ -103,6 +112,7 @@ __all__ = [
     "handle_ingest_gdrive",
     "handle_lint",
     "handle_login",
+    "handle_mcp",
     "handle_pptx",
     "handle_process",
     "handle_query",

@@ -406,6 +406,15 @@ def _register_compile_and_pptx_parsers(subparsers: Any) -> None:
     )
 
 
+def _register_mcp_parser(subparsers: Any) -> None:
+    """Register `mcp` subcommand."""
+    subparsers.add_parser(
+        "mcp",
+        help="Launch pure-stdlib stdio MCP server (ccba-legal-rag)",
+        description="Launch pure-stdlib stdio MCP server for Vietnamese Legal RAG (ADR-0060).",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build unified argument parser for ccba-legal CLI with logical lifecycle ordering."""
     parser = argparse.ArgumentParser(
@@ -431,4 +440,5 @@ def build_parser() -> argparse.ArgumentParser:
     _register_query_parser(subparsers)
     _register_extract_parsers(subparsers)
     _register_compile_and_pptx_parsers(subparsers)
+    _register_mcp_parser(subparsers)
     return parser
