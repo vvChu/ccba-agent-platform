@@ -39,7 +39,7 @@ DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
 DEFAULT_LOCAL_RESUME_MAX_TOKENS = 18_000
 DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
 DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS = 60.0
-DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 7200.0
+DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 14400.0
 DEFAULT_GATEWAY_COOLDOWN_MAX_TTL_SECONDS = 21600.0
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
     "qwen-local local- rag-core rag-light qwen-3. qwen3. tier-local".split()
@@ -48,6 +48,7 @@ _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _PREFIX_BOUNDARY_CHARS: tuple[str, ...] = ("-", ".", "_")
 _SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
+_LINE_ANCHOR_RE = re.compile(r"[\w./-]+\.\w+:\d+|#L\d+")
 
 
 def is_local_model(model: str) -> bool:
@@ -497,6 +498,13 @@ def _check_signoff_triage_tags(
 
     _, body = extract_frontmatter(content)
     if any(tag in body for tag in _SIGNOFF_TRIAGE_TAGS):
+        if not _LINE_ANCHOR_RE.search(body):
+            sys.stderr.write(
+                f"[WARN-SIGNOFF-MISSING-LINE-ANCHOR] Prompt '{prompt_path.name}' (signoff_diff) "
+                "has triage tags without file:line anchors (e.g. module.py:42 or #L42); "
+                "verify call-sites on codebase.\n"
+            )
+            sys.stderr.flush()
         return False
     sys.stderr.write(
         f"[WARN-SIGNOFF-MISSING-TRIAGE] Prompt '{prompt_path.name}' (signoff_diff) lacks "

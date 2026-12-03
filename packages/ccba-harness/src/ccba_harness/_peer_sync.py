@@ -163,7 +163,11 @@ def compute_pending_queues(
                 else:
                     pending_grok.append(name)
         elif item["role"] == "GROK_REQUEST" and env and env.request_id not in answered_ids:
-            pending_anti.append(name)
+            if _is_stale_prompt(item, env, ref_ts, max_age_seconds):
+                if stale_dropped_out is not None:
+                    stale_dropped_out.append(name)
+            else:
+                pending_anti.append(name)
     return pending_anti, pending_grok
 
 
@@ -371,3 +375,31 @@ def mirror_worktree_peer_artifacts(
             f"[WARN] Failed to mirror worktree peer artifacts to {main_exchange}: {exc}\n"
         )
         return None
+
+
+def format_peer_summary_lines(
+    verdict: Any,
+    sess_id: str,
+    actual_model: str,
+    expected_primary: str,
+) -> list[str]:
+    """Formats [PEER-SUMMARY] and optional [TRIAGE-GATE §20.3] reminder lines."""
+    from ._peer_failover import format_summary_model_suffix
+
+    conditions = list(getattr(verdict, "conditions", None) or [])
+    blocking_count = sum(1 for c in conditions if c.blocking)
+    advisory_count = len(conditions) - blocking_count
+    suffix = format_summary_model_suffix(actual_model, expected_primary)
+    lines = [
+        f"[PEER-SUMMARY] Verdict: {verdict.verdict} | Risk: {verdict.risk_score} | "
+        f"Blocking Conditions: {blocking_count} | Session ID: {sess_id} | "
+        f"Advisory Conditions: {advisory_count}{suffix}"
+    ]
+    if conditions:
+        lines.append(
+            f"[TRIAGE-GATE §20.3] {blocking_count} blocking + {advisory_count} advisory "
+            "condition(s) — verify each condition via read_file/grep and record "
+            "[ADOPT_AS_IS] / [ADOPT_ADAPTED] / [REBUT_WITH_EVIDENCE] with file:line "
+            "before finalizing plan or signoff_diff."
+        )
+    return lines

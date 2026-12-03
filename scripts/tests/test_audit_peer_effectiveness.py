@@ -117,7 +117,7 @@ class TestAuditPeerEffectiveness(unittest.TestCase):
                 "sha": "abab3333cdcd",
                 "ts": cutoff + datetime.timedelta(hours=3),
                 "subject": "fix(peer): resolve second edge case with test",
-                "body": "Escaped-From-PR: #902\nPrior-Reviewed-By: coderabbit\n",
+                "body": "- **Escaped-From-PR**: `#902`\n- **Prior-Reviewed-By**: `coderabbit`\n",
                 "files": [
                     "scripts/validation/audit_pr_comments.py",
                     "scripts/tests/test_audit_pr_comments.py",
@@ -127,7 +127,7 @@ class TestAuditPeerEffectiveness(unittest.TestCase):
                 "sha": "cccc2222dddd",
                 "ts": cutoff - datetime.timedelta(days=1),
                 "subject": "fix(docs): routine AGENTS update",
-                "body": "",
+                "body": "- **Escaped-From-PR**: `none`\n- **Prior-Reviewed-By**: `none`\n",
                 "files": ["AGENTS.md"],
             },
             {
