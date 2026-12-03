@@ -1795,14 +1795,22 @@ def test_resolve_cooldown_ttl_gateway_wait_parsing(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
     monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", raising=False)
 
     assert (
         _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 364947s.")
-        == 7200.0
+        == 21600.0
     )
     assert _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 120s.") == 120.0
     assert _resolve_cooldown_ttl("Details: All accounts rate-limited. Cooldown wait 10s.") == 60.0
     assert _resolve_cooldown_ttl("Details: All accounts failed or unhealthy.") == 1800.0
+
+    monkeypatch.setenv("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", "14400")
+    assert _resolve_cooldown_ttl("Cooldown wait 364947s.") == 14400.0
+
+    monkeypatch.setenv("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", "0")
+    assert _resolve_cooldown_ttl("Cooldown wait 364947s.") == 1800.0
+    monkeypatch.delenv("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", raising=False)
 
     monkeypatch.setenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "3600")
     assert _resolve_cooldown_ttl("Cooldown wait 364947s.") == 3600.0
@@ -1919,3 +1927,112 @@ def test_local_resume_context_guard_filters_large_parent_sessions(
         )
         == cands
     )
+
+
+def test_has_terminal_quota_retry_and_watchdog_fast_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify terminal 429 retry detection, cancelled-turn quota preservation, and watchdog abort."""
+    import io
+    import time
+    from unittest.mock import MagicMock, patch
+
+    from ccba_harness._peer_failover_signals import (
+        _extract_updates_failure_signals,
+        has_terminal_quota_retry,
+    )
+    from ccba_harness._peer_watchdog import (
+        _poll_grok_process_with_watchdog,
+        _should_abort_liveness_state,
+    )
+
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(tmp_path))
+
+    def _write_session(sid: str, updates: list[dict], *, age_offset_s: float = 20.0) -> None:
+        sdir = tmp_path / "proj" / sid
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "updates.jsonl").write_text(
+            "\n".join(json.dumps({"params": {"update": u}}) for u in updates) + "\n",
+            encoding="utf-8",
+        )
+        ts_val = time.time() - age_offset_s
+        (sdir / "events.jsonl").write_text(
+            json.dumps({"ts": ts_val, "type": "phase_changed", "phase": "waiting_for_model"})
+            + "\n",
+            encoding="utf-8",
+        )
+
+    # Case 1: Stuck retrying 429 with Gateway Cooldown wait >= 60s -> fast-abort & watchdog kills proc
+    sid_gw = "90460555-e3fa-4304-9d0b-3e4bca9317d3"
+    gw_retry = {
+        "sessionUpdate": "retry_state",
+        "type": "retrying",
+        "attempt": 1,
+        "reason": "API error (status 429 Too Many Requests): rate_limit_error: [Gateway Scheduling Limited] All accounts rate-limited. Cooldown wait 298359s.",
+    }
+    _write_session(sid_gw, [{"sessionUpdate": "user_message_chunk"}, gw_retry])
+    assert has_terminal_quota_retry(sid_gw) is True
+    assert _should_abort_liveness_state("phase_changed:waiting_for_model", 15.0, sid_gw) is True
+    assert _should_abort_liveness_state("phase_changed:waiting_for_model", 10.0, sid_gw) is False
+
+    fake_proc = MagicMock()
+    fake_proc.poll.return_value = None
+    fake_proc.pid = 999999
+    with patch("ccba_harness._peer_watchdog._terminate_proc_tree") as mock_term:
+        out_txt, ok = _poll_grok_process_with_watchdog(
+            fake_proc,
+            io.StringIO(),
+            tmp_path / "nonexistent_out.md",
+            time.time() - 30.0,
+            60.0,
+            sid_gw,
+            lambda _p: None,
+        )
+    assert (out_txt, ok) == ("", False)
+    mock_term.assert_called_once_with(fake_proc)
+
+    # COND-01: Watchdog SIGTERM triggers turn_completed(cancelled) right after retrying -> keep quota!
+    _write_session(
+        sid_gw,
+        [
+            {"sessionUpdate": "user_message_chunk"},
+            gw_retry,
+            {"sessionUpdate": "turn_completed", "stop_reason": "cancelled"},
+        ],
+    )
+    sig = _extract_updates_failure_signals(sid_gw, candidate="claude-opus-5-5-high")
+    assert sig.is_quota is True
+    assert "Cooldown wait 298359s" in sig.message
+
+    # Case 2: subscription:free-usage-exhausted -> True
+    sid_sub = "d0369fac-d012-4806-8f4b-885991aa6545"
+    _write_session(
+        sid_sub,
+        [
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "reason": "API error (status 429 Too Many Requests): subscription:free-usage-exhausted",
+            }
+        ],
+    )
+    assert has_terminal_quota_retry(sid_sub) is True
+
+    # Case 3: Short Cooldown wait 30s (< 60s) -> allow retries (False)
+    sid_short = "11111111-1111-1111-1111-111111111113"
+    _write_session(
+        sid_short,
+        [
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "reason": "API error (status 429): Cooldown wait 30s.",
+            }
+        ],
+    )
+    assert has_terminal_quota_retry(sid_short) is False
+
+    # Case 4: retry_state followed by agent_thought_chunk (recovered!) -> False
+    sid_rec = "11111111-1111-1111-1111-111111111114"
+    _write_session(sid_rec, [gw_retry, {"sessionUpdate": "agent_thought_chunk"}])
+    assert has_terminal_quota_retry(sid_rec) is False
