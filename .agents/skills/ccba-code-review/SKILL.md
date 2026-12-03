@@ -109,20 +109,14 @@ Kỹ năng này thực hiện quy trình đánh giá chất lượng mã nguồn
 - **Tiêu chí hoàn thành:** Xuất báo cáo tổng hợp chi tiết trình lập trình viên đối soát, đính kèm kết quả bảng báo cáo từ `ccba-harness verify-patch`, kèm tóm tắt 1 dòng về số lượng lỗi và lỗi nghiêm trọng nhất trên mỗi trục. Quy tắc Khóa Cứng (HUB-ADR-0058): Đánh dấu trạng thái Review là BLOCKED nếu exit-code gate $\ne 0$.
 
 ### 6. Thẩm tra Phản biện Ngang hàng qua Grok CLI (Trục 3: Adversarial Peer Review — ADR-0063..0067)
-Khi cần phản biện độc lập cho các thay đổi quan trọng hoặc kiến trúc phức tạp, Agent phối hợp với Grok qua cơ chế Peer Dispatch:
-- **Tạo Prompt phong bì chuẩn:** Soạn thảo `.md/peer_exchange/prompt_grok_review_<subject>.md` với YAML front-matter đầy đủ (`conversation_id`, `task_id`, `spoke_name`, `tags`, `request_type: "review"`, `profile: "code_review"`).
-- **Thực thi CLI thực tế (Bất biến Chống Giả Lập):**
-  Cấm tuyệt đối tự đóng vai Grok hay tự ghi file `grok_*.md`. Bắt buộc chạy lệnh CLI:
+Bắt buộc cho: (a) PR `ONE_WAY_DOOR` trên Spoke `PRIVATE`, (b) diff cả sóng (`wave_base..HEAD`) trước `--apply` hoặc rollout live, hoặc (c) thay đổi kiến trúc lớn (miễn `TWO_WAY_DOOR` hoặc `PAVED_ROAD` đơn lẻ $\le 200$ LOC — Guardrail §19.2):
+- **Phong bì & CLI (cấm giả lập `grok_*.md`):** Tạo `.md/peer_exchange/prompt_grok_review_<subject>.md` (`request_type: "review"`, `profile: "code_review"`, `resume_session_id: "new"` — cấm fork `audit_plan`), tách lượt `write_file` rồi gọi CLI/MCP `ccba-peer`:
   ```bash
   ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_review_<subject>.md --profile code_review
-  ccba-harness peer-watch --once --dir .md/peer_exchange
+  ccba-harness door-triage <files...> --repo-visibility private --wave-mode pre-live --require-post-impl-review --since-ref <wave_base> --json
   ```
-  *(Lưu ý: Profile hợp lệ cho rà soát code là `code_review`; không dùng alias).*
-- **Ma Trận Phân Loại & Thẩm Định Ý Kiến Grok (3-Label Triage Matrix — Guardrail §20.3):**
-  Mọi ý kiến / điều kiện của Grok phải được rà soát kỹ thuật và gán một trong 3 nhãn chuẩn xác trước khi tiếp thu:
-  * `[ADOPT_AS_IS]`: Tiếp thu nguyên văn khi Grok chỉ ra chính xác vị trí `file:line` và logic phản biện hoàn toàn đúng đắn.
-  * `[ADOPT_ADAPTED]`: Tiếp thu có hiệu chỉnh kỹ thuật khi Grok phát hiện đúng bản chất rủi ro nhưng đề xuất giải pháp chưa tối ưu hoặc vượt quá phạm vi (scope creep).
-  * `[REBUT_WITH_EVIDENCE]`: Phản bác có lập luận và bằng chứng thực tế khi Grok giả định sai ngữ cảnh, đề xuất vi phạm KISS hoặc các bất biến Hiến pháp nền tảng.
+  *(Dùng `peer-co-review --profiles code_review arch_audit` khi chạm `AUTHZ_SECURITY`/`SCHEMA_MIGRATION`/`CROSS_SPOKE_CONTRACT` > 200 LOC; `--require-post-impl-review` chỉ chạy cục bộ pre-live).*
+- **3-Label Triage (Guardrail §20.3):** Khi `[PEER-SUMMARY]` báo có điều kiện (kể cả `blocking == 0` với `[TRIAGE-GATE §20.3]`), đối chiếu `file:line` bằng `read_file`/`grep` và gán `[ADOPT_AS_IS]` (đúng `file:line`), `[ADOPT_ADAPTED]` (đúng rủi ro, cần chỉnh scope/KISS), hoặc `[REBUT_WITH_EVIDENCE]` (sai ngữ cảnh/vi phạm Hiến pháp).
 
 ## Tích hợp hệ thống (System Integration)
 

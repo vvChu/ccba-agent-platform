@@ -19,7 +19,7 @@ metadata:
   version: 1.0.3
 sync_commit: "d73456c4aaf39784d81ff3915e527c56c1c4a4e2"
 covered_sha256:
-  .agents/skills/ccba-implement/SKILL.md: "6a6a1f7bab0adf2bb593fca52c1da62bd646119e8a847ddf053b93f57579eb02"
+  .agents/skills/ccba-implement/SKILL.md: "93c1f9c3817bf199877bae9d77a1d8b4736a86843b8c3cf504ed1eab961a0ea4"
   .agents/skills/ccba-implement/references/implement-spec.md: "9270269b622313826e15d9b9563d9dc649a467a1a1290b59292b87b9ac26c601"
   .agents/skills/ccba-implement/references/prototype_logic.md: "3f0ca646b4f1a686af637f65de0ee41b3b5a45b58559c5d070c3cefa7af20ca6"
   .agents/skills/ccba-implement/references/prototyping_patterns.md: "03bba3ace4cf31fb90130f40199689fbf02d55e41c9f21cc815b939c21eede49"
