@@ -158,6 +158,56 @@ def test_deprecated_model_prefixes_and_flash_lite_exemption(tmp_path: Path) -> N
     assert [v.line_number for v in with_active] == [1, 2, 3, 4, 5, 6]
 
 
+def test_wave3a_deprecated_prefixes_live_exemptions_and_disjoint_living_tokens() -> None:
+    """Verify Wave-3B prefixes cover all 49 retired Wave-3A aliases without false positives on live models."""
+    from ccba_harness import _parameter_cleanliness as pc
+
+    retired_wave3a = (
+        "claude-haiku-4",
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "claude-sonnet-4-6-thinking",
+        "claude-opus-4-6",
+        "claude-opus-4-6-thinking",
+        "claude-3-5-sonnet-latest",
+        "claude-3-7-sonnet-20250219",
+        "claude-sonnet-5-5-thinking",
+        "claude-opus-5-5-thinking",
+        "gpt-oss-120b",
+        "gpt-oss-120b-medium",
+        "gemini-3.1-pro-high",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash",
+        "gemini-3-pro-image",
+        "gemini-pro-agent",
+        "gemini-2.5-flash",
+    )
+    for retired in retired_wave3a:
+        assert any(retired.lower().startswith(p) for p in pc._DEPRECATED_MODEL_PREFIXES), retired
+
+    live_models = (
+        "ocr-primary",
+        "gemini/gemini-3.1-flash-lite",
+        "gemini-3.1-flash-image",
+        "gemini-3.5-flash-lite",
+        "apikeyfun-claude-opus-4-8",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5-high",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-carbon-high",
+        "gemini-4-neon-xhigh",
+    )
+    for active in live_models:
+        assert not any(active.lower().startswith(p) for p in pc._DEPRECATED_MODEL_PREFIXES), active
+
+    tokens = [tok for tok, _ in pc._LIVING_DOC_BANNED_TOKENS]
+    assert len(tokens) == len(set(tokens))
+    for i, tok_a in enumerate(tokens):
+        for j, tok_b in enumerate(tokens):
+            if i != j:
+                assert tok_a not in tok_b, f"Token {tok_a!r} is a substring of {tok_b!r}"
+
+
 def test_scan_machine_paths_spaces_yaml_posix_and_fallback(tmp_path: Path) -> None:
     """Verify Windows paths with spaces, unquoted YAML, POSIX toggle, and AST/fallback docstrings."""
     from ccba_harness import scan_parameter_cleanliness

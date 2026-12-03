@@ -46,10 +46,10 @@ mdconvert config show
 
 The converter tries models in this order via AI Gateway:
 
-1. `qwen3.5-35b` — Local GPU (private, fast)
-2. `gemini-3-flash` — Cloud (multimodal)
-3. `claude-sonnet-4-6` — Cloud (best coding)
-4. `gemini-3.1-pro` — Cloud (1M context)
+1. `qwen-local-primary` — Local GPU (private, fast)
+2. `tier-fast` (`gemini-4-hydrogen-medium`) — Cloud (multimodal)
+3. `claude-sonnet-5-5` — Cloud (best coding)
+4. `gemini-4-hydrogen-high` — Cloud (deep reasoning, 1M context)
 
 If one fails, it automatically falls back to the next.
 

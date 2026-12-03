@@ -354,6 +354,8 @@ def test_resolve_model_token_rates_edge_cases():
     assert resolve_model_token_rates_detailed("gemini-3.5-flash-lite") == (0.30, 0.075, 2.50)
     assert resolve_model_token_rates("claude-sonnet-4-6") == (3.00, 15.00)
     assert resolve_model_token_rates_detailed("claude-sonnet-4-6") == (3.00, 0.30, 15.00)
+    assert resolve_model_token_rates_detailed("claude-sonnet-5-5") == (3.00, 0.30, 15.00)
+    assert resolve_model_token_rates_detailed("claude-sonnet-5-5-high") == (3.00, 0.30, 15.00)
     assert resolve_model_token_rates_detailed("claude-opus-5-5-high") == (5.00, 0.50, 25.00)
     assert resolve_model_token_rates_detailed("grok-4.7-build-fast") == (1.25, 0.3125, 5.00)
     assert resolve_model_token_rates_detailed("gemini-4-carbon-high") == (1.25, 0.3125, 5.00)

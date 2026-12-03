@@ -17,7 +17,7 @@ seam_ids:
 tier: kernel
 command: /ccba-ai-gateway-sdk
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
   author: "CCBA Hub"
 gpi:
   s: 3.0

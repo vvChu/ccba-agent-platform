@@ -72,7 +72,7 @@ Nội dung 20 dòng đầu:
 {context_text}
 """
 
-        # Query AI Gateway with gemini-3.1-flash-lite (best for metadata extraction)
+        # Query AI Gateway with tier-fast (fast metadata extraction)
         raw_reply = ai.chat(prompt, model=choose_model("fast")).strip()
 
         # Clean response and extract only the uppercase Vietnamese title line

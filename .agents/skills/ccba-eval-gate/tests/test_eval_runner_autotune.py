@@ -73,7 +73,7 @@ def test_optimizer_edit_prompt_calls_llm(mock_ai_chat):
     original_prompt = "---\nname: demo\n---\n\n# Original Prompt"
     failure_details = [{"case_id": "c1", "failure_reason": "Missing section heading"}]
     
-    result = optimizer_edit_prompt(original_prompt, failure_details, model_id="gemini-3.1-pro-high")
+    result = optimizer_edit_prompt(original_prompt, failure_details, model_id="gemini-4-hydrogen-high")
     
     assert mock_ai_chat.called
     assert "Missing section heading" in mock_ai_chat.call_args[0][0]

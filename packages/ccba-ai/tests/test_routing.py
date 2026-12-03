@@ -13,10 +13,13 @@ def test_model_archetype_constants() -> None:
     assert ModelArchetype.REASONING == "gemini-4-hydrogen-high"
     assert not hasattr(ModelArchetype, "GEMINI_38_FLASH")
     assert not hasattr(ModelArchetype, "GEMINI_4_ARGON")
-    assert ModelArchetype.REASONING_ALT == "claude-sonnet-4-6-thinking"
+    assert not hasattr(ModelArchetype, "GPT_OSS_120B")
+    assert not hasattr(ModelArchetype, "CLAUDE_SONNET_46")
+    assert not hasattr(ModelArchetype, "GEMINI_31_PRO_HIGH")
+    assert not hasattr(ModelArchetype, "CLAUDE_OPUS_46")
+    assert ModelArchetype.REASONING_ALT == "claude-sonnet-5-5-high"
     assert ModelArchetype.LOCAL == "qwen-local-primary"
     assert ModelArchetype.RAG == "rag-core"
-    assert ModelArchetype.CLAUDE_OPUS_46 == "claude-opus-4-6"
     assert ModelArchetype.GEMINI_35_FLASH_LITE == "gemini-3.5-flash-lite"
     assert ModelArchetype.GEMINI_4_HYDROGEN == "gemini-4-hydrogen"
     assert ModelArchetype.GEMINI_4_HYDROGEN_XHIGH == "gemini-4-hydrogen-xhigh"
@@ -27,8 +30,6 @@ def test_model_archetype_constants() -> None:
     assert ModelArchetype.GEMINI_4_NEON_MEDIUM == "gemini-4-neon-medium"
     assert ModelArchetype.GEMINI_4_NEON_HIGH == "gemini-4-neon-high"
     assert ModelArchetype.GEMINI_4_NEON_XHIGH == "gemini-4-neon-xhigh"
-    assert ModelArchetype.GPT_OSS_120B == "gpt-oss-120b"
-    assert ModelArchetype.CLAUDE_SONNET_46 == "claude-sonnet-4-6"
     assert ModelArchetype.CLAUDE_SONNET_55 == "claude-sonnet-5-5"
     assert ModelArchetype.CLAUDE_SONNET_55_HIGH == "claude-sonnet-5-5-high"
     assert ModelArchetype.CLAUDE_OPUS_55 == "claude-opus-5-5"
@@ -64,14 +65,9 @@ def test_is_reasoning_model() -> None:
     """Verify is_reasoning_model correctly identifies reasoning models."""
     from ccba_ai.routing import is_reasoning_model
 
-    assert is_reasoning_model("gemini-3.7-flash-high") is True
-    assert is_reasoning_model("claude-sonnet-4-6-thinking") is True
-    assert is_reasoning_model("claude-opus-4-6") is True
-    assert is_reasoning_model("claude-opus-4.6") is True
-    assert is_reasoning_model("opus-4.6") is True
-    assert is_reasoning_model("claude-opus-4-6-thinking") is True
-    assert is_reasoning_model("custom-opus-4-6") is True
-    assert is_reasoning_model("custom-opus-4.6") is True
+    assert is_reasoning_model("gemini-4-hydrogen-high") is True
+    assert is_reasoning_model("claude-sonnet-5-5-high") is True
+    assert is_reasoning_model("tier-reasoning") is True
     assert is_reasoning_model("reasoning-gemma") is True
     assert is_reasoning_model("o1-preview") is True
     assert is_reasoning_model("o3-mini") is True
@@ -87,7 +83,8 @@ def test_is_reasoning_model() -> None:
     assert is_reasoning_model("claude-sonnet-5-5-low") is False
     assert is_reasoning_model("opus-5.5-low") is False
     assert is_reasoning_model("sonnet-5.5-low") is False
-    assert is_reasoning_model("gpt-oss-120b") is False
+    assert is_reasoning_model("tier-fast") is False
+    assert is_reasoning_model("fast-realtime") is False
     assert is_reasoning_model("gemini-4-hydrogen-high") is True
     assert is_reasoning_model("gemini-4-hydrogen-medium") is True
     assert is_reasoning_model("gemini-4-hydrogen-xhigh") is True
@@ -98,7 +95,6 @@ def test_is_reasoning_model() -> None:
     assert is_reasoning_model("gemini-4-neon-high") is True
     assert is_reasoning_model("gemini-4-neon-low") is False
     assert is_reasoning_model("gemini-4-neon-medium") is False
-    assert is_reasoning_model("gemini-3.7-flash") is False
     assert is_reasoning_model("qwen-local-primary") is False
     assert is_reasoning_model("ocr-primary") is False
     assert is_reasoning_model("") is False
@@ -109,16 +105,17 @@ def test_resolve_max_tokens_auto_elevation() -> None:
     from ccba_ai.routing import resolve_max_tokens
 
     # Default 1024 on reasoning model -> elevated to 16384
-    assert resolve_max_tokens("gemini-3.7-flash-high", 1024, baseline_default=1024) == 16384
-    assert resolve_max_tokens("claude-sonnet-4-6-thinking", 1024, baseline_default=1024) == 16384
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 1024, baseline_default=1024) == 16384
+    assert resolve_max_tokens("claude-sonnet-5-5-high", 1024, baseline_default=1024) == 16384
 
     # Default 2048 on reasoning model (multi-turn) -> elevated to 16384
-    assert resolve_max_tokens("gemini-3.7-flash-high", 2048, baseline_default=2048) == 16384
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 2048, baseline_default=2048) == 16384
 
     # Non-reasoning model keeps default
-    assert resolve_max_tokens("gemini-3.7-flash", 1024, baseline_default=1024) == 1024
+    assert resolve_max_tokens("gemini-4-hydrogen-low", 1024, baseline_default=1024) == 1024
+    assert resolve_max_tokens("gemini-3.5-flash-lite", 1024, baseline_default=1024) == 1024
 
     # Explicit custom max_tokens is preserved even on reasoning models
-    assert resolve_max_tokens("gemini-3.7-flash-high", 500, baseline_default=1024) == 500
-    assert resolve_max_tokens("gemini-3.7-flash-high", 32768, baseline_default=1024) == 32768
-    assert resolve_max_tokens("gemini-3.7-flash-high", 65536, baseline_default=1024) == 65536
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 500, baseline_default=1024) == 500
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 32768, baseline_default=1024) == 32768
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 65536, baseline_default=1024) == 65536

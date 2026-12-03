@@ -58,7 +58,7 @@ ai.circuit_breaker = CircuitBreaker(failure_threshold=2, recovery_timeout=15.0)
 
 ## 3. Reasoning Models (`<think>...</think>`) & Output Cleaning (5 Bước)
 
-- **Auto Max-Tokens:** Tự động nâng lên `16,384` tokens khi gọi reasoning model (`gemini-4-hydrogen-high`, `claude-sonnet-4-6-thinking`, `reasoning-gemma`, `qwen-local-primary`).
+- **Auto Max-Tokens:** Tự động nâng lên `16,384` tokens khi gọi reasoning model (`gemini-4-hydrogen-high`, `claude-sonnet-5-5-high`, `claude-opus-5-5-high`, `reasoning-gemma`, `qwen-local-primary`).
 - **Auto Strip Thinking (`strip_thinking=True`):** Mặc định tự động lọc `<think>...</think>`; dùng `strip_thinking=False` nếu cần chuỗi suy luận thô. Đặt `temperature=0.0` hoặc `0.1` khi xuất JSON.
 - **Nên dùng Reasoning** cho đối chiếu pháp lý/PCCC/code quy mô lớn; **không dùng** cho NER đơn giản hoặc task cần phản hồi < 2s.
 
