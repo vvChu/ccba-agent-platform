@@ -210,7 +210,7 @@ def test_extract_grok_session_telemetry_estimated_cost_gateway(monkeypatch):
     """Validates fallback to estimated cost when costUsdTicks is absent (e.g. Gateway)."""
     fake_session_output = {
         "session": {
-            "primaryModelId": "gemini-38-flash",
+            "primaryModelId": "gemini-3.5-flash-lite",
             "inputTokens": 1_000_000,
             "outputTokens": 1_000_000,
             "reasoningTokens": 0,
@@ -237,11 +237,11 @@ def test_extract_grok_session_telemetry_estimated_cost_gateway(monkeypatch):
         fallback_prompt_text="Short prompt",
         fallback_resp_text="Short response",
         duration_seconds=3.2,
-        fallback_model="gemini-38-flash",
+        fallback_model="gemini-3.5-flash-lite",
     )
 
     assert telemetry.session_id == "sess-test-2"
-    assert telemetry.primary_model == "gemini-38-flash"
+    assert telemetry.primary_model == "gemini-3.5-flash-lite"
     assert telemetry.cost_mode == "estimated"
     # flash rate card (uncached): $0.30/1M in + $2.50/1M out = $2.80
     assert telemetry.cost_usd == pytest.approx(2.80, abs=0.01)
@@ -252,7 +252,7 @@ def test_extract_grok_session_telemetry_estimated_cost_cached_and_default(monkey
     payloads = [
         {
             "session": {
-                "primaryModelId": "gemini-38-flash",
+                "primaryModelId": "gemini-3.5-flash-lite",
                 "inputTokens": 1_000_000,
                 "outputTokens": 1_000_000,
                 "reasoningTokens": 0,
@@ -290,7 +290,7 @@ def test_extract_grok_session_telemetry_estimated_cost_cached_and_default(monkey
         fallback_prompt_text="Prompt",
         fallback_resp_text="Resp",
         duration_seconds=1.5,
-        fallback_model="gemini-38-flash",
+        fallback_model="gemini-3.5-flash-lite",
     )
     assert t_flash_cached.cost_mode == "estimated"
     # 0.3M * $0.30 + 0.7M * $0.075 + 1.0M * $2.50 = $2.6425
@@ -387,7 +387,7 @@ def test_update_status_json_telemetry_accumulation(tmp_path):
         summary="Verdict 2",
         telemetry=PeerVerdictTelemetry(
             session_id="sess-2",
-            primary_model="gemini-38-flash",
+            primary_model="gemini-4-neon-xhigh",
             input_tokens=2000,
             output_tokens=1000,
             total_tokens=3000,
@@ -408,8 +408,8 @@ def test_update_status_json_telemetry_accumulation(tmp_path):
     assert stats2["total_tokens"] == 4500
     assert stats2["total_cost_usd"] == 0.015
     assert stats2["by_model"]["grok-4.7"]["tokens"] == 1500
-    assert stats2["by_model"]["gemini-38-flash"]["tokens"] == 3000
-    assert stats2["by_model"]["gemini-38-flash"]["cost_usd"] == 0.005
+    assert stats2["by_model"]["gemini-4-neon-xhigh"]["tokens"] == 3000
+    assert stats2["by_model"]["gemini-4-neon-xhigh"]["cost_usd"] == 0.005
 
 
 def test_update_status_json_combined_telemetry_accumulation(tmp_path):
@@ -434,7 +434,7 @@ def test_update_status_json_combined_telemetry_accumulation(tmp_path):
         "  cost_mode: exact\n"
         "  profile_breakdown:\n"
         "    code_review:\n"
-        "      model: gemini-3.8-flash-high\n"
+        "      model: gemini-4-hydrogen-high\n"
         "      total_tokens: 5000\n"
         "      cost_usd: 0.015\n"
         "    arch_audit:\n"
@@ -463,7 +463,7 @@ def test_update_status_json_combined_telemetry_accumulation(tmp_path):
     stats = json.loads(status_file.read_text(encoding="utf-8"))["exchange_stats"]
     assert stats["total_tokens"] == 15000
     assert stats["total_cost_usd"] == 0.045
-    assert stats["by_model"]["gemini-3.8-flash-high"]["tokens"] == 5000
+    assert stats["by_model"]["gemini-4-hydrogen-high"]["tokens"] == 5000
     assert stats["by_model"]["grok-4.7-build"]["tokens"] == 10000
 
 
@@ -761,7 +761,7 @@ def test_auto_discover_resume_session_3_tiers_bloat_and_dedup(tmp_path, capsys):
         summary="v1",
         telemetry=PeerVerdictTelemetry(
             session_id="sess-ch08-v1",
-            primary_model="gemini-3.8-flash-high",
+            primary_model="gemini-4-hydrogen-high",
             input_tokens=1000,
             output_tokens=200,
             total_tokens=1200,
@@ -859,7 +859,7 @@ def test_auto_discover_resume_session_3_tiers_bloat_and_dedup(tmp_path, capsys):
         summary="v2",
         telemetry=PeerVerdictTelemetry(
             session_id="sess-ch08-v1",
-            primary_model="gemini-3.8-flash-high",
+            primary_model="gemini-4-hydrogen-high",
             input_tokens=300,
             output_tokens=100,
             total_tokens=400,
@@ -1272,7 +1272,7 @@ def test_resumed_audit_direct_cache_prefix_preamble_and_cost_isolation(tmp_path,
             },
             {
                 "turnNumber": 3,
-                "primaryModelId": "gemini-3.8-flash-high",
+                "primaryModelId": "gemini-4-hydrogen-high",
                 "inputTokens": 40000,
                 "outputTokens": 500,
                 "reasoningTokens": 600,
@@ -1281,7 +1281,7 @@ def test_resumed_audit_direct_cache_prefix_preamble_and_cost_isolation(tmp_path,
             },
             {
                 "turnNumber": 4,
-                "primaryModelId": "gemini-3.8-flash-high",
+                "primaryModelId": "gemini-4-hydrogen-high",
                 "inputTokens": 84315,
                 "outputTokens": 2088,
                 "reasoningTokens": 1938,
@@ -1298,13 +1298,13 @@ def test_resumed_audit_direct_cache_prefix_preamble_and_cost_isolation(tmp_path,
         ),
     )
     tel = extract_grok_session_telemetry(
-        session_id=sid, fallback_model="gemini-3.8-flash-high", synthesize_turns=1
+        session_id=sid, fallback_model="gemini-4-hydrogen-high", synthesize_turns=1
     )
     assert tel is not None
     assert tel.cost_mode == "estimated"
     assert tel.cost_usd < 0.20
     tel2 = extract_grok_session_telemetry(
-        session_id=sid, fallback_model="gemini-3.8-flash-high", synthesize_turns=2
+        session_id=sid, fallback_model="gemini-4-hydrogen-high", synthesize_turns=2
     )
     assert tel2 is not None
     assert tel2.cost_mode == "estimated"

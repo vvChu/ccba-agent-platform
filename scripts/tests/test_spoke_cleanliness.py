@@ -177,6 +177,41 @@ def test_allowed_capability_aliases(tmp_path: Path) -> None:
     assert len(violations) == 0
 
 
+def test_load_gateway_aliases_filters_retired_wave2b_keeps_flash_lite(tmp_path: Path) -> None:
+    """Verify _load_gateway_aliases drops retired 3.8/38/argon/3.5-flash-{low,med,high} but keeps gemini-3.5-flash-lite."""
+    from scripts.spoke.check_spoke_cleanliness import _load_gateway_aliases
+
+    gw_dir = tmp_path / "services" / "ai-gateway"
+    gw_dir.mkdir(parents=True)
+    (gw_dir / "litellm_config.yaml").write_text(
+        "model_list:\n"
+        "  - model_name: gemini-3.5-flash-lite\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.5-flash-low\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.8-flash\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.8-flash-high\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-argon\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-argon-high\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-hydrogen-medium\n"  # ccba:allow-raw-model
+        "router_settings:\n"
+        "  model_group_alias:\n"
+        "    gemini-38-flash: tier-fast\n"  # ccba:allow-raw-model
+        "    fast-realtime: gemini-3.5-flash-lite\n",  # ccba:allow-raw-model
+        encoding="utf-8",
+    )
+    aliases = _load_gateway_aliases(tmp_path)
+    assert "gemini-3.5-flash-lite" in aliases
+    assert "gemini-4-hydrogen-medium" in aliases
+    for retired in (
+        "gemini-3.5-flash-low",
+        "gemini-3.8-flash",
+        "gemini-3.8-flash-high",
+        "gemini-38-flash",
+        "gemini-4-argon",
+        "gemini-4-argon-high",
+    ):
+        assert retired not in aliases, retired
+
+
 def test_raw_model_exemptions(tmp_path: Path) -> None:
     """Verifies inline, file-level, and docstring exemptions for raw model strings."""
     inline_file = tmp_path / "inline_exempt.py"

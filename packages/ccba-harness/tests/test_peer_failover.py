@@ -18,8 +18,8 @@ def test_resolve_target_models_4tier_and_legacy_compat() -> None:
     chain = _resolve_target_models(None, None, PROFILE_SPECS["audit_plan"])
     assert chain == ["grok-4.7", "claude-opus-5-5-high", "gemini-4-carbon-high", "qwen-local"]
 
-    legacy_spec = {"model": "grok-4.7", "fallback_model": "gemini-38-flash"}
-    assert _resolve_target_models(None, None, legacy_spec) == ["grok-4.7", "gemini-38-flash"]
+    legacy_spec = {"model": "grok-4.7", "fallback_model": "gemini-4-neon-xhigh"}
+    assert _resolve_target_models(None, None, legacy_spec) == ["grok-4.7", "gemini-4-neon-xhigh"]
     assert _resolve_target_models("claude-opus-4-6", None, PROFILE_SPECS["audit_plan"]) == [
         "claude-opus-4-6"
     ]

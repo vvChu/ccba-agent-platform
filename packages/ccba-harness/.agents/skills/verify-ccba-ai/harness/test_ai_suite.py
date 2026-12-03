@@ -79,7 +79,7 @@ def _replay_bug_paths(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(CircuitBreakerOpenError):
         router.execute_sync(
-            cb.check_allowed, model="gemini-3.8-flash", fallback_fn_builder=fail_tier
+            cb.check_allowed, model="gemini-4-hydrogen-medium", fallback_fn_builder=fail_tier
         )
     assert len(visited) == 4
     assert visited[1][0] == "agy" and visited[2][0] == "cop"
@@ -89,9 +89,11 @@ def _replay_bug_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert (
         ok_router.execute_sync(
-            cb.check_allowed, model="gemini-3.8-flash", fallback_fn_builder=lambda _c, m: f"ok:{m}"
+            cb.check_allowed,
+            model="gemini-4-hydrogen-medium",
+            fallback_fn_builder=lambda _c, m: f"ok:{m}",
         )
-        == "ok:gemini-3.8-flash"
+        == "ok:gemini-4-hydrogen-medium"
     )
 
 
@@ -118,10 +120,12 @@ def test_feat_ai_002_model_archetypes_and_virtual_tier_routing() -> None:
     assert choose_model("reasoning") == ModelArchetype.TIER_REASONING
     assert choose_model("local") == ModelArchetype.TIER_LOCAL
     assert choose_model("embedding") == "embedding-default"
-    assert is_reasoning_model("gemini-3.8-flash-high") is True
-    assert is_reasoning_model("gemini-3.8-flash") is False
-    assert resolve_max_tokens("gemini-3.8-flash-high", 1024) == 16384
-    assert resolve_max_tokens("gemini-3.8-flash-high", 500) == 500
+    assert is_reasoning_model("gemini-4-hydrogen-high") is True
+    assert is_reasoning_model("gemini-4-hydrogen-medium") is True
+    assert is_reasoning_model("gemini-4-hydrogen-low") is False
+    assert is_reasoning_model("gemini-3.5-flash-lite") is False
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 1024) == 16384
+    assert resolve_max_tokens("gemini-4-hydrogen-high", 500) == 500
 
 
 def test_feat_ai_003_circuit_breaker_transitions_and_cooldown() -> None:
@@ -152,7 +156,7 @@ def test_feat_ai_004_multi_tier_failover_and_timeout_clamp() -> None:
     assert map_model_for_tier("gpt-5", TierType.TIER3_COPILOT) == "gpt-5.4-mini"
     assert map_model_for_tier("gpt-5-high", TierType.TIER3_COPILOT) == "gpt-5.4"
     assert (
-        map_model_for_tier("gemini-4-argon-high", TierType.TIER1_GATEWAY) == "gemini-3.8-flash-high"
+        map_model_for_tier("gemini-4-neon-high", TierType.TIER1_GATEWAY) == "gemini-4-hydrogen-high"
     )
 
     agy = cast(Any, SimpleNamespace(is_available=lambda: True, sync_client="a", async_client="a"))
@@ -160,14 +164,14 @@ def test_feat_ai_004_multi_tier_failover_and_timeout_clamp() -> None:
     router = TieredFallbackRouter(agy_provider=agy, copilot_provider=cop)
     gpt_labels = [lbl for lbl, *_ in router._iter_cli_candidates("gpt-4o", is_async=False)]
     gem_labels = [
-        lbl for lbl, *_ in router._iter_cli_candidates("gemini-3.8-flash", is_async=False)
+        lbl for lbl, *_ in router._iter_cli_candidates("gemini-4-hydrogen-medium", is_async=False)
     ]
     assert gpt_labels[0].startswith("Tier 3 (Copilot CLI:")
     assert gem_labels[0].startswith("Tier 3 (Antigravity CLI:")
 
     assert _sanitize_gateway_url("http://127.0.0.1:8045/v1") == "http://127.0.0.1:8090/v1"
-    assert _compute_effective_timeout("gemini-3.8-flash-high", 30.0, 16384) >= 90.0
-    assert _compute_effective_timeout("gemini-3.8-flash", 30.0, 1024) == 30.0
+    assert _compute_effective_timeout("gemini-4-hydrogen-high", 30.0, 16384) >= 90.0
+    assert _compute_effective_timeout("gemini-4-hydrogen-low", 30.0, 1024) == 30.0
 
 
 def test_feat_ai_005_statechart_bug_path_replay_and_anti_lie(

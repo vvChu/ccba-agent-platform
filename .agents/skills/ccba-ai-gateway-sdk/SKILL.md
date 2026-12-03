@@ -17,7 +17,7 @@ seam_ids:
 tier: kernel
 command: /ccba-ai-gateway-sdk
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -88,8 +88,8 @@ Khi tích hợp từ phía client (Hub/Spoke/Web/CLI), luôn định tuyến mod
 | Archetype | Task Key (`choose_model`) | Enum Archetype / Model Aliases | Khi nào sử dụng? |
 | :--- | :--- | :--- | :--- |
 | **1. OCR & Vision** | `"ocr"` | `ModelArchetype.OCR` (`tier-ocr` / `ocr-primary`) | Xử lý OCR tài liệu PDF, bản vẽ, hình ảnh, trích xuất text bảng biểu. |
-| **2. Standard / Coding** | `"general"`, `"coding"` | `ModelArchetype.STANDARD` (`tier-fast` / `gemini-3.8-flash` / `gemini-4-argon` / `gpt-oss-120b`) | Chat tổng quát, code sinh tự động, tóm tắt bài viết, đàm thoại agent. |
-| **3. Deep Reasoning** | `"reasoning"`, `"audit"` | `ModelArchetype.REASONING` (`tier-reasoning` / `claude-sonnet-4-6` / `claude-opus-5-5-high` / `claude-sonnet-5-5-high` / `gemini-4-argon-high`) | Phân tích điều khoản hợp đồng phức tạp, đối soát pháp lý, suy luận đa bước (1M context). |
+| **2. Standard / Coding** | `"general"`, `"coding"` | `ModelArchetype.STANDARD` (`tier-fast` / `gemini-4-hydrogen-medium` / `gemini-3.5-flash-lite` / `fast-realtime`) | Chat tổng quát, code sinh tự động, tóm tắt bài viết, đàm thoại agent. |
+| **3. Deep Reasoning** | `"reasoning"`, `"audit"` | `ModelArchetype.REASONING` (`tier-reasoning` / `gemini-4-hydrogen-high` / `gemini-4-neon-xhigh` / `gemini-4-carbon-high` / `claude-opus-5-5-high` / `claude-sonnet-5-5-high`) | Phân tích điều khoản hợp đồng phức tạp, đối soát pháp lý, suy luận đa bước (1M context). |
 | **4. Local Private** | `"private"`, `"rag"` | `ModelArchetype.LOCAL`, `ModelArchetype.RAG` (`tier-local` / `local-coder` / `rag-core`) | Chạy offline, dữ liệu tuyệt mật nội bộ, fallback chốt chặn khi mất Internet. |
 
 ---

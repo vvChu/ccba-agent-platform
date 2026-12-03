@@ -47,7 +47,7 @@ safe_name = re.sub(r'[<>:"/\\|?*]', "_", raw_filename)
 ## Pattern 13: Heading-Aware 2-Phase Map-Reduce (>200,000 chars)
 
 ```python
-def map_reduce_summarize(text: str, target_model: str = "gemini-3.8-flash-high", max_chars: int = 200_000) -> str:
+def map_reduce_summarize(text: str, target_model: str = "gemini-4-hydrogen-high", max_chars: int = 200_000) -> str:
     """Tóm tắt Map-Reduce cho tài liệu vượt ngưỡng an toàn."""
     if len(text) <= max_chars:
         return text
@@ -125,11 +125,12 @@ if response.choices[0].finish_reason == "length" and not response.choices[0].mes
 Khi mô hình thế hệ mới chỉ có trên Tier 1 CLI (`agy`), luôn ánh xạ qua `resolve_tier_fallback(model, tier, default)` thay vì truyền nguyên `explicit_model` xuống các tier thấp (gây `404` dây chuyền), và chuẩn hóa hậu tố (`-high`, `-medium`, `-low`) trước khi chạy `subprocess.run` (tránh treo binary `agy` 15s):
 
 ```python
-_BARE_GEMINI_CLI_PATTERN = re.compile(r"^gemini-\d+(?:\.\d+)*-(?:flash|argon)$", re.IGNORECASE)
+_BARE_GEMINI_CLI_PATTERN = re.compile(r"^gemini-\d+(?:\.\d+)*-(?:flash|hydrogen|neon|carbon)$", re.IGNORECASE)
 
 TIER_FALLBACK_MATRIX: dict[str, dict[str, str]] = {
-    "gemini-4-argon-high": {"gateway": "gemini-3.8-flash-high", "copilot": "claude-sonnet-4.6", "gemini": "gemini-3.1-flash-lite-preview"},
-    "gemini-4-argon-medium": {"gateway": "gemini-3.8-flash-high", "copilot": "gpt-5-mini", "gemini": "gemini-3.1-flash-lite-preview"},
-    "gemini-4-argon-low": {"gateway": "gemini-3.1-flash-lite", "copilot": "gpt-5-mini", "gemini": "gemini-3.1-flash-lite-preview"},
+    "gemini-4-neon-high": {"gateway": "gemini-4-hydrogen-high", "copilot": "gpt-5.4", "gemini": "gemini-3.5-flash-lite"},
+    "gemini-4-neon-medium": {"gateway": "gemini-4-hydrogen-medium", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
+    "gemini-4-neon-low": {"gateway": "gemini-4-hydrogen-low", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
+    "gemini-4-hydrogen-medium": {"gateway": "gemini-3.5-flash-lite", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
 }
 ```
