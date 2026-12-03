@@ -3,8 +3,10 @@
 > **Ngày chốt:** `2026-12-03`  
 > **Baseline:** `main @ e5e3142d` (sau `PR #971`–`#989` trên Hub)  
 > **Biên lai ADR-0061:** `.venv/bin/ccba-platform find-seam --in peer_prompt --out peer_verdict --json` $\rightarrow$ khớp `peer_dispatch.v1` (`ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli`), `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"`  
-> **Trạng thái:** `AWAITING_PROCEED — Peer Plan Audit APPROVED (0 blocking)`  
-> **Báo cáo Peer Audit:** Pass 1 (`88f63da8-4801-496d-b288-0278be006c7a`, `` `.md/peer_exchange/grok_peer_post_upgrade_polish_plan.md` ``) · Model: `gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]` *(sau `grok-4.7` 24h quota & `claude-opus-5-5-high` cooldown)* · Verdict: **`APPROVE_PLAN`**, Risk Score: **`2`**, Blocking Conditions: **`0`** (`$0.4817`, `424.36s`, `6` model calls)
+> **Trạng thái:** `IMPLEMENTED & VERIFIED — PR OPENED (fix/peer-neon-local-fallback-guardrail)`  
+> **Báo cáo Peer Audit:**
+> - **Pre-Impl Plan Audit (`audit_plan`):** Pass 1 (`88f63da8-4801-496d-b288-0278be006c7a`, `` `.md/peer_exchange/grok_peer_post_upgrade_polish_plan.md` ``) · Model: `gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]` · Verdict: **`APPROVE_PLAN`**, Risk Score: **`2`**, Blocking Conditions: **`0`** (`$0.4817`, `424.36s`, `6` model calls)
+> - **Post-Impl Code Review (`code_review`, phiên mới):** `1ef7aa40-29a6-4afd-bc15-4cb79905a38c` (`` `.md/peer_exchange/grok_peer_neon_local_fallback_impl_review.md` ``) · Model: `gemini-4-hydrogen-xhigh [FALLBACK] [SAME-FAMILY]` · Verdict: **`APPROVE`**, Risk Score: **`1`**, Blocking Conditions: **`0`** (`$0.5272`, `127.2s`, `8` model calls)
 
 ---
 
