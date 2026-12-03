@@ -30,16 +30,19 @@ from ._peer_co_review import (
     orchestrate_peer_co_review, render_consensus_report_markdown, synthesize_verdicts,
 )
 from ._peer_failover import (
-    is_same_family_model, populate_diag_out, prepare_invoke_context,
+    is_local_model, is_same_family_model, populate_diag_out, prepare_invoke_context,
     run_candidates_with_failover, sync_peer_exchange_dirs,
+)
+from ._peer_failover_signals import (
+    build_verdict_ctx, strip_internal_grok_opts,
 )
 from ._peer_models import (
     FRONTMATTER_PATTERN, AnchorPatchPayload, AutoApplyResult, CombinedTelemetry, FileChange,
     FilePatch, PatchReplacement, PeerCondition, PeerConsensusReport, PeerPromptEnvelope,
     PeerVerdictBlock, PeerVerdictTelemetry, ProfileTelemetryItem, _registry_timestamp,
-    _sort_key_latest_exchange, extract_env_conversation_id, extract_frontmatter,
-    parse_envelope_from_md, parse_verdict_from_md, render_prompt_header, render_verdict_header,
-    resolve_spoke_slug_from_path,
+    _sort_key_latest_exchange, build_anchor_handoff_verdict, extract_env_conversation_id,
+    extract_frontmatter, parse_envelope_from_md, parse_verdict_from_md, render_prompt_header,
+    render_verdict_header, resolve_spoke_slug_from_path,
 )
 from ._peer_sync import (
     PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues,
@@ -50,6 +53,7 @@ from ._peer_telemetry import (
     _VERDICT_FILE_PREFIXES, _aggregate_registry_telemetry, _attach_verdict_lineage,
     _build_latest_verdict, _enforce_single_verdict_guardrails, _format_peer_auditor_name,
     _is_stale_prompt, extract_grok_session_telemetry, merge_overwritten_telemetry,
+    resolve_verdict_model_flags,
 )
 from ._peer_watchdog import (
     _VERDICT_ALIASES, AUDIT_BASE_SYSTEM_PROMPT, DEFAULT_FALLBACK_AUDITOR_MODEL,
@@ -297,6 +301,24 @@ def _check_valid_output_file(output_file: Path) -> str | None:
     return None
 
 
+def _apply_verdict_guardrails(
+    verdict: PeerVerdictBlock,
+    candidate_model: str,
+    verdict_ctx: dict[str, Any] | None,
+    same_family_fallback: bool | None,
+) -> None:
+    """Resolve model flags from telemetry and enforce single-verdict guardrails."""
+    eff_sf, unexp_local = resolve_verdict_model_flags(
+        verdict.telemetry,
+        candidate_model,
+        verdict_ctx=verdict_ctx,
+        same_family_fallback=same_family_fallback,
+    )
+    _enforce_single_verdict_guardrails(
+        verdict, same_family_fallback=eff_sf, unexpected_local_fallback=unexp_local
+    )
+
+
 def _finalize_grok_verdict_and_telemetry(
     stdout_text: str,
     prompt_path: Path,
@@ -308,7 +330,8 @@ def _finalize_grok_verdict_and_telemetry(
     synthesize_turns: int = 1,
     parent_session_id: str | None = None,
     *,
-    same_family_fallback: bool = False,
+    same_family_fallback: bool | None = None,
+    verdict_ctx: dict[str, Any] | None = None,
 ) -> bool:
     """Validates parsed verdict or anchor patch, attaches session telemetry, and writes output_file."""
     verdict = parse_verdict_from_md(stdout_text)
@@ -317,12 +340,7 @@ def _finalize_grok_verdict_and_telemetry(
         if extract_anchor_payload(stdout_text) is None:
             return False
         prompt_content, _ = safe_read_and_hash(prompt_path)
-        envelope = parse_envelope_from_md(prompt_content or "", prompt_path=prompt_path)
-        verdict = PeerVerdictBlock(
-            request_id=envelope.request_id if envelope else "req-auto",
-            verdict="HANDOFF",
-            summary="Fast-path anchor patch generated; pending orchestrator apply and verification.",
-        )
+        verdict = build_anchor_handoff_verdict(prompt_content)
 
     if session_id:
         if prompt_content is None:
@@ -342,10 +360,9 @@ def _finalize_grok_verdict_and_telemetry(
             verdict.telemetry = merge_overwritten_telemetry(output_file, telemetry)
 
     _attach_verdict_lineage(verdict, prompt_path, prompt_content)
-    _enforce_single_verdict_guardrails(verdict, same_family_fallback=same_family_fallback)
+    _apply_verdict_guardrails(verdict, candidate_model, verdict_ctx, same_family_fallback)
     _, body = extract_frontmatter(stdout_text)
-    final_output = render_verdict_header(verdict) + "\n" + body.lstrip()
-    atomic_write_text(output_file, final_output)
+    atomic_write_text(output_file, render_verdict_header(verdict) + "\n" + body.lstrip())
     return True
 
 
@@ -405,7 +422,8 @@ def _run_single_grok_attempt(
     parent_session_id: str | None = None,
     *,
     diag_out: dict[str, Any] | None = None,
-    same_family_fallback: bool = False,
+    same_family_fallback: bool | None = None,
+    verdict_ctx: dict[str, Any] | None = None,
     cwd: Path | None = None,
 ) -> bool:
     """Executes a single invocation of grok CLI and verifies output verdict (ADR-0064 / ADR-0065)."""
@@ -436,6 +454,7 @@ def _run_single_grok_attempt(
             synthesize_turns,
             parent_session_id,
             same_family_fallback=same_family_fallback,
+            verdict_ctx=verdict_ctx,
         )
     except Exception:
         return False
@@ -456,9 +475,8 @@ def _execute_candidate_once(
     """Builds CLI command and executes one single attempt for a candidate model."""
     is_synth = bool(opts.get("is_synthesis_turn"))
     synth_prompt = write_synthesis_prompt_file(prompt_path) if is_synth else None
-    cmd_kw = {
-        k: v for k, v in opts.items() if k not in ("timeout", "is_synthesis_turn", "prior_duration")
-    }
+    cmd_kw = strip_internal_grok_opts(opts)
+    verdict_ctx = build_verdict_ctx(opts, is_fallback)
     try:
         cmd = build_grok_cmd(
             synth_prompt or prompt_path, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw
@@ -475,7 +493,7 @@ def _execute_candidate_once(
             synthesize_turns=2 if is_synth else 1,
             parent_session_id=opts.get("resume_session_id") if is_synth else None,
             diag_out=diag_out,
-            same_family_fallback=(is_fallback and is_same_family_model(candidate)),
+            verdict_ctx=verdict_ctx,
             cwd=cwd,
         )
     finally:
@@ -549,13 +567,26 @@ def _run_failover_with_mirror(
     eff_cwd: Path | None,
 ) -> bool:
     """Runs candidate failover loop, mirrors worktree artifacts on success, and syncs exchange."""
+    eff_opts = {
+        **opts,
+        "allow_local": any(is_local_model(m) for m in cands),
+        "primary_model": primary_model,
+        "explicit_model": explicit_model,
+    }
     try:
         ok = run_candidates_with_failover(
             cands,
             primary_model,
             explicit_model,
             lambda c, d, fb: _dispatch_grok_candidate(
-                prompt_path, target_out, c, opts, worktree, diag_out=d, is_fallback=fb, cwd=eff_cwd
+                prompt_path,
+                target_out,
+                c,
+                eff_opts,
+                worktree,
+                diag_out=d,
+                is_fallback=fb,
+                cwd=eff_cwd,
             ),
             on_candidate_start=lambda c: sync_peer_exchange_dirs(
                 prompt_path.parent, target_out.parent, active_model=c

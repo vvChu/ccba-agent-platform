@@ -2036,3 +2036,123 @@ def test_has_terminal_quota_retry_and_watchdog_fast_abort(
     sid_rec = "11111111-1111-1111-1111-111111111114"
     _write_session(sid_rec, [gw_retry, {"sessionUpdate": "agent_thought_chunk"}])
     assert has_terminal_quota_retry(sid_rec) is False
+
+
+def test_rag_core_local_detection_and_unexpected_local_fallback_guardrail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay session 53b38401 (rag-core) across local-allowed, deep_spec_audit, explicit override, and synthesis."""
+    from ccba_harness import peer as peer_mod
+    from ccba_harness._peer_failover import is_local_model
+    from ccba_harness._peer_models import parse_verdict_from_md
+    from ccba_harness._peer_telemetry import resolve_verdict_model_flags
+
+    for alias in ("rag-core", "rag-light", "qwen-3.6-35b", "qwen3.5-9b", "tier-local"):
+        assert is_local_model(alias) is True
+
+    prompt_file = tmp_path / "prompt_grok_53b3.md"
+    prompt_file.write_text(
+        "---\n"
+        "request_id: req-53b38401\n"
+        "from_agent: antigravity\n"
+        "to_agent: grok\n"
+        "request_type: review\n"
+        "subject: Replay 53b38401\n"
+        "timestamp: '2026-12-03T13:41:00+07:00'\n"
+        "output_path: grok_53b3.md\n"
+        "---\n# Diff\n",
+        encoding="utf-8",
+    )
+    out_file = tmp_path / "grok_53b3.md"
+    usage_53b3 = {
+        "session": {
+            "primaryModelId": "rag-core",
+            "inputTokens": 9920,
+            "outputTokens": 3140,
+            "reasoningTokens": 2239,
+            "cachedReadTokens": 0,
+            "totalTokens": 13060,
+            "modelCalls": 1,
+            "turnCount": 1,
+        },
+        "turns": [
+            {
+                "turnNumber": 1,
+                "primaryModelId": "rag-core",
+                "inputTokens": 9920,
+                "outputTokens": 3140,
+                "reasoningTokens": 2239,
+                "totalTokens": 13060,
+                "modelCalls": 1,
+            }
+        ],
+    }
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd.json"))
+    monkeypatch.setattr(
+        "ccba_harness._peer_telemetry._fetch_usage_json",
+        lambda _sid, _to: usage_53b3,
+    )
+    monkeypatch.setattr(
+        peer_mod,
+        "_spawn_and_poll_grok",
+        lambda *a, **kw: (
+            "---\nrequest_id: req-53b38401\nverdict: APPROVE\nrisk_score: 1\nsummary: Clean\n---\n# OK\n",
+            True,
+        ),
+    )
+
+    # 1. audit_direct (allow_local=True) fell back to gemini-4-neon-xhigh -> Gateway routed to rag-core:
+    #    cost=$0.00, NO COND-SAME-FAMILY-REVIEW, NO COND-UNEXPECTED-LOCAL-FALLBACK
+    monkeypatch.setattr(
+        "ccba_harness._peer_failover.load_active_cooldowns",
+        lambda now=None: {
+            "grok-4.7": {"expires_at": 9e9},
+            "claude-opus-5-5-high": {"expires_at": 9e9},
+        },
+    )
+    assert (
+        peer_mod.invoke_grok_cli(prompt_file, profile="audit_direct", workspace_root=tmp_path)
+        is True
+    )
+    v_direct = parse_verdict_from_md(out_file.read_text(encoding="utf-8"))
+    assert v_direct is not None and v_direct.verdict == "APPROVE"
+    assert v_direct.telemetry is not None and v_direct.telemetry.primary_model == "rag-core"
+    assert v_direct.telemetry.cost_usd == 0.0
+    assert [c.id for c in v_direct.conditions] == []
+
+    # 2. deep_spec_audit (allow_local=False) silently routed to rag-core -> COND-UNEXPECTED-LOCAL-FALLBACK (blocking)
+    out_file.unlink()
+    assert (
+        peer_mod.invoke_grok_cli(prompt_file, profile="deep_spec_audit", workspace_root=tmp_path)
+        is True
+    )
+    v_deep = parse_verdict_from_md(out_file.read_text(encoding="utf-8"))
+    assert v_deep is not None and v_deep.verdict == "APPROVE_WITH_CONDITIONS"
+    assert any(c.id == "COND-UNEXPECTED-LOCAL-FALLBACK" and c.blocking for c in v_deep.conditions)
+
+    # 3. Explicit non-local override (-m gemini-4-neon-xhigh) silently routed to rag-core -> blocking!
+    out_file.unlink()
+    assert (
+        peer_mod.invoke_grok_cli(
+            prompt_file,
+            profile="audit_direct",
+            model="gemini-4-neon-xhigh",
+            workspace_root=tmp_path,
+        )
+        is True
+    )
+    v_exp = parse_verdict_from_md(out_file.read_text(encoding="utf-8"))
+    assert v_exp is not None and v_exp.verdict == "APPROVE_WITH_CONDITIONS"
+    assert any(c.id == "COND-UNEXPECTED-LOCAL-FALLBACK" and c.blocking for c in v_exp.conditions)
+
+    # 4. Auto-Synthesis preserves allow_local=False via opts propagation
+    assert resolve_verdict_model_flags(
+        v_exp.telemetry,
+        "gemini-4-neon-xhigh",
+        verdict_ctx={
+            "is_fallback": False,
+            "explicit_model": True,
+            "primary_model": "grok-4.7",
+            "allow_local": False,
+        },
+    ) == (False, True)

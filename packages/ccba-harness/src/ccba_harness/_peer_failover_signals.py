@@ -466,3 +466,61 @@ def recover_session_reasoning_tokens(
 
     est = TokenEstimator.estimate_text("\n".join(texts))
     return est if est >= min_tokens else 0
+
+
+_INTERNAL_OPT_KEYS: frozenset[str] = frozenset(
+    {
+        "timeout",
+        "is_synthesis_turn",
+        "prior_duration",
+        "allow_local",
+        "primary_model",
+        "explicit_model",
+    }
+)
+
+
+def strip_internal_grok_opts(opts: Mapping[str, Any]) -> dict[str, Any]:
+    """Strip internal orchestration keys before passing kwargs to build_grok_cmd."""
+    return {k: v for k, v in opts.items() if k not in _INTERNAL_OPT_KEYS}
+
+
+def build_verdict_ctx(opts: Mapping[str, Any], is_fallback: bool) -> dict[str, Any]:
+    """Build verdict guardrail context dict from resolved dispatch options."""
+    return {
+        "is_fallback": is_fallback,
+        "explicit_model": bool(opts.get("explicit_model", False)),
+        "primary_model": str(opts.get("primary_model") or ""),
+        "allow_local": bool(opts.get("allow_local", True)),
+    }
+
+
+def resolve_verdict_model_flags(
+    telemetry: Any,
+    candidate_model: str,
+    *,
+    verdict_ctx: dict[str, Any] | None = None,
+    same_family_fallback: bool | None = None,
+) -> tuple[bool, bool]:
+    """Resolve (same_family_fallback, unexpected_local_fallback) from actual executed model."""
+    from ._peer_failover import is_local_model, is_same_family_model
+
+    ctx = verdict_ctx or {}
+    raw_pm = getattr(telemetry, "primary_model", "") if telemetry else ""
+    actual = (
+        str(raw_pm).strip()
+        if (raw_pm and raw_pm != "unknown")
+        else str(candidate_model or "").strip()
+    )
+    primary = str(ctx.get("primary_model") or "")
+    eff_fb = bool(ctx.get("is_fallback", False)) or (
+        (not bool(ctx.get("explicit_model", False)))
+        and bool(primary)
+        and not actual.lower().startswith(primary.lower())
+    )
+    eff_sf = (
+        same_family_fallback
+        if same_family_fallback is not None
+        else (eff_fb and is_same_family_model(actual))
+    )
+    return eff_sf, (not bool(ctx.get("allow_local", True))) and is_local_model(actual)

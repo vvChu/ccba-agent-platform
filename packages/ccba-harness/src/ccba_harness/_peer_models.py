@@ -474,3 +474,13 @@ from ._peer_frontmatter import (
 from ._peer_frontmatter import (
     render_verdict_header as render_verdict_header,
 )
+
+
+def build_anchor_handoff_verdict(prompt_content: str | None) -> PeerVerdictBlock:
+    """Builds a HANDOFF verdict envelope for fast-path anchor patches."""
+    envelope = parse_envelope_from_md(prompt_content or "")
+    return PeerVerdictBlock(
+        request_id=envelope.request_id if envelope else "req-auto",
+        verdict="HANDOFF",
+        summary="Fast-path anchor patch generated; pending orchestrator apply and verification.",
+    )
