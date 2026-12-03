@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import stat
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -14,6 +16,7 @@ from ccba_ai.mcp_server import (
     _resolve_workspace_path,
     convert_document,
     get_plan_status,
+    privacy_protected,
     run_seo_audit,
     scaffold_idop_project,
     update_phase_status,
@@ -162,3 +165,109 @@ def test_scaffold_idop_project_returns_adr_0018_notice() -> None:
     """Verify scaffold_idop_project deterministically returns the ADR 0018 deprecation error."""
     res = scaffold_idop_project()
     assert "ADR 0018" in res
+
+
+def test_mcp_log_uses_xdg_state_home_with_restricted_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify COND-04: log() resolves XDG_STATE_HOME/ccba-mcp dynamically (0700/0600) never CWD .md."""
+    cwd_ws = tmp_path / "cwd_spoke"
+    cwd_ws.mkdir()
+    state_root = tmp_path / "xdg_state"
+    monkeypatch.chdir(cwd_ws)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_root))
+
+    mcp_server.log("audit-probe-entry")
+    log_dir = state_root / "ccba-mcp"
+    log_file = log_dir / "mcp_server.log"
+    assert log_file.is_file()
+    assert "audit-probe-entry" in log_file.read_text(encoding="utf-8")
+    if os.name != "nt":
+        assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+    assert not (cwd_ws / ".md").exists()
+
+
+@pytest.mark.asyncio
+async def test_privacy_protected_scans_nested_dict_list_basemodel_and_async() -> None:
+    """Verify nested dict/list, BaseModel, and async secrets raise ValueError without swallowing."""
+    from pydantic import BaseModel
+
+    secret = "sk-" + "proj-" + "b" * 32
+
+    class _DemoModel(BaseModel):
+        token: str
+
+    @privacy_protected
+    def echo_payload(payload: dict[str, Any]) -> dict[str, Any]:
+        return payload
+
+    @privacy_protected
+    def leak_on_output() -> dict[str, Any]:
+        return {"nested": [{"token": secret}]}
+
+    @privacy_protected
+    def leak_basemodel() -> _DemoModel:
+        return _DemoModel(token=secret)
+
+    @privacy_protected
+    async def leak_async() -> dict[str, Any]:
+        return {"items": [secret]}
+
+    with pytest.raises(ValueError, match="Security Violation"):
+        echo_payload({"items": [{"api_key": secret}]})
+
+    with pytest.raises(ValueError, match="Security Violation"):
+        leak_on_output()
+
+    with pytest.raises(ValueError, match="Security Violation"):
+        leak_basemodel()
+
+    with pytest.raises(ValueError, match="Security Violation"):
+        await leak_async()
+
+
+def test_non_legal_tools_unregistered_and_main_emits_deprecation_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify only legal tools register with @mcp.tool() and main() warns about ccba-legal mcp."""
+    import sys
+    import types
+
+    registered: list[str] = []
+
+    class _SpyServer:
+        def __init__(self, *_a: Any, **_kw: Any) -> None:
+            pass
+
+        def tool(self, *_args: Any, **_kwargs: Any) -> Any:
+            def _dec(fn: Any) -> Any:
+                registered.append(fn.__name__)
+                return fn
+
+            return _dec
+
+        def run(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+    fake_mcp_mod = types.ModuleType("mcp.server.mcpserver")
+    fake_mcp_mod.MCPServer = _SpyServer  # type: ignore[attr-defined]
+    fake_pkg = types.ModuleType("mcp")
+    fake_srv = types.ModuleType("mcp.server")
+
+    try:
+        with patch.dict(
+            sys.modules,
+            {"mcp": fake_pkg, "mcp.server": fake_srv, "mcp.server.mcpserver": fake_mcp_mod},
+        ):
+            reloaded = importlib.reload(mcp_server)
+            assert set(registered) <= {"search_vietnamese_laws", "query_legal_ground_truth"}
+            assert "search_vietnamese_laws" in registered
+            assert callable(reloaded.create_plan)
+            assert callable(reloaded.scaffold_idop_project)
+
+            monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
+            with pytest.warns(DeprecationWarning, match="ccba-legal mcp"):
+                reloaded.main()
+    finally:
+        importlib.reload(mcp_server)
