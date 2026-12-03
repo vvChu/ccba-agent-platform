@@ -1394,3 +1394,50 @@ def test_latest_verdict_model_combined_telemetry_and_dynamic_status_name(tmp_pat
     assert (
         status_idle["peers"]["grok"]["name"] == "Peer Auditor & Gatekeeper (claude-opus-5-5-high)"
     )
+
+
+def test_build_telemetry_53b38401_rag_core_zero_cost_and_guardrail_flags() -> None:
+    """Verifies rag-core usage telemetry computes $0.00 and resolve_verdict_model_flags handles silent redirects."""
+    from ccba_harness._peer_telemetry import (
+        _build_telemetry_from_usage_json,
+        _enforce_single_verdict_guardrails,
+        resolve_verdict_model_flags,
+    )
+
+    tel = _build_telemetry_from_usage_json(
+        "53b38401-d1dc-48f4-8532-dbefd0a41a28",
+        {
+            "session": {
+                "primaryModelId": "rag-core",
+                "inputTokens": 9920,
+                "outputTokens": 3140,
+                "reasoningTokens": 2239,
+                "totalTokens": 13060,
+                "modelCalls": 1,
+                "turnCount": 1,
+            }
+        },
+        duration_seconds=77.15,
+        fallback_model="gemini-4-neon-xhigh",
+        expected_reasoning_effort="high",
+    )
+    assert tel.primary_model == "rag-core"
+    assert tel.cost_usd == 0.0
+
+    # Gateway silently redirected primary grok-4.7 to gemini-4-carbon-high -> same_family=True
+    tel_gem = PeerVerdictTelemetry(session_id="s-gem", primary_model="gemini-4-carbon-high")
+    assert resolve_verdict_model_flags(
+        tel_gem,
+        "grok-4.7",
+        verdict_ctx={
+            "is_fallback": False,
+            "explicit_model": False,
+            "primary_model": "grok-4.7",
+            "allow_local": True,
+        },
+    ) == (True, False)
+
+    v = PeerVerdictBlock(request_id="req-u1", verdict="APPROVE_PLAN", risk_score=1, summary="ok")
+    assert _enforce_single_verdict_guardrails(v, unexpected_local_fallback=True) is True
+    assert v.verdict == "APPROVE_WITH_CONDITIONS"
+    assert any(c.id == "COND-UNEXPECTED-LOCAL-FALLBACK" and c.blocking for c in v.conditions)

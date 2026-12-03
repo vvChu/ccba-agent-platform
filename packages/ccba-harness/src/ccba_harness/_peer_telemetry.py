@@ -12,6 +12,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ._peer_failover_signals import (
+    resolve_verdict_model_flags as resolve_verdict_model_flags,
+)
 from ._peer_models import (
     PeerCondition,
     PeerVerdictBlock,
@@ -62,45 +65,59 @@ def _is_degraded_reasoning(expected_effort: str | None, reasoning_tokens: int) -
     return bool(expected_effort in ("high", "xhigh") and reasoning_tokens <= 0)
 
 
+_GUARDRAIL_DEFS: dict[str, tuple[str, bool, str]] = {
+    "COND-DEGRADED-REASONING": (
+        "High/xhigh reasoning profile returned 0 reasoning_tokens (silent reasoning degradation).",
+        True,
+        "telemetry",
+    ),
+    "COND-SAME-FAMILY-REVIEW": (
+        "Peer review executed on same-family Gemini fallback model after cross-family providers exhausted/failed.",
+        False,
+        "failover",
+    ),
+    "COND-UNEXPECTED-LOCAL-FALLBACK": (
+        "Gateway silently routed a local-disallowed profile to a local model.",
+        True,
+        "failover",
+    ),
+}
+
+
 def _enforce_single_verdict_guardrails(
-    verdict: PeerVerdictBlock, *, same_family_fallback: bool = False
+    verdict: PeerVerdictBlock,
+    *,
+    same_family_fallback: bool = False,
+    unexpected_local_fallback: bool = False,
 ) -> bool:
-    """Applies degraded reasoning, same-family advisory, and blocking downgrade guardrails."""
+    """Applies degraded reasoning, same-family advisory, unexpected-local, and blocking downgrades."""
     modified = False
     telemetry = verdict.telemetry
     has_degraded = bool(telemetry and getattr(telemetry, "degraded_reasoning", False))
-    existing_cond_ids = {c.id for c in verdict.conditions}
-
-    if has_degraded and "COND-DEGRADED-REASONING" not in existing_cond_ids:
-        verdict.conditions.append(
-            PeerCondition(
-                id="COND-DEGRADED-REASONING",
-                description="High/xhigh reasoning profile returned 0 reasoning_tokens (silent reasoning degradation).",
-                blocking=True,
-                source_profile="telemetry",
-                source_profiles=["telemetry"],
+    existing_ids = {c.id for c in verdict.conditions}
+    active_map = (
+        ("COND-DEGRADED-REASONING", has_degraded),
+        ("COND-SAME-FAMILY-REVIEW", same_family_fallback),
+        ("COND-UNEXPECTED-LOCAL-FALLBACK", unexpected_local_fallback),
+    )
+    for cid, active in active_map:
+        if active and cid not in existing_ids:
+            desc, blocking, src = _GUARDRAIL_DEFS[cid]
+            verdict.conditions.append(
+                PeerCondition(
+                    id=cid,
+                    description=desc,
+                    blocking=blocking,
+                    source_profile=src,
+                    source_profiles=[src],
+                )
             )
-        )
-        modified = True
-
-    if same_family_fallback and "COND-SAME-FAMILY-REVIEW" not in existing_cond_ids:
-        verdict.conditions.append(
-            PeerCondition(
-                id="COND-SAME-FAMILY-REVIEW",
-                description="Peer review executed on same-family Gemini fallback model after cross-family providers exhausted/failed.",
-                blocking=False,
-                source_profile="failover",
-                source_profiles=["failover"],
-            )
-        )
-        modified = True
-
-    has_blocking = any(c.blocking for c in verdict.conditions)
-    has_high_risk = (verdict.risk_score or 1) >= 4
-    if verdict.verdict in _PASS_VERDICTS and (has_blocking or has_high_risk):
+            modified = True
+    if verdict.verdict in _PASS_VERDICTS and (
+        any(c.blocking for c in verdict.conditions) or (verdict.risk_score or 1) >= 4
+    ):
         verdict.verdict = "APPROVE_WITH_CONDITIONS"
         modified = True
-
     return modified
 
 

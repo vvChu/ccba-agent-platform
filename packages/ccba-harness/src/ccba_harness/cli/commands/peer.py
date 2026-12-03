@@ -476,27 +476,38 @@ def _print_co_review_dry_run(
     workspace_root: Path | None = None,
 ) -> int:
     """Prints planned co-review execution summary for --dry-run."""
-    from ccba_harness.peer import PROFILE_SPECS, parse_envelope_from_md, safe_read_and_hash
+    from ccba_harness import peer as _peer
+    from ccba_harness._peer_telemetry import _OPT_OUT_RESUME_TOKENS
 
-    content, _ = safe_read_and_hash(prompt_path)
-    envelope = parse_envelope_from_md(content or "", prompt_path=prompt_path)
+    content, _ = _peer.safe_read_and_hash(prompt_path)
+    envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
     req_id = envelope.request_id if envelope else "unknown"
+    raw_res = str(envelope.resume_session_id or "").strip() if envelope else ""
+    eff_resume = None if (not raw_res or raw_res.lower() in _OPT_OUT_RESUME_TOKENS) else raw_res
     print(f"[DRY-RUN] Request ID: {req_id}")
     print(f"[DRY-RUN] Profiles: {', '.join(args.profiles)}")
+    diag_lines: list[str] = []
+    chain_lines: list[str] = []
     for p in args.profiles:
-        spec = PROFILE_SPECS.get(p, {})
-        model = spec.get("model", "unknown")
+        spec = _peer.PROFILE_SPECS.get(p, _peer.DEFAULT_GROK_SPEC)
+        models = _peer._resolve_target_models(None, None, spec)
+        effective, flines = _resolve_dry_run_chain_and_lines(
+            models, content, False, eff_resume, cwd=workspace_root
+        )
+        model = effective[0] if effective else models[0]
         timeout = args.timeout if args.timeout is not None else spec.get("timeout", 180.0)
         print(f"  - Profile: {p:12s} | Model: {model:20s} | Timeout: {timeout}s")
-    out_target = (
-        output_path
-        if output_path is not None
-        else (
-            Path(args.output_file)
-            if args.output_file
-            else prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
-        )
+        for ln in flines:
+            if ln.startswith("[DRY-RUN] Effective Chain: "):
+                chain_lines.append(ln.replace("Effective Chain:", f"Effective Chain ({p}):", 1))
+            elif ln not in diag_lines:
+                diag_lines.append(ln)
+    for ln in (*diag_lines, *chain_lines):
+        print(ln)
+    default_out = (
+        prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
     )
+    out_target = output_path or (Path(args.output_file) if args.output_file else default_out)
     print(f"[DRY-RUN] Working Dir: {workspace_root or Path.cwd()}")
     print(f"[DRY-RUN] Consensus Output: {out_target}")
     return 0

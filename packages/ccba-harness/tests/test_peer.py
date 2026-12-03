@@ -709,10 +709,10 @@ def test_invoke_grok_cli_profile_and_tier_resolution(tmp_path, monkeypatch):
     assert "--deny" in captured_cmds[0]
     assert captured_cmds[0][captured_cmds[0].index("--deny") + 1] == "*"
 
-    # 2. Tier 'gateway' maps to gemini-38-flash
+    # 2. Tier 'gateway' maps to gemini-4-neon-xhigh
     ok = invoke_grok_cli(prompt, tier="gateway")
     assert ok is True
-    assert captured_cmds[1][captured_cmds[1].index("-m") + 1] == "gemini-38-flash"
+    assert captured_cmds[1][captured_cmds[1].index("-m") + 1] == "gemini-4-neon-xhigh"
 
 
 def test_extract_anchor_payload():
@@ -1072,7 +1072,7 @@ def test_new_peer_profiles_specs():
     assert ad["fallback_model"] == "claude-opus-5-5-high"
     assert ad["fallback_models"] == [
         "claude-opus-5-5-high",
-        "gemini-38-flash",
+        "gemini-4-neon-xhigh",
         "local-coder",
     ]
     assert ad["max_turns"] == 3
@@ -1085,7 +1085,7 @@ def test_new_peer_profiles_specs():
         "local-coder",
     ]
     assert PROFILE_SPECS["patch_fast"]["fallback_models"] == [
-        "gemini-38-flash",
+        "gemini-4-neon-xhigh",
         "claude-sonnet-5-5",
     ]
 

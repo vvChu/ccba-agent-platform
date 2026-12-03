@@ -72,7 +72,7 @@ DEFAULT_FALLBACK_AUDITOR_MODEL = "claude-opus-5-5-high"  # ccba:allow-raw-model
 
 TIER_DEFAULT_MODELS: dict[str, str] = {
     "local": "qwen-local",  # ccba:allow-raw-model
-    "gateway": "gemini-38-flash",  # ccba:allow-raw-model
+    "gateway": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
     "cloud": "grok-4.7",  # ccba:allow-raw-model
 }
 
@@ -216,8 +216,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     },
     "patch_fast": {
         "model": "qwen-local",  # ccba:allow-raw-model
-        "fallback_model": "gemini-38-flash",  # ccba:allow-raw-model
-        "fallback_models": ["gemini-38-flash", "claude-sonnet-5-5"],  # ccba:allow-raw-model
+        "fallback_model": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
+        "fallback_models": ["gemini-4-neon-xhigh", "claude-sonnet-5-5"],  # ccba:allow-raw-model
         "max_turns": 1,
         "tools": None,
         "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
@@ -275,7 +275,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
-            "gemini-38-flash",
+            "gemini-4-neon-xhigh",
             "local-coder",
         ],  # ccba:allow-raw-model
         "max_turns": 3,

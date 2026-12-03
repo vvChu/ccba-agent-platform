@@ -27,13 +27,18 @@ PRICE_PER_M_OUTPUT = 5.00  # $5.00 / 1M output tokens
 
 # Declarative per-family fallback rate cards: (uncached_input, cached_read, output) USD / 1M tokens.
 # Checked in order; local GPU aliases are handled first to guarantee $0.00 cost.
-_MODEL_FAMILY_RATE_CARDS: tuple[tuple[tuple[str, ...], tuple[float, float, float]], ...] = (
-    (("qwen-local", "local"), (0.0, 0.0, 0.0)),
+_MODEL_FAMILY_RATE_CARDS: tuple[
+    tuple[tuple[str, ...], tuple[float, float, float]], ...
+] = (  # ccba:allow-raw-model
+    (
+        ("qwen-local", "local", "rag-core", "rag-light", "qwen-3.", "qwen3.", "tier-local"),
+        (0.0, 0.0, 0.0),
+    ),
     (("grok",), (1.25, 0.3125, 5.00)),
     (("flash",), (0.30, 0.075, 2.50)),
     (("sonnet",), (3.00, 0.30, 15.00)),
     (("opus",), (5.00, 0.50, 25.00)),
-    (("carbon", "hydrogen", "neon"), (1.25, 0.3125, 5.00)),
+    (("carbon", "hydrogen", "neon", "argon"), (1.25, 0.3125, 5.00)),
 )
 
 

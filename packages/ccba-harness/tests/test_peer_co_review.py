@@ -538,3 +538,64 @@ def test_peer_co_review_cli_root_and_worker_workspace_propagation(
         )
     assert rc_exec == 0
     assert seen_roots == [repo.resolve()]
+
+
+def test_peer_co_review_dry_run_displays_cooldowns_effective_chain_and_unknown_profile(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Verifies peer-co-review --dry-run shows effective model, active cooldowns, per-profile chains, and handles unknown profile."""
+    import time
+
+    from ccba_harness._peer_models import PeerPromptEnvelope, render_prompt_header
+    from ccba_harness.cli.commands.peer import run_peer_co_review_cli
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    prompt = pe_dir / "prompt_grok_cd.md"
+    env = PeerPromptEnvelope(
+        request_id="req-co-cd-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        subject="Co-review cooldown dry-run",
+        timestamp="2026-12-03T15:00:00+07:00",
+        output_path=".md/peer_exchange/grok_cd.md",
+    )
+    prompt.write_text(render_prompt_header(env) + "Review body", encoding="utf-8")
+    monkeypatch.setattr(
+        "ccba_harness._peer_failover.load_active_cooldowns",
+        lambda now=None: {
+            "grok-4.7": {"expires_at": time.time() + 1200},
+            "claude-opus-5-5-high": {"expires_at": time.time() + 1800},
+        },
+    )
+    rc = run_peer_co_review_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profiles",
+            "code_review",
+            "arch_audit",
+            "--root",
+            str(tmp_path),
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Profile: code_review  | Model: gemini-4-hydrogen-xhigh" in out
+    assert "Profile: arch_audit   | Model: gemini-4-carbon-high" in out
+    assert "[DRY-RUN] Active Cooldowns: grok-4.7 (" in out
+    assert "[DRY-RUN] Effective Chain (code_review): gemini-4-hydrogen-xhigh -> local-coder" in out
+    assert "[DRY-RUN] Effective Chain (arch_audit): gemini-4-carbon-high -> qwen-local" in out
+
+    # Unknown profile fallback uses DEFAULT_GROK_SPEC safely (no KeyError)
+    import argparse
+
+    from ccba_harness.cli.commands.peer import _print_co_review_dry_run
+
+    ns = argparse.Namespace(profiles=["unknown_prof"], timeout=None, output_file=None)
+    assert _print_co_review_dry_run(prompt, ns, workspace_root=tmp_path) == 0
+    out2 = capsys.readouterr().out
+    assert "Profile: unknown_prof | Model: claude-opus-5-5-high" not in out2
+    assert "Profile: unknown_prof | Model: grok-4.7" in out2
