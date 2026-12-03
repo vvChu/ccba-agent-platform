@@ -99,8 +99,59 @@ def _quarantine_payload(detail: str) -> tuple[dict[str, Any], bool]:
     return payload, True
 
 
+def _strip_env_value(rhs: str) -> str:
+    """Parse quoted/unquoted .env value and strip inline `#` comments for unquoted values."""
+    val = rhs.strip()
+    if val and val[0] in {'"', "'"}:
+        quote = val[0]
+        end_idx = val.find(quote, 1)
+        if end_idx != -1:
+            trailing = val[end_idx + 1 :].lstrip()
+            if not trailing or trailing.startswith("#"):
+                return val[1:end_idx].strip()
+    return re.split(r"\s+#", val, maxsplit=1)[0].strip()
+
+
+def _resolve_mcp_env_candidates() -> tuple[Path, Path]:
+    """Return fallback `.env` paths: cwd `.env` followed by XDG `ccba-mcp/rag.env`."""
+    raw_xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    xdg_path = Path(raw_xdg) if raw_xdg else None
+    cfg_base = (
+        xdg_path if xdg_path is not None and xdg_path.is_absolute() else Path.home() / ".config"
+    )
+    return Path.cwd() / ".env", cfg_base / "ccba-mcp" / "rag.env"
+
+
+def _read_mcp_env_var(key: str) -> str:
+    """Resolve `RAG_SERVICE_URL`/`RAG_SERVICE_TOKEN`: os.environ > cwd/.env > XDG rag.env."""
+    if key not in {"RAG_SERVICE_TOKEN", "RAG_SERVICE_URL"}:
+        return ""
+    if env_val := os.environ.get(key, "").strip():
+        return env_val
+    for cand in _resolve_mcp_env_candidates():
+        try:
+            if not cand.is_file():
+                continue
+            lines = cand.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for raw_line in lines:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:].strip()
+            if "=" not in line:
+                continue
+            name, rhs = line.split("=", 1)
+            if name.strip() == key:
+                if parsed := _strip_env_value(rhs):
+                    return parsed
+    return ""
+
+
 def _resolve_rag_url() -> str:
-    raw = os.environ.get("RAG_SERVICE_URL", _DEFAULT_RAG_URL).strip() or _DEFAULT_RAG_URL
+    raw = _read_mcp_env_var("RAG_SERVICE_URL") or _DEFAULT_RAG_URL
     parsed = urlparse(raw)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"Invalid RAG_SERVICE_URL scheme or host: '{raw}'")
@@ -116,8 +167,8 @@ def _rag_http(
     read_timeout: float = 10.0,
 ) -> dict[str, Any]:
     base_url = _resolve_rag_url()
-    token = os.environ.get("RAG_SERVICE_TOKEN", "").strip()
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    auth_val = _read_mcp_env_var("RAG_SERVICE_TOKEN")
+    headers = {"Authorization": f"Bearer {auth_val}"} if auth_val else {}
     resp = requests.request(
         method,
         f"{base_url}{endpoint}",
