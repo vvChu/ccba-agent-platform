@@ -4,7 +4,7 @@ description: IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View
   JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
 disable-model-invocation: false
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
   author: "CCBA Hub"
 bundle: _software
 scope: universal
@@ -114,7 +114,7 @@ bug_path:
 ## 📋 2. Cấu Trúc JSON Schema & Chuẩn M365 Native-First
 
 - **Schema List:** Lưu tại `datamodel/sharepoint/lists/<domain>/<list_name>.json` theo `sp-list.schema.json` (`ListName`, `Columns`, `Lookup` `restrict`/`cascade`, `TermSet.Name`, `DisplayName <= 50`). Xem mẫu `Contracts`, 4 Site IDs và `W8-DLQ-MATCH-01` tại `references/sharepoint_contracts_schema.md`.
-- **Thang Leo Thang & Receipt (`T0 -> T4`):** Mọi thiết kế M365 leo đúng thang `T0 OOB -> T1 JSON/Standard Low-Code -> T2 PnP/Graph IaC -> T3 Scoped SPFx/ACE -> T4 External/OSS`, tra cứu nguồn Allowlist Tier-1/Tier-2 và đính kèm `### M365 Native Capability Receipt` (miễn Fast-Path bugfix Python nội bộ) theo `references/m365-official-sources-and-capability-audit.md`.
+- **Thang Leo Thang & Receipt (`T0 -> T4`):** Mọi thiết kế M365 leo đúng thang `T0 OOB -> T1 JSON/Standard Low-Code -> T2 PnP/Graph IaC -> T3 Scoped SPFx/ACE -> T4 External/OSS`, ưu tiên tra cứu Tier-1 qua `microsoft-learn` MCP (`microsoft_docs_search` / `microsoft_docs_fetch`, fallback `search_web`) và đính kèm `### M365 Native Capability Receipt` (miễn Fast-Path bugfix Python nội bộ) theo `references/m365-official-sources-and-capability-audit.md`.
 
 ---
 

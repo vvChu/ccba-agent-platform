@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-03] [adr] | Chốt Grilling (`Q1`–`Q3`) Kế Hoạch Khép Kín Khai Thác MCP (`RAG_SERVICE_TOKEN`, `2` `SKILL.md`) & Vệ Sinh Đa Kho
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-03_mcp_followup_polish_grilling_resolution.md](decisions/2026-12-03_mcp_followup_polish_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../.agents/skills/ccba-legal-intel/SKILL.md](../../.agents/skills/ccba-legal-intel/SKILL.md), [../../.agents/skills/ccba-sharepoint-iac/SKILL.md](../../.agents/skills/ccba-sharepoint-iac/SKILL.md), [../../.md/reports/idop_airtable_oss_vs_hub_spoke_assessment.md](../../.md/reports/idop_airtable_oss_vs_hub_spoke_assessment.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` (`3/3` Đồng ý), Peer Plan Audit Pass 1 (`006d90dd`, `APPROVE_PLAN`, `0` blocking) và hợp nhất **`PR #988` (`e41a51ed`)** nạp fallback `RAG_SERVICE_TOKEN`/`RAG_SERVICE_URL` (`os.environ` $\to$ `cwd/.env` $\to$ `${XDG_CONFIG_HOME:-~/.config}/ccba-mcp/rag.env`, Post-Impl `53b38401` `APPROVE`, `8/8` CI PASS); đồng bộ **`PR-2`** cập nhật `ccba-legal-intel` (`1.0.0 -> 1.1.0`, `seam_ids: [legal_ingest.v1, legal_rag.v1]`) và `ccba-sharepoint-iac` (`1.4.2 -> 1.4.3`, ưu tiên `microsoft-learn` MCP tại `m365-official-sources-and-capability-audit.md`) qua Recompilation Gate + track `.md/reports/idop_airtable_oss_vs_hub_spoke_assessment.md`.
+
 ## [2026-12-03] [synthesize] | Tổng Kết Phiên Chuẩn Hóa MCP Hub–Spoke (`PR #983`–`#986`, `Spark #332`) & Đúc Kết Mục 85
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

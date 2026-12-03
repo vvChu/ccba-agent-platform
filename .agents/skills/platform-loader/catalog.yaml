@@ -963,6 +963,7 @@ skills:
   posture: compose-existing
   seam_ids:
   - legal_ingest.v1
+  - legal_rag.v1
   package_path: packages/ccba-legal-intel
 - name: ccba-llm-pipeline-patterns
   bundle: _software

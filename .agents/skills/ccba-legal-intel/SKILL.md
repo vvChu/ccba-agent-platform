@@ -6,12 +6,13 @@ scope: universal
 posture: compose-existing
 seam_ids:
   - legal_ingest.v1
+  - legal_rag.v1
 tier: kernel
 command: /ccba-legal-intel
 layer: _consulting
 package_path: packages/ccba-legal-intel
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "CCBA Hub"
 gpi:
   s: 4.0
@@ -112,7 +113,9 @@ Tự động kéo các OKF v2.4 bundles đạt chuẩn từ kho tri thức gốc
 * **Tiêu chí hoàn thành:** Toàn bộ gói văn bản OKF v2.4 chuẩn được sao chép về Spoke và `legal_registry.yaml` được cập nhật bảo toàn.
 
 ### 2. Tra Cứu & Trích Xuất Tri Thức Pháp Lý (LegalKnowledgeEngine CLI & API — ADR 0035, ADR 0050)
-* **Tra cứu văn bản và cảnh báo vòng đời:**
+* **Tra cứu trực tuyến từ Antigravity IDE (`ccba-legal-rag` MCP — `legal_rag.v1`):**
+  - Ưu tiên gọi các công cụ `ccba-legal-rag` MCP (`search_legal_corpus`, `validate_legal_citation`, `inspect_vector_stats`, `inspect_document_preview`) khi cần tra cứu `:8005` hoặc kiểm tra hiệu lực nhanh ngoài proxy shell IDE; cơ chế Dual-Tier tự fallback sang `[FALLBACK_LOCAL_CORPUS]` hoặc `ADR-0061` Quarantine khi mất kết nối `:8005`.
+* **Tra cứu văn bản và cảnh báo vòng đời (CLI):**
   ```bash
   python -m ccba_legal query "Luật Xây dựng"
   ```
