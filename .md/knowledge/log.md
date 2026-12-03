@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-03] [adr] | Chốt Grilling (Q1–Q3) & Peer Plan Audit Kế Hoạch Chuẩn Hóa Tương Tác Antigravity ↔ Grok Hậu Nâng Cấp
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-03_peer_post_upgrade_polish_grilling_resolution.md](decisions/2026-12-03_peer_post_upgrade_polish_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` (`3/3` Đồng ý) và Peer Plan Audit Pass 1 (`88f63da8-4801-496d-b288-0278be006c7a` trên `gemini-4-carbon-high [FALLBACK]`, **`APPROVE_PLAN`**, `risk_score: 2`, `0` blocking, tiếp thu `100%` `COND-01..04`) cho kế hoạch 1 Atomic Micro-PR trên `ccba-harness`: thay thế model đã ngừng `gemini-38-flash` bằng `gemini-4-neon-xhigh`, chuẩn hóa nhận diện local GPU (`rag-core` `$0.00`), đánh giá `same_family_fallback` và `COND-UNEXPECTED-LOCAL-FALLBACK (blocking=True)` theo `actual_model` qua `opts`, nâng cấp `peer-co-review --dry-run` hiển thị cooldown/effective chain, đồng bộ `PEER_HANDSHAKE.md` & `execution_coordination_guardrails.md`, và tách phần dọn dẹp `ccba-ai` / `dgx-spark-toolkit` sang Wave-2. Đang dừng chờ lệnh `proceed` của người dùng trước khi sửa mã sản xuất.
+
 ## [2026-12-03] [adr] | Chốt Grilling (`Q1`–`Q3`) Kế Hoạch Khép Kín Khai Thác MCP (`RAG_SERVICE_TOKEN`, `2` `SKILL.md`) & Vệ Sinh Đa Kho
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-03_mcp_followup_polish_grilling_resolution.md](decisions/2026-12-03_mcp_followup_polish_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../.agents/skills/ccba-legal-intel/SKILL.md](../../.agents/skills/ccba-legal-intel/SKILL.md), [../../.agents/skills/ccba-sharepoint-iac/SKILL.md](../../.agents/skills/ccba-sharepoint-iac/SKILL.md), [../../.md/reports/idop_airtable_oss_vs_hub_spoke_assessment.md](../../.md/reports/idop_airtable_oss_vs_hub_spoke_assessment.md)
