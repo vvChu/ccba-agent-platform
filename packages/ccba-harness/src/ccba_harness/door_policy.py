@@ -539,9 +539,9 @@ def _extract_valid_telemetry_sid(verdict: Any, prompt_env: Any) -> str | None:
     tel = verdict.telemetry
     prof = (getattr(prompt_env, "profile", None) or "").strip()
     req_type = (getattr(prompt_env, "request_type", None) or "").strip()
+    if prof not in _POST_IMPL_PROFILES and not (not prof and req_type == "review"):
+        return None
     if isinstance(tel, PeerVerdictTelemetry):
-        if prof not in _POST_IMPL_PROFILES and not (not prof and req_type == "review"):
-            return None
         sid = (tel.session_id or "").strip()
         return sid if sid and sid.lower() != "none" else None
     if isinstance(tel, CombinedTelemetry):
@@ -550,8 +550,7 @@ def _extract_valid_telemetry_sid(verdict: Any, prompt_env: Any) -> str | None:
             return None
         if not all(bool((item.model or "").strip()) for item in bd.values()):
             return None
-        if prof in _POST_IMPL_PROFILES or req_type == "review" or "code_review" in bd:
-            return "co-review:code_review+arch_audit"
+        return "co-review:code_review+arch_audit"
     return None
 
 
@@ -573,6 +572,9 @@ def _evaluate_verdict_candidate(
         return None
     prompt_env = prompts.get(verdict.request_id)
     if prompt_env is None:
+        return None
+    resume_sid = (getattr(prompt_env, "resume_session_id", None) or "").strip()
+    if resume_sid and resume_sid.lower() != "new":
         return None
     sid = _extract_valid_telemetry_sid(verdict, prompt_env)
     if sid is None:

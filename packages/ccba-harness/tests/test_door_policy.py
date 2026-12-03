@@ -253,12 +253,14 @@ def _write_pe_pair(
     prompt_ts: str = "2026-12-03T12:00:00+00:00",
     verdict_ts: str | None = "2026-12-03T12:05:00+00:00",
     co_review: bool = False,
+    resume_session_id: str | None = None,
 ) -> None:
     """Helper writing paired prompt + verdict markdown fixtures in peer_exchange dir."""
     prof_line = f"profile: {profile}\n" if profile else ""
+    resume_line = f"resume_session_id: {resume_session_id}\n" if resume_session_id else ""
     (pe_dir / f"prompt_grok_{stem}.md").write_text(
         f"---\nrequest_id: {req_id}\nfrom_agent: antigravity\nto_agent: grok\n"
-        f"request_type: {request_type}\n{prof_line}subject: Test {stem}\n"
+        f"request_type: {request_type}\n{prof_line}{resume_line}subject: Test {stem}\n"
         f"timestamp: '{prompt_ts}'\noutput_path: .md/peer_exchange/grok_{stem}.md\n---\nBody\n",
         encoding="utf-8",
     )
@@ -343,3 +345,47 @@ def test_verify_post_impl_review_evidence_six_invariants(tmp_path: Path) -> None
     res_co = verify_post_impl_review_evidence(pe_co, since_epoch=since_epoch)
     assert res_co["valid"] is True
     assert res_co["session_id"] == "co-review:code_review+arch_audit"
+
+    # 4. Rejects CombinedTelemetry paired with audit_plan (plan or review request_type)
+    for idx, req_t in enumerate(("plan", "review"), start=1):
+        pe_bad_co = tmp_path / f"bad_co_{idx}"
+        pe_bad_co.mkdir()
+        _write_pe_pair(
+            pe_bad_co,
+            f"badco{idx}",
+            f"req-badco-{idx}",
+            profile="audit_plan",
+            request_type=req_t,
+            prompt_ts="2026-12-03T13:00:00+00:00",
+            co_review=True,
+        )
+        assert (
+            verify_post_impl_review_evidence(pe_bad_co, since_epoch=since_epoch)["valid"] is False
+        )
+
+    # 5. Rejects forked non-fresh resume_session_id while accepting explicit resume_session_id='new'
+    pe_res = tmp_path / "resume_pe"
+    pe_res.mkdir()
+    _write_pe_pair(
+        pe_res,
+        "forked",
+        "req-forked",
+        profile="code_review",
+        prompt_ts="2026-12-03T13:00:00+00:00",
+        session_id="sess-forked-1",
+        resume_session_id="45e346b1-plan-sess",
+    )
+    assert verify_post_impl_review_evidence(pe_res, since_epoch=since_epoch)["valid"] is False
+
+    _write_pe_pair(
+        pe_res,
+        "fresh",
+        "req-fresh",
+        profile="code_review",
+        prompt_ts="2026-12-03T13:05:00+00:00",
+        session_id="sess-fresh-1",
+        resume_session_id="new",
+    )
+    res_fresh = verify_post_impl_review_evidence(pe_res, since_epoch=since_epoch)
+    assert res_fresh["valid"] is True
+    assert res_fresh["session_id"] == "sess-fresh-1"
