@@ -42,61 +42,66 @@ def verify_scenario_1_routing() -> None:
     )
     log_step(
         "Archetype Reasoning",
-        ModelArchetype.REASONING == "gemini-3.7-flash-high",
+        ModelArchetype.REASONING == "gemini-4-hydrogen-high",
         "Reasoning matches contract",
     )
     log_step(
+        "Archetype Reasoning Alt",
+        ModelArchetype.REASONING_ALT == "claude-sonnet-5-5-high",
+        "Reasoning alt matches contract",
+    )
+    log_step(
         "Choose Model OCR",
-        choose_model("ocr") == "ocr-primary",
-        "choose_model('ocr') -> ocr-primary",
+        choose_model("ocr") == ModelArchetype.TIER_OCR,
+        "choose_model('ocr') -> tier-ocr",
     )
     log_step(
         "Choose Model Reasoning",
-        choose_model("reasoning") == "gemini-3.7-flash-high",
-        "choose_model('reasoning') -> gemini-3.7-flash-high",
+        choose_model("reasoning") == ModelArchetype.TIER_REASONING,
+        "choose_model('reasoning') -> tier-reasoning",
     )
     log_step(
         "Choose Model Coding",
-        choose_model("coding") == "gemini-3.7-flash",
-        "choose_model('coding') -> gemini-3.7-flash",
+        choose_model("coding") == ModelArchetype.TIER_FAST,
+        "choose_model('coding') -> tier-fast",
     )
     log_step(
         "Choose Model Private",
-        choose_model("private") == "qwen-local-primary",
-        "choose_model('private') -> qwen-local-primary",
+        choose_model("private") == ModelArchetype.TIER_LOCAL,
+        "choose_model('private') -> tier-local",
     )
 
     # Reasoning Model Detection
     log_step(
         "Is Reasoning High",
-        is_reasoning_model("gemini-3.7-flash-high") is True,
-        "gemini-3.7-flash-high is reasoning",
+        is_reasoning_model(ModelArchetype.REASONING) is True,
+        "ModelArchetype.REASONING is reasoning",
     )
     log_step(
-        "Is Reasoning Thinking",
-        is_reasoning_model("claude-sonnet-4-6-thinking") is True,
-        "claude-sonnet-4-6-thinking is reasoning",
+        "Is Reasoning Alt",
+        is_reasoning_model(ModelArchetype.REASONING_ALT) is True,
+        "ModelArchetype.REASONING_ALT is reasoning",
     )
     log_step(
         "Is Standard Non-Reasoning",
-        is_reasoning_model("gemini-3.7-flash") is False,
-        "gemini-3.7-flash is not reasoning",
+        is_reasoning_model(ModelArchetype.TIER_FAST) is False,
+        "ModelArchetype.TIER_FAST is not reasoning",
     )
 
     # Token Resolution
     log_step(
         "Auto Token Standard",
-        resolve_max_tokens("gemini-3.7-flash", 1024, baseline_default=1024) == 1024,
+        resolve_max_tokens(ModelArchetype.TIER_FAST, 1024, baseline_default=1024) == 1024,
         "Standard preserves 1024",
     )
     log_step(
         "Auto Token Reasoning Elevation",
-        resolve_max_tokens("gemini-3.7-flash-high", 1024, baseline_default=1024) == 16384,
+        resolve_max_tokens(ModelArchetype.REASONING, 1024, baseline_default=1024) == 16384,
         "Reasoning auto-elevates to 16384",
     )
     log_step(
         "Auto Token Custom Preservation",
-        resolve_max_tokens("gemini-3.7-flash-high", 500, baseline_default=1024) == 500,
+        resolve_max_tokens(ModelArchetype.REASONING, 500, baseline_default=1024) == 500,
         "Explicit custom max_tokens (500) strictly preserved",
     )
 

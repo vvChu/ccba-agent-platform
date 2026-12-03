@@ -28,7 +28,112 @@ _APPROVED_MODEL_ALIASES: frozenset[str] = frozenset(
 _DEPRECATED_MODEL_PREFIXES: tuple[str, ...] = tuple(
     "gemini-2.5- gemini-3.5-flash-low gemini-3.5-flash-medium gemini-3.5-flash-high "  # ccba:allow-raw-model
     "gemini-3.6- gemini-3.7- gemini-3.8- gemini-38- gemini-4-argon "  # ccba:allow-raw-model
+    "gemini-3.1-pro gemini-3.1-flash-lite gemini-3-flash gemini-3-pro gemini-pro-agent "  # ccba:allow-raw-model
+    "claude-haiku-4 claude-sonnet-4- claude-opus-4- claude-3- "  # ccba:allow-raw-model
+    "claude-sonnet-5-5-thinking claude-opus-5-5-thinking gpt-oss-120b "  # ccba:allow-raw-model
     "qwen-3.5-35b qwen3.5-35b gemma-3-27b smart-brain smartest-brain ocr-tier3".split()  # ccba:allow-raw-model
+)
+
+# Pairwise substring-disjoint tokens banned in active living documentation & root configs.
+_LIVING_DOC_BANNED_TOKENS: tuple[tuple[str, str], ...] = (
+    (".agent/skills/", "Deprecated singular skill path '.agent/skills/' (use '.agents/skills/')"),
+    (
+        ".config/antigravity/gui_config.json",
+        "Deprecated gui_config.json path (use '~/.antigravity_tools/gui_config.json')",
+    ),
+    ("vllm_ext_Utils.sh", "Non-existent script reference 'vllm_ext_Utils.sh'"),
+    (
+        "ingestion/stages/",
+        "Removed ingestion path 'ingestion/stages/' (consolidated into 'services/rag-service/ingestion/pipeline.py')",
+    ),
+    (
+        "ingestion/orchestrator.py",
+        "Removed module 'ingestion/orchestrator.py' (consolidated into 'DocumentIngestionPipeline' in 'pipeline.py')",
+    ),
+    ("gemini-2.5-", "Deprecated model family 'gemini-2.5-*'"),
+    ("gemini-3.6-", "Deprecated model family 'gemini-3.6-*'"),
+    ("gemini-3.7-", "Deprecated model family 'gemini-3.7-*'"),
+    ("gemma-3-27b", "Retired model 'gemma-3-27b'"),
+    ("Qwen3.5-35B", "Deprecated local model checkpoint 'Qwen3.5-35B' (use 'Qwen3.6-35B-A3B-FP8')"),
+    ("Qwen 35B", "Outdated local model label 'Qwen 35B' (use 'Qwen 3.6 35B')"),
+    (
+        "qwen-3.5-35b",
+        "Deprecated local model alias 'qwen-3.5-35b' (use 'qwen-3.6-35b' or 'qwen-local-primary')",
+    ),
+    (
+        "qwen3.5-35b",
+        "Deprecated local model name 'qwen3.5-35b' (use 'qwen-3.6-35b' or 'qwen-local-primary')",
+    ),
+    ("vllm-35b", "Deprecated vLLM service/job name 'vllm-35b' (use 'vllm-36b' or 'qwen36b')"),
+    ("smart-brain", "Deprecated model alias 'smart-brain' (use 'tier-fast' or 'rag-core')"),
+    (
+        "smartest-brain",
+        "Deprecated model alias 'smartest-brain' (use 'tier-reasoning' or 'rag-core')",
+    ),
+    ("ocr-tier3", "Removed OCR tier alias 'ocr-tier3' (use 'ocr-tier4' or 'ocr-proxy')"),
+    ("legal_docs_v3", "Deprecated Milvus collection 'legal_docs_v3' (use 'legal_docs_v12_okf')"),
+    ("legal_docs_v11", "Deprecated Milvus collection 'legal_docs_v11' (use 'legal_docs_v12_okf')"),
+    (
+        "gemini-3.5-flash-low",
+        "Deprecated model alias 'gemini-3.5-flash-low' (use 'gemini-4-hydrogen-low' or 'fast-realtime')",
+    ),
+    (
+        "gemini-3.5-flash-medium",
+        "Deprecated model alias 'gemini-3.5-flash-medium' (use 'gemini-4-hydrogen-medium' or 'tier-fast')",
+    ),
+    (
+        "gemini-3.5-flash-high",
+        "Deprecated model alias 'gemini-3.5-flash-high' (use 'gemini-4-hydrogen-high' or 'tier-reasoning')",
+    ),
+    (
+        "gemini-3.8-",
+        "Retired model family 'gemini-3.8-*' (use 'gemini-4-hydrogen-*' or 'tier-fast')",
+    ),
+    ("gemini-38-", "Retired model alias 'gemini-38-*' (use 'gemini-4-hydrogen-*' or 'tier-fast')"),
+    (
+        "gemini-4-argon",
+        "Retired model family 'gemini-4-argon*' (use 'gemini-4-hydrogen-*' or 'gemini-4-neon-*')",
+    ),
+    (
+        "gemini-3.1-pro",
+        "Retired model family 'gemini-3.1-pro*' (use 'gemini-4-carbon-high' or 'tier-reasoning')",
+    ),
+    (
+        "gemini-3-flash",
+        "Retired model alias 'gemini-3-flash*' (use 'tier-fast' or 'gemini-4-hydrogen-medium')",
+    ),
+    (
+        "gemini-3-pro",
+        "Retired model alias 'gemini-3-pro*' (use 'gemini-3.1-flash-image' or 'tier-reasoning')",
+    ),
+    ("gemini-pro-agent", "Retired model alias 'gemini-pro-agent' (use 'tier-reasoning')"),
+    (
+        "claude-haiku-4",
+        "Retired model family 'claude-haiku-4*' (use 'fast-realtime' or 'gemini-3.5-flash-lite')",
+    ),
+    (
+        "claude-sonnet-4-",
+        "Retired model family 'claude-sonnet-4-*' (use 'claude-sonnet-5-5' or 'tier-reasoning')",
+    ),
+    ("claude-opus-4-5", "Retired model 'claude-opus-4-5*' (use 'claude-opus-5-5-high')"),
+    ("claude-opus-4-6", "Retired model 'claude-opus-4-6*' (use 'claude-opus-5-5-high')"),
+    (
+        "claude-3-",
+        "Retired model family 'claude-3-*' (use 'claude-sonnet-5-5' or 'tier-reasoning')",
+    ),
+    (
+        "claude-sonnet-5-5-thinking",
+        "Retired alias 'claude-sonnet-5-5-thinking' (use 'claude-sonnet-5-5-high')",
+    ),
+    (
+        "claude-opus-5-5-thinking",
+        "Retired alias 'claude-opus-5-5-thinking' (use 'claude-opus-5-5-high')",
+    ),
+    ("gpt-oss-120b", "Retired model alias 'gpt-oss-120b*' (use 'tier-fast' or 'tier-reasoning')"),
+    (
+        "Qwen-3.5-35B",
+        "Deprecated local model alias 'Qwen-3.5-35B*' (use 'Qwen-3.6-35B-FP8' or 'qwen-local-primary')",
+    ),
 )
 
 _RAW_MODEL_PREFIXES: tuple[str, ...] = tuple(

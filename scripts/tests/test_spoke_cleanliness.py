@@ -212,6 +212,93 @@ def test_load_gateway_aliases_filters_retired_wave2b_keeps_flash_lite(tmp_path: 
         assert retired not in aliases, retired
 
 
+def test_wave3b_gateway_aliases_and_living_doc_drift_preserves_live_models(tmp_path: Path) -> None:
+    """Verify Wave-3B drops retired Wave-3A entries and flags doc drift while keeping live OCR/Claude5/Image models."""
+    from scripts.spoke.check_spoke_cleanliness import _load_gateway_aliases, check_living_doc_drift
+
+    gw_dir = tmp_path / "services" / "ai-gateway"
+    gw_dir.mkdir(parents=True)
+    (gw_dir / "litellm_config.yaml").write_text(
+        "model_list:\n"
+        "  - model_name: ocr-primary\n"
+        "  - model_name: gemini-3.1-flash-image\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.5-flash-lite\n"  # ccba:allow-raw-model
+        "  - model_name: apikeyfun-claude-opus-4-8\n"  # ccba:allow-raw-model
+        "  - model_name: claude-sonnet-5-5\n"  # ccba:allow-raw-model
+        "  - model_name: claude-opus-5-5-high\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-hydrogen-medium\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-carbon-high\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-4-neon-xhigh\n"  # ccba:allow-raw-model
+        "  - model_name: claude-haiku-4\n"  # ccba:allow-raw-model
+        "  - model_name: claude-sonnet-4-6\n"  # ccba:allow-raw-model
+        "  - model_name: claude-opus-4-6-thinking\n"  # ccba:allow-raw-model
+        "  - model_name: claude-sonnet-5-5-thinking\n"  # ccba:allow-raw-model
+        "  - model_name: claude-opus-5-5-thinking\n"  # ccba:allow-raw-model
+        "  - model_name: gpt-oss-120b\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.1-pro-high\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3.1-flash-lite\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3-flash\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-3-pro-image\n"  # ccba:allow-raw-model
+        "  - model_name: gemini-pro-agent\n"  # ccba:allow-raw-model
+        "router_settings:\n"
+        "  model_group_alias:\n"
+        "    claude-3-5-sonnet-latest: claude-sonnet-5-5\n"  # ccba:allow-raw-model
+        "    gemini-2.5-flash: gemini-4-hydrogen-medium\n",  # ccba:allow-raw-model
+        encoding="utf-8",
+    )
+    aliases = _load_gateway_aliases(tmp_path)
+    for active in (
+        "ocr-primary",
+        "gemini-3.1-flash-image",
+        "gemini-3.5-flash-lite",
+        "apikeyfun-claude-opus-4-8",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5-high",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-carbon-high",
+        "gemini-4-neon-xhigh",
+    ):
+        assert active in aliases, active
+    for retired in (
+        "claude-haiku-4",
+        "claude-sonnet-4-6",
+        "claude-opus-4-6-thinking",
+        "claude-sonnet-5-5-thinking",
+        "claude-opus-5-5-thinking",
+        "gpt-oss-120b",
+        "gemini-3.1-pro-high",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash",
+        "gemini-3-pro-image",
+        "gemini-pro-agent",
+        "claude-3-5-sonnet-latest",
+        "gemini-2.5-flash",
+    ):
+        assert retired not in aliases, retired
+
+    skill_md = tmp_path / ".agents" / "skills" / "demo" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text(
+        "# Active\n"
+        "ocr-primary (gemini/gemini-3.1-flash-lite), gemini-3.1-flash-image, "
+        "gemini-3.5-flash-lite, apikeyfun-claude-opus-4-8\n",
+        encoding="utf-8",
+    )
+    assert check_living_doc_drift(tmp_path) == []
+
+    skill_md.write_text(
+        "bad1: claude-sonnet-4-6\n"
+        "bad2: claude-opus-4-6\n"
+        "bad3: claude-haiku-4-5\n"
+        "bad4: gpt-oss-120b\n"
+        "bad5: gemini-3.1-pro-high\n"
+        "bad6: claude-sonnet-5-5-thinking\n",
+        encoding="utf-8",
+    )
+    drift = check_living_doc_drift(tmp_path)
+    assert [ln for _, ln, _ in drift] == [1, 2, 3, 4, 5, 6]
+
+
 def test_raw_model_exemptions(tmp_path: Path) -> None:
     """Verifies inline, file-level, and docstring exemptions for raw model strings."""
     inline_file = tmp_path / "inline_exempt.py"

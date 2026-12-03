@@ -7,33 +7,35 @@ from openai import APIConnectionError
 
 from ccba_ai import AIClient, AsyncAIClient
 from ccba_ai.circuit_breaker import CircuitBreaker
-from ccba_ai.fallback import TieredFallbackRouter, TierType, map_model_for_tier
+from ccba_ai.fallback import (
+    TIER_FALLBACK_MATRIX,
+    TieredFallbackRouter,
+    TierType,
+    map_model_for_tier,
+)
 
 
 def test_map_model_for_tier():
     """Verify map_model_for_tier correctly translates model names."""
+    assert "gpt-oss-120b" not in TIER_FALLBACK_MATRIX
+
     # Tier 5 Mock
-    assert map_model_for_tier("gemini-3.7-flash", TierType.TIER5_MOCK) == "gemini-3.7-flash"
+    assert map_model_for_tier("tier-fast", TierType.TIER5_MOCK) == "tier-fast"
 
     # Tier 4 Ollama
     with patch.dict("os.environ", {"OLLAMA_MODEL": "custom-ollama:latest"}):
-        assert (
-            map_model_for_tier("gemini-3.7-flash", TierType.TIER4_OLLAMA) == "custom-ollama:latest"
-        )
+        assert map_model_for_tier("tier-fast", TierType.TIER4_OLLAMA) == "custom-ollama:latest"
 
     # Tier 2 Cloud (Gemini)
+    assert map_model_for_tier("tier-fast", TierType.TIER2_CLOUD, "gemini") == "gemini-2.5-flash"
     assert (
-        map_model_for_tier("gemini-3.7-flash", TierType.TIER2_CLOUD, "gemini") == "gemini-2.5-flash"
-    )
-    assert (
-        map_model_for_tier("gemini-3.7-flash-high", TierType.TIER2_CLOUD, "gemini")
+        map_model_for_tier("gemini-4-hydrogen-high", TierType.TIER2_CLOUD, "gemini")
         == "gemini-2.5-pro"
     )
 
     # Tier 2 Cloud (Groq)
     assert (
-        map_model_for_tier("gemini-3.7-flash", TierType.TIER2_CLOUD, "groq")
-        == "llama-3.3-70b-versatile"
+        map_model_for_tier("tier-fast", TierType.TIER2_CLOUD, "groq") == "llama-3.3-70b-versatile"
     )
     assert (
         map_model_for_tier("deepseek-r1", TierType.TIER2_CLOUD, "groq")
@@ -41,7 +43,7 @@ def test_map_model_for_tier():
     )
 
     # Tier 2 Cloud (OpenAI)
-    assert map_model_for_tier("gemini-3.7-flash", TierType.TIER2_CLOUD, "openai") == "gpt-4o-mini"
+    assert map_model_for_tier("tier-fast", TierType.TIER2_CLOUD, "openai") == "gpt-4o-mini"
     assert map_model_for_tier("reasoning-model", TierType.TIER2_CLOUD, "openai") == "o3-mini"
 
     # Tier 3 CLI (Copilot)
@@ -50,10 +52,7 @@ def test_map_model_for_tier():
     assert map_model_for_tier("o1-preview", TierType.TIER3_COPILOT) == "gpt-5.4"
 
     # Tier 3 CLI (Antigravity)
-    assert (
-        map_model_for_tier("gemini-3.7-flash", TierType.TIER3_ANTIGRAVITY)
-        == "gemini-4-hydrogen-medium"
-    )
+    assert map_model_for_tier("tier-fast", TierType.TIER3_ANTIGRAVITY) == "gemini-4-hydrogen-medium"
     assert (
         map_model_for_tier("gemini-4-hydrogen-high", TierType.TIER3_ANTIGRAVITY)
         == "gemini-4-hydrogen-high"
@@ -68,6 +67,15 @@ def test_map_model_for_tier():
     )
     assert (
         map_model_for_tier("gemini-4-neon-high", TierType.TIER1_GATEWAY) == "gemini-4-hydrogen-high"
+    )
+    assert (
+        map_model_for_tier("gemini-4-carbon-high", TierType.TIER1_GATEWAY)
+        == "gemini-4-hydrogen-high"
+    )
+    assert map_model_for_tier("claude-sonnet-5-5", TierType.TIER1_GATEWAY) == "claude-sonnet-5-5"
+    assert (
+        map_model_for_tier("gemini-3.5-flash-lite", TierType.TIER1_GATEWAY)
+        == "gemini-3.5-flash-lite"
     )
     assert map_model_for_tier("gemini-4-neon-medium", TierType.TIER3_COPILOT) == "gpt-5.4-mini"
     assert (
@@ -307,7 +315,7 @@ def test_fallback_to_tier3_antigravity_sync():
                     "create",
                     side_effect=APIConnectionError(request=MagicMock()),
                 ):
-                    reply = client.chat("Explain relativity", model="gemini-3.7-flash")
+                    reply = client.chat("Explain relativity", model="gemini-4-hydrogen-medium")
                     assert reply == "Response from Antigravity CLI"
                     mock_agy.sync_client.chat.completions.create.assert_called_once()
 

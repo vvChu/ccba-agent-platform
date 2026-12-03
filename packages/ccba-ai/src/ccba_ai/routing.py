@@ -30,15 +30,12 @@ class ModelArchetype:
     GEMINI_4_NEON = "gemini-4-neon"  # ccba:allow-raw-model
     GEMINI_4_NEON_MEDIUM = "gemini-4-neon-medium"  # ccba:allow-raw-model
     GEMINI_4_NEON_LOW = "gemini-4-neon-low"  # ccba:allow-raw-model
-    GPT_OSS_120B = "gpt-oss-120b"
-    CLAUDE_SONNET_46 = "claude-sonnet-4-6"
     TIER_FAST = "tier-fast"
 
     # Archetype 3: Deep Reasoning / Complex Audit (Google API + Centralized Proxy)
     REASONING = "gemini-4-hydrogen-high"  # ccba:allow-raw-model
-    REASONING_ALT = "claude-sonnet-4-6-thinking"
+    REASONING_ALT = "claude-sonnet-5-5-high"  # ccba:allow-raw-model
     REASONING_GEMMA = "reasoning-gemma"
-    GEMINI_31_PRO_HIGH = "gemini-3.1-pro-high"
     GEMINI_4_HYDROGEN_HIGH = "gemini-4-hydrogen-high"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN_XHIGH = "gemini-4-hydrogen-xhigh"  # ccba:allow-raw-model
     GEMINI_4_CARBON = "gemini-4-carbon"  # ccba:allow-raw-model
@@ -46,11 +43,10 @@ class ModelArchetype:
     GEMINI_4_CARBON_HIGH = "gemini-4-carbon-high"  # ccba:allow-raw-model
     GEMINI_4_NEON_HIGH = "gemini-4-neon-high"  # ccba:allow-raw-model
     GEMINI_4_NEON_XHIGH = "gemini-4-neon-xhigh"  # ccba:allow-raw-model
-    CLAUDE_OPUS_46 = "claude-opus-4-6"
-    CLAUDE_SONNET_55 = "claude-sonnet-5-5"
-    CLAUDE_SONNET_55_HIGH = "claude-sonnet-5-5-high"
-    CLAUDE_OPUS_55 = "claude-opus-5-5"
-    CLAUDE_OPUS_55_HIGH = "claude-opus-5-5-high"
+    CLAUDE_SONNET_55 = "claude-sonnet-5-5"  # ccba:allow-raw-model
+    CLAUDE_SONNET_55_HIGH = "claude-sonnet-5-5-high"  # ccba:allow-raw-model
+    CLAUDE_OPUS_55 = "claude-opus-5-5"  # ccba:allow-raw-model
+    CLAUDE_OPUS_55_HIGH = "claude-opus-5-5-high"  # ccba:allow-raw-model
     TIER_REASONING = "tier-reasoning"
 
     # Archetype 4: Local Private / Zero-Cost (vLLM Qwen 35B Local GPU DGX)
@@ -119,13 +115,11 @@ def is_reasoning_model(model_name: str) -> bool:
             "reasoning",
             "o1",
             "o3",
-            "opus-4-6",
-            "opus-4.6",
             ModelArchetype.REASONING.lower(),
             ModelArchetype.REASONING_ALT.lower(),
             ModelArchetype.REASONING_GEMMA.lower(),
             ModelArchetype.GEMINI_4_HYDROGEN_HIGH.lower(),
-            ModelArchetype.CLAUDE_OPUS_46.lower(),
+            ModelArchetype.CLAUDE_OPUS_55_HIGH.lower(),
         )
     )
 

@@ -79,45 +79,7 @@ RAW_MODEL_PREFIXES = _CLEANLINESS_SEAM._RAW_MODEL_PREFIXES
 STANDARD_PUBLIC_DNS = _CLEANLINESS_SEAM._STANDARD_PUBLIC_DNS
 STATUTORY_CLAUSE_REF_RE = _CLEANLINESS_SEAM._STATUTORY_CLAUSE_REF_RE
 
-LIVING_DOC_BANNED_TOKENS: tuple[tuple[str, str], ...] = (
-    (".agent/skills/", "Deprecated singular skill path '.agent/skills/' (use '.agents/skills/')"),
-    (
-        ".config/antigravity/gui_config.json",
-        "Deprecated gui_config.json path (use '~/.antigravity_tools/gui_config.json')",
-    ),
-    ("vllm_ext_Utils.sh", "Non-existent script reference 'vllm_ext_Utils.sh'"),
-    (
-        "ingestion/stages/",
-        "Removed ingestion path 'ingestion/stages/' (consolidated into 'services/rag-service/ingestion/pipeline.py')",
-    ),
-    (
-        "ingestion/orchestrator.py",
-        "Removed module 'ingestion/orchestrator.py' (consolidated into 'DocumentIngestionPipeline' in 'pipeline.py')",
-    ),
-    ("gemini-2.5-", "Deprecated model family 'gemini-2.5-*'"),
-    ("gemini-3.6-", "Deprecated model family 'gemini-3.6-*'"),
-    ("gemini-3.7-", "Deprecated model family 'gemini-3.7-*'"),
-    ("gemma-3-27b", "Retired model 'gemma-3-27b'"),
-    ("Qwen3.5-35B", "Deprecated local model checkpoint 'Qwen3.5-35B' (use 'Qwen3.6-35B-A3B-FP8')"),
-    ("Qwen 35B", "Outdated local model label 'Qwen 35B' (use 'Qwen 3.6 35B')"),
-    (
-        "qwen-3.5-35b",
-        "Deprecated local model alias 'qwen-3.5-35b' (use 'qwen-3.6-35b' or 'qwen-local-primary')",
-    ),
-    (
-        "qwen3.5-35b",
-        "Deprecated local model name 'qwen3.5-35b' (use 'qwen-3.6-35b' or 'qwen-local-primary')",
-    ),
-    ("vllm-35b", "Deprecated vLLM service/job name 'vllm-35b' (use 'vllm-36b' or 'qwen36b')"),
-    ("smart-brain", "Deprecated model alias 'smart-brain' (use 'tier-fast' or 'rag-core')"),
-    (
-        "smartest-brain",
-        "Deprecated model alias 'smartest-brain' (use 'tier-reasoning' or 'rag-core')",
-    ),
-    ("ocr-tier3", "Removed OCR tier alias 'ocr-tier3' (use 'ocr-tier4' or 'ocr-proxy')"),
-    ("legal_docs_v3", "Deprecated Milvus collection 'legal_docs_v3' (use 'legal_docs_v12_okf')"),
-    ("legal_docs_v11", "Deprecated Milvus collection 'legal_docs_v11' (use 'legal_docs_v12_okf')"),
-)
+LIVING_DOC_BANNED_TOKENS = _CLEANLINESS_SEAM._LIVING_DOC_BANNED_TOKENS
 
 FILE_LEVEL_MODEL_EXEMPT_NAMES = frozenset(
     "litellm_config.yaml custom_callbacks.py check_spoke_cleanliness.py _parameter_cleanliness.py".split()

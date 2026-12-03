@@ -50,7 +50,7 @@ class Settings(BaseSettings):
             ModelArchetype.STANDARD,  # Cloud — fast, multimodal
             ModelArchetype.OCR,  # Alias for Gemini 3.1 Flash Lite - explicit OCR
             ModelArchetype.REASONING,  # Cloud — deep reasoning
-            "claude-sonnet-4-6",  # ccba:allow-raw-model # Cloud — best coding
+            ModelArchetype.CLAUDE_SONNET_55,  # Cloud — best coding
         ],
         description="Ordered list of models to try (fallback chain)",
     )

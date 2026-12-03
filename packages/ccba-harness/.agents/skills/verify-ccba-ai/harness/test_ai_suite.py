@@ -120,6 +120,8 @@ def test_feat_ai_002_model_archetypes_and_virtual_tier_routing() -> None:
     assert choose_model("reasoning") == ModelArchetype.TIER_REASONING
     assert choose_model("local") == ModelArchetype.TIER_LOCAL
     assert choose_model("embedding") == "embedding-default"
+    assert ModelArchetype.REASONING_ALT == "claude-sonnet-5-5-high"
+    assert is_reasoning_model("claude-sonnet-5-5-high") is True
     assert is_reasoning_model("gemini-4-hydrogen-high") is True
     assert is_reasoning_model("gemini-4-hydrogen-medium") is True
     assert is_reasoning_model("gemini-4-hydrogen-low") is False

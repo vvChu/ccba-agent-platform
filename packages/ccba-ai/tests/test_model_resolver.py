@@ -25,10 +25,10 @@ Available models:
   Gemini 4 Neon (High)
   Gemini 4 Neon (Medium)
   Gemini 4 Neon (Low)
-  Gemini 3.1 Pro (High)
-  Claude Sonnet 4.6 (Thinking)
-  Claude Opus 4.6 (Thinking)
-  GPT-OSS 120B (Medium)
+  Gemini 4 Carbon (High)
+  Claude Sonnet 5.5 (High)
+  Claude Opus 5.5 (High)
+  Gemini 3.5 Flash Lite
 """
 
 
@@ -38,7 +38,7 @@ class TestCanonicalizeModelName:
     def test_gemini_names(self) -> None:
         assert canonicalize_model_name("Gemini 4 Hydrogen (High)") == "gemini-4-hydrogen-high"
         assert canonicalize_model_name("Gemini 4 Hydrogen (Medium)") == "gemini-4-hydrogen-medium"
-        assert canonicalize_model_name("Gemini 3.1 Pro (Low)") == "gemini-3.1-pro-low"
+        assert canonicalize_model_name("Gemini 4 Carbon (Low)") == "gemini-4-carbon-low"
         assert canonicalize_model_name("Claude Opus 5.5 (High)") == "claude-opus-5-5-high"
         assert canonicalize_model_name("Claude Sonnet 5.5 (Medium)") == "claude-sonnet-5-5-medium"
 
@@ -54,7 +54,7 @@ class TestCanonicalizeModelName:
         assert normalize_gemini_cli_model("gemini-4-neon") == "gemini-4-neon-high"
         assert normalize_gemini_cli_model("gemini-4-hydrogen-medium") == "gemini-4-hydrogen-medium"
         assert normalize_gemini_cli_model("gemini-4-neon-low") == "gemini-4-neon-low"
-        assert normalize_gemini_cli_model("claude-opus-4-6-thinking") == "claude-opus-4-6-thinking"
+        assert normalize_gemini_cli_model("claude-opus-5-5-high") == "claude-opus-5-5-high"
 
 
 class TestExtractAvailableModels:
@@ -65,7 +65,7 @@ class TestExtractAvailableModels:
         assert len(models) == 10
         assert models[0] == "gemini-4-hydrogen-high"
         assert models[1] == "gemini-4-hydrogen-medium"
-        assert "claude-sonnet-4-6-thinking" in models or "claude-sonnet-4.6-thinking" in models
+        assert "claude-sonnet-5-5-high" in models
 
     def test_no_marker(self) -> None:
         models = extract_available_models_from_stderr("Some other error without marker")

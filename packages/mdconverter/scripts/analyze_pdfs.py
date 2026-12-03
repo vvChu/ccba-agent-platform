@@ -120,7 +120,7 @@ def analyze_pdf(pdf_path: Path) -> dict:
             result["recommended_tool"] = "llm/ocr-primary"
         else:
             result["category"] = "minimal_content"
-            result["recommended_tool"] = "llm/gemini-3-flash"
+            result["recommended_tool"] = "llm/tier-fast"
 
     except Exception as e:
         result["error"] = str(e)

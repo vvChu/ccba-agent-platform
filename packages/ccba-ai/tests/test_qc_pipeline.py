@@ -30,7 +30,7 @@ def test_qc_pipeline_run_audit_async(tmp_path: Path) -> None:
             return_value=[
                 AuditReport(
                     level="tang_01",
-                    ai_model="gemini-2.5-flash",
+                    ai_model="tier-fast",
                     findings=[
                         AuditFinding(
                             severity="high",

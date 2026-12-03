@@ -92,8 +92,18 @@ TIER_FALLBACK_MATRIX: dict[str, dict[str, str]] = {
         TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
         TierType.TIER3_COPILOT.value: "gpt-5.4",
     },
-    "gpt-oss-120b": {
-        TierType.TIER1_GATEWAY.value: "gpt-oss-120b",
+    "gemini-4-carbon-high": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-high",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
+        TierType.TIER3_COPILOT.value: "gpt-5.4",
+    },
+    "claude-sonnet-5-5": {
+        TierType.TIER1_GATEWAY.value: "claude-sonnet-5-5",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
+        TierType.TIER3_COPILOT.value: "gpt-5.4",
+    },
+    "gemini-3.5-flash-lite": {
+        TierType.TIER1_GATEWAY.value: "gemini-3.5-flash-lite",
         TierType.TIER2_CLOUD.value: "gemini-2.5-flash",
         TierType.TIER3_COPILOT.value: "gpt-5.4-mini",
     },

@@ -191,8 +191,8 @@ class TestAntigravityCLIProvider:
 
     def test_default_model(self) -> None:
         """Should use default model when none specified."""
-        provider = AntigravityCLIProvider(default_model="claude-sonnet-4-6")
-        assert provider.default_model == "claude-sonnet-4-6"
+        provider = AntigravityCLIProvider(default_model="claude-sonnet-5-5")
+        assert provider.default_model == "claude-sonnet-5-5"
 
 
 # ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ class TestAgySyncAdapter:
 
             # This mimics how fallback_fn_builder calls the client
             response = client.chat.completions.create(
-                model="gemini-3.7-flash-medium",
+                model="gemini-4-hydrogen-medium",
                 messages=[
                     {"role": "system", "content": "Be concise."},
                     {"role": "user", "content": "Say hello"},
@@ -237,7 +237,7 @@ class TestAgySyncAdapter:
 
             assert isinstance(response, AgyChatCompletion)
             assert response.choices[0].message.content == "Mocked response"
-            assert response.model == "gemini-3.7-flash-medium"
+            assert response.model == "gemini-4-hydrogen-medium"
             assert response.usage.prompt_tokens == 50
 
 
@@ -295,13 +295,13 @@ class TestAgyAsyncProvider:
             provider, "chat", return_value=("sync ok", ChatUsage())
         ) as mock_sync_chat:
             provider.sync_client.chat.completions.create(
-                model="gemini-3-flash-preview",
+                model="gemini-4-hydrogen-medium",
                 messages=[{"role": "user", "content": "Hello"}],
                 timeout=45.0,
             )
             mock_sync_chat.assert_called_once_with(
                 "Hello",
-                model="gemini-3-flash-preview",
+                model="gemini-4-hydrogen-medium",
                 timeout=45.0,
             )
 
@@ -312,13 +312,13 @@ class TestAgyAsyncProvider:
             return_value=("async ok", ChatUsage()),
         ) as mock_async_chat:
             await provider.async_client.chat.completions.create(
-                model="gemini-3-flash-preview",
+                model="gemini-4-hydrogen-medium",
                 messages=[{"role": "user", "content": "Hello"}],
                 timeout=45.0,
             )
             mock_async_chat.assert_called_once_with(
                 "Hello",
-                model="gemini-3-flash-preview",
+                model="gemini-4-hydrogen-medium",
                 timeout=45.0,
             )
 
