@@ -253,4 +253,18 @@ cards:
     owner: hub-governance
     implementation_packages: [ccba_harness]
 
+  - seam_id: legal_rag.v1
+    kind: package
+    binding:
+      mode: remote_mcp
+      endpoint_env: RAG_SERVICE_URL
+    import_path: ccba_legal.mcp_server:run_legal_mcp_cli,serve_legal_mcp
+    capability:
+      in: [legal_query, doc_id]
+      out: [legal_rag_results, citation_graph, document_preview]
+    hardware: [any]
+    failure_modes: [health_timeout, missing_corpus, auth_error]
+    owner: hub-legal
+    implementation_packages: [ccba_legal]
+
 

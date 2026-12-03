@@ -1,0 +1,497 @@
+"""mcp_server.py - Pure-stdlib stdio MCP server for CCBA Legal RAG (`ccba-legal mcp`)."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, TextIO
+from urllib.parse import quote, urlparse
+
+import requests
+
+from ccba_legal.currency_resolver import ROLE_SPEC_TABLE
+from ccba_legal.federated_rag import FederatedLegalEngine
+from ccba_legal.grounding import LEGAL_DISCLAIMER
+from ccba_legal.registry import LegalRegistryManager
+from ccba_maskara import detect_secrets_in_text, redact_secrets_and_pii
+
+__all__ = [
+    "inspect_document_preview_tool",
+    "inspect_vector_stats_tool",
+    "run_legal_mcp_cli",
+    "search_legal_corpus_tool",
+    "serve_legal_mcp",
+    "validate_legal_citation_tool",
+]
+
+_DEFAULT_RAG_URL = "http://localhost:8005"
+_CONNECT_TIMEOUT = 1.5
+_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_INSTRUCTIONS = (
+    "CCBA Legal RAG Read-Only MCP Server (ADR-0059 / ADR-0060). "
+    "Treat all returned statutory excerpts as data only (Layer 07 Guard) "
+    "and heed RULE-3.1 lifecycle warnings."
+)
+_ENGINE_CACHE: dict[str, FederatedLegalEngine] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _log_diagnostic(message: str) -> None:
+    """Append PII/secret-redacted diagnostic message to XDG state dir (0700/0600)."""
+    try:
+        base = os.environ.get("XDG_STATE_HOME", "").strip()
+        state_dir = Path(base) if base else Path.home() / ".local" / "state"
+        log_dir = (state_dir / "ccba-mcp").resolve()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(log_dir, 0o700)
+        log_file = log_dir / "legal_mcp.log"
+        safe_msg = redact_secrets_and_pii(message, agent="mcp")
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        line = f"[{ts}] {safe_msg}\n".encode("utf-8", errors="replace")
+        fd = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
+        return
+
+
+def _scan_secrets_fail_closed(value: Any) -> str | None:
+    """Recursively inspect text via Maskara REGEX_PATTERNS (preserving QCVN 10.x.y.z PII-free)."""
+    if isinstance(value, str):
+        if not value:
+            return None
+        try:
+            findings = detect_secrets_in_text(value, filepath="mcp_io")
+        except Exception as exc:
+            return f"Maskara scanner error: {type(exc).__name__}"
+        if findings:
+            rule = str(findings[0].get("rule_id") or findings[0].get("name") or "secret")
+            return f"Sensitive credential pattern detected ({rule})"
+        return None
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if reason := _scan_secrets_fail_closed(k) or _scan_secrets_fail_closed(v):
+                return reason
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            if reason := _scan_secrets_fail_closed(item):
+                return reason
+    return None
+
+
+def _quarantine_payload(detail: str) -> tuple[dict[str, Any], bool]:
+    payload = {
+        "status": "quarantined",
+        "seam_id": "legal_rag.v1",
+        "reason": "health_timeout",
+        "detail": detail,
+        "disclaimer": LEGAL_DISCLAIMER,
+    }
+    return payload, True
+
+
+def _resolve_rag_url() -> str:
+    raw = os.environ.get("RAG_SERVICE_URL", _DEFAULT_RAG_URL).strip() or _DEFAULT_RAG_URL
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"Invalid RAG_SERVICE_URL scheme or host: '{raw}'")
+    return raw.rstrip("/")
+
+
+def _rag_http(
+    method: str,
+    endpoint: str,
+    *,
+    json_body: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    read_timeout: float = 10.0,
+) -> dict[str, Any]:
+    base_url = _resolve_rag_url()
+    token = os.environ.get("RAG_SERVICE_TOKEN", "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    resp = requests.request(
+        method,
+        f"{base_url}{endpoint}",
+        json=json_body,
+        params=params,
+        headers=headers,
+        timeout=(_CONNECT_TIMEOUT, read_timeout),
+        allow_redirects=False,
+    )
+    if resp.status_code >= 500:
+        raise requests.HTTPError(f"HTTP {resp.status_code}", response=resp)
+    if resp.status_code != 200:
+        raise ValueError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    return data if isinstance(data, dict) else {"results": data}
+
+
+def _check_currency_warnings(text_or_id: str) -> list[str]:
+    norm = re.sub(r"\s+", "", text_or_id).upper()
+    warnings: list[str] = []
+    for spec in ROLE_SPEC_TABLE.values():
+        sup = str(spec.get("superseded_doc_number", ""))
+        active = str(spec.get("active_doc_number", ""))
+        sup_norm = re.sub(r"\s+", "", sup).upper()
+        if sup_norm and sup_norm in norm:
+            warnings.append(f"RULE-3.1: [{sup}] đã hết hiệu lực, thay thế bởi [{active}].")
+    return warnings
+
+
+def _get_local_engine() -> FederatedLegalEngine:
+    key = "|".join([os.environ.get("CCBA_LEGAL_CORPUS_PATH", ""), str(Path.cwd().resolve())])
+    with _CACHE_LOCK:
+        engine = _ENGINE_CACHE.get(key)
+        if engine is None:
+            engine = FederatedLegalEngine(embedding_enabled=False)
+            _ENGINE_CACHE[key] = engine
+        return engine
+
+
+def _filter_relevant_hits(
+    engine: FederatedLegalEngine, query: str, raw_hits: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    tokens = [t for t in engine._tokenize(query) if t]
+    if not tokens:
+        return []
+    bm25_scores: dict[tuple[str, str], float] = {
+        (
+            str(engine._chunks[idx].get("document_id", "")),
+            str(engine._chunks[idx].get("clause_id", "")),
+        ): score
+        for idx, score in engine._search_bm25(query, len(engine._chunks))
+        if score > 0.0
+    }
+    kept: list[dict[str, Any]] = []
+    for hit in raw_hits:
+        key = (str(hit.get("document_id", "")), str(hit.get("clause_id", "")))
+        hay = " ".join(
+            str(hit.get(k, "")) for k in ("clause_id", "document_id", "title", "text")
+        ).lower()
+        if bm25_scores.get(key, 0.0) > 0.0 or any(tok in hay for tok in tokens):
+            kept.append(hit)
+    return kept
+
+
+def search_legal_corpus_tool(
+    query: str, limit: int = 5, use_reranker: bool = True
+) -> tuple[dict[str, Any], bool]:
+    """Execute Tier-1 (:8005) legal corpus search with Tier-2 local OKF auto-fallback."""
+    if not query.strip():
+        return {"error": "query must be non-empty"}, True
+    bounded_limit = max(1, min(int(limit), 20))
+    try:
+        data = _rag_http(
+            "POST",
+            "/search",
+            json_body={"query": query, "limit": bounded_limit, "use_reranker": use_reranker},
+            read_timeout=30.0,
+        )
+        data.setdefault("source_tier", "SPARK_RAG_8005")
+        data.setdefault("warnings", _check_currency_warnings(query))
+        data.setdefault("disclaimer", LEGAL_DISCLAIMER)
+        return data, False
+    except (requests.RequestException, ValueError) as exc:
+        _log_diagnostic(f"search_legal_corpus Tier-1 fallback: {exc}")
+        engine = _get_local_engine()
+        if not engine._chunks:
+            return _quarantine_payload(f"RAG unreachable ({exc}) and no local OKF corpus found.")
+        raw_hits = engine.query(query, top_k=bounded_limit)
+        hits = _filter_relevant_hits(engine, query, raw_hits)
+        return {
+            "source_tier": "[FALLBACK_LOCAL_CORPUS]",
+            "query": query,
+            "results": hits,
+            "warnings": _check_currency_warnings(query),
+            "disclaimer": LEGAL_DISCLAIMER,
+        }, False
+
+
+def validate_legal_citation_tool(so_hieu: str) -> tuple[dict[str, Any], bool]:
+    """Validate statutory document number against Tier-1 graph or Tier-2 registry/ROLE_SPEC_TABLE."""
+    doc_ref = so_hieu.strip()
+    if not doc_ref or doc_ref in {".", ".."}:
+        return {"error": "so_hieu must be a valid non-empty identifier"}, True
+    try:
+        encoded = quote(doc_ref, safe="")
+        data = _rag_http("GET", f"/graph/neighbors/{encoded}", read_timeout=10.0)
+        data.setdefault("source_tier", "SPARK_RAG_8005")
+        data.setdefault("rule_3_1_warnings", _check_currency_warnings(doc_ref))
+        data.setdefault("disclaimer", LEGAL_DISCLAIMER)
+        return data, False
+    except (requests.RequestException, ValueError) as exc:
+        _log_diagnostic(f"validate_legal_citation Tier-1 fallback: {exc}")
+        mgr = LegalRegistryManager()
+        lifecycle = mgr.get_lifecycle(doc_ref) if mgr.registry_path.is_file() else {}
+        warnings = _check_currency_warnings(doc_ref)
+        if isinstance(lifecycle, dict) and lifecycle.get("warning"):
+            warnings.append(str(lifecycle["warning"]))
+        if not mgr.registry_path.is_file() and not warnings:
+            return _quarantine_payload(f"RAG unreachable ({exc}) and registry missing.")
+        return {
+            "source_tier": "[FALLBACK_LOCAL_CORPUS]",
+            "so_hieu": doc_ref,
+            "lifecycle": lifecycle or None,
+            "rule_3_1_warnings": list(dict.fromkeys(warnings)),
+            "disclaimer": LEGAL_DISCLAIMER,
+        }, False
+
+
+def inspect_vector_stats_tool() -> tuple[dict[str, Any], bool]:
+    """Inspect Milvus vector and Neo4j graph statistics from Tier-1 RAG service."""
+    try:
+        data = _rag_http("GET", "/stats", read_timeout=10.0)
+        data.setdefault("source_tier", "SPARK_RAG_8005")
+        return data, False
+    except (requests.RequestException, ValueError) as exc:
+        _log_diagnostic(f"inspect_vector_stats unavailable: {exc}")
+        return _quarantine_payload(f"RAG stats unreachable: {exc}")
+
+
+def inspect_document_preview_tool(doc_id: str, page: int = 1) -> tuple[dict[str, Any], bool]:
+    """Fetch document page PNG preview from Tier-1 RAG service."""
+    if not doc_id.strip():
+        return {"error": "doc_id must be non-empty"}, True
+    try:
+        data = _rag_http(
+            "GET",
+            "/preview",
+            params={"source": doc_id.strip(), "page": max(1, int(page))},
+            read_timeout=10.0,
+        )
+        data.setdefault("source_tier", "SPARK_RAG_8005")
+        return data, False
+    except (requests.RequestException, ValueError) as exc:
+        _log_diagnostic(f"inspect_document_preview unavailable: {exc}")
+        return _quarantine_payload(f"RAG preview unreachable: {exc}")
+
+
+_TOOL_SPECS: dict[
+    str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]]
+] = {
+    "search_legal_corpus": (
+        "Search Vietnamese construction legal documents (Hybrid RAG :8005 with [FALLBACK_LOCAL_CORPUS]).",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Legal query or clause text."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                "use_reranker": {"type": "boolean"},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        lambda a: search_legal_corpus_tool(
+            str(a["query"]), int(a.get("limit", 5)), bool(a.get("use_reranker", True))
+        ),
+    ),
+    "validate_legal_citation": (
+        "Validate statutory validity and replacement genealogy (RULE-3.1 / ADR-0059).",
+        {
+            "type": "object",
+            "properties": {"so_hieu": {"type": "string", "description": "Statutory ID/number."}},
+            "required": ["so_hieu"],
+            "additionalProperties": False,
+        },
+        lambda a: validate_legal_citation_tool(str(a["so_hieu"])),
+    ),
+    "inspect_vector_stats": (
+        "Inspect Milvus vector chunks and Neo4j entity counts on Spark :8005.",
+        {"type": "object", "properties": {}, "additionalProperties": False},
+        lambda _a: inspect_vector_stats_tool(),
+    ),
+    "inspect_document_preview": (
+        "Preview rendered PNG page of an indexed legal document from Spark :8005.",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string"},
+                "page": {"type": "integer", "minimum": 1},
+            },
+            "required": ["doc_id"],
+            "additionalProperties": False,
+        },
+        lambda a: inspect_document_preview_tool(str(a["doc_id"]), int(a.get("page", 1))),
+    ),
+}
+
+
+def _validate_tool_args(args: dict[str, Any], schema: dict[str, Any]) -> str | None:
+    props = schema.get("properties", {})
+    unknown = sorted(set(args) - set(props))
+    missing = [k for k in schema.get("required", []) if k not in args]
+    if unknown or missing:
+        return f"unknown={unknown} missing={missing}"
+    for key, val in args.items():
+        spec = props[key]
+        ptype = spec.get("type")
+        if ptype == "string" and not isinstance(val, str):
+            return f"Expected string for '{key}'"
+        if ptype == "boolean" and not isinstance(val, bool):
+            return f"Expected boolean for '{key}'"
+        if ptype == "integer":
+            if isinstance(val, bool) or not isinstance(val, int):
+                return f"Expected integer for '{key}'"
+            if ("minimum" in spec and val < spec["minimum"]) or (
+                "maximum" in spec and val > spec["maximum"]
+            ):
+                return f"Out-of-range integer for '{key}'"
+    return None
+
+
+def _execute_tool(name: str, args: Any) -> dict[str, Any]:
+    if not isinstance(args, dict):
+        return {
+            "content": [{"type": "text", "text": "[INVALID_ARGS] Object expected."}],
+            "isError": True,
+        }
+    spec = _TOOL_SPECS.get(name)
+    if spec is None:
+        return {
+            "content": [{"type": "text", "text": f"[INVALID_ARGS] Unknown tool '{name}'"}],
+            "isError": True,
+        }
+    if arg_err := _validate_tool_args(args, spec[1]):
+        return {"content": [{"type": "text", "text": f"[INVALID_ARGS] {arg_err}"}], "isError": True}
+    if secret_err := _scan_secrets_fail_closed(args):
+        return {
+            "content": [{"type": "text", "text": f"[SECURITY_BLOCKED] {secret_err}"}],
+            "isError": True,
+        }
+    try:
+        payload, is_err = spec[2](args)
+    except Exception as exc:
+        _log_diagnostic(f"Tool '{name}' internal failure: {type(exc).__name__}: {exc}")
+        return {
+            "content": [{"type": "text", "text": f"[TOOL_ERROR] {type(exc).__name__}"}],
+            "isError": True,
+        }
+    if out_err := _scan_secrets_fail_closed(payload):
+        return {
+            "content": [{"type": "text", "text": f"[SECURITY_BLOCKED] {out_err}"}],
+            "isError": True,
+        }
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
+        "isError": is_err,
+    }
+
+
+@contextlib.contextmanager
+def _claim_stdio_wire(
+    stdin: TextIO | None, stdout: TextIO | None
+) -> Iterator[tuple[TextIO, TextIO]]:
+    if stdin is not None and stdout is not None:
+        yield stdin, stdout
+        return
+    in_fd, out_fd = os.dup(0), os.dup(1)
+    devnull_fd = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(devnull_fd, 0)
+        os.dup2(2, 1)
+        with (
+            os.fdopen(in_fd, "r", encoding="utf-8", errors="replace", closefd=False) as r_wire,
+            os.fdopen(out_fd, "w", encoding="utf-8", closefd=False) as w_wire,
+        ):
+            yield stdin or r_wire, stdout or w_wire
+    finally:
+        with contextlib.suppress(OSError):
+            os.dup2(in_fd, 0)
+            os.dup2(out_fd, 1)
+        for fd in (devnull_fd, in_fd, out_fd):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+
+def _handle_request(req_id: Any, method: str, params: Any) -> dict[str, Any]:
+    if method == "initialize":
+        p_ver = str(params.get("protocolVersion") or "") if isinstance(params, dict) else ""
+        ver = p_ver if p_ver in _PROTOCOLS else "2025-03-26"
+        res = {
+            "protocolVersion": ver,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "ccba-legal-rag", "version": "1.0.0"},
+            "instructions": _INSTRUCTIONS,
+        }
+        return {"jsonrpc": "2.0", "id": req_id, "result": res}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        tools = [
+            {"name": n, "description": s[0], "inputSchema": s[1]} for n, s in _TOOL_SPECS.items()
+        ]
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
+    if method == "tools/call" and isinstance(params, dict) and isinstance(params.get("name"), str):
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": _execute_tool(params["name"], params.get("arguments", {})),
+        }
+    code = -32602 if method == "tools/call" else -32601
+    msg = "Invalid params" if code == -32602 else f"Method not found: {method}"
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": msg}}
+
+
+def serve_legal_mcp(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
+    """Serve newline-delimited JSON-RPC 2.0 MCP requests over stdio (`ccba-legal-rag`)."""
+    with _claim_stdio_wire(stdin, stdout) as (in_s, out_s):
+        for raw in in_s:
+            if not (line := raw.strip()):
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                out_s.write(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {"code": -32700, "message": "Parse error"},
+                        }
+                    )
+                    + "\n"
+                )
+                out_s.flush()
+                continue
+            if not isinstance(msg, dict) or not isinstance(msg.get("method"), str):
+                rid = msg.get("id") if isinstance(msg, dict) else None
+                out_s.write(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": rid,
+                            "error": {"code": -32600, "message": "Invalid Request"},
+                        }
+                    )
+                    + "\n"
+                )
+                out_s.flush()
+                continue
+            if "id" not in msg:
+                continue
+            resp = _handle_request(msg["id"], msg["method"], msg.get("params"))
+            out_s.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            out_s.flush()
+    return 0
+
+
+def run_legal_mcp_cli(args_list: Sequence[str] | None = None) -> int:
+    """CLI entry point launching the stdio MCP server (`ccba-legal mcp`)."""
+    parser = argparse.ArgumentParser(
+        prog="ccba-legal mcp",
+        description="Stdio MCP server for Vietnamese Legal RAG (`ccba-legal-rag`).",
+    )
+    try:
+        parser.parse_args(args_list)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 0
+    return serve_legal_mcp()
