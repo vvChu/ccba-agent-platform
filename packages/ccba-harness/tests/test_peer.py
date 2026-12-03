@@ -2033,7 +2033,7 @@ def _write_ttl_fixture_file(path: Path, body: str, mtime: float) -> None:
 
 
 def test_compute_pending_queues_ttl_checkout_mtime_and_stale_dropped(tmp_path: Path) -> None:
-    """Verifies v2.4 Fix C: 24h TTL on pending_grok via min(mtime, ts) and stale_prompts_dropped."""
+    """Verifies v2.7 symmetric 24h TTL on both pending_grok and GROK_REQUEST (reversing v2.4 Fix C asymmetry)."""
     import datetime
     import json
     import time
@@ -2079,19 +2079,29 @@ def test_compute_pending_queues_ttl_checkout_mtime_and_stale_dropped(tmp_path: P
         now,
     )
 
+    _write_ttl_fixture_file(
+        peer_dir / "grok_request_antigravity_fresh.md",
+        f"---\nrequest_id: req-anti-fresh\nfrom_agent: grok\nto_agent: antigravity\n"
+        f"request_type: audit\nsubject: FreshAnti\ntimestamp: '{fresh_iso}'\n"
+        "output_path: .md/peer_exchange/anti_fresh_resp.md\n---\nFreshAnti\n",
+        now,
+    )
+
     _, _, reg = scan_peer_exchange(peer_dir, {})
     dropped: list[str] = []
     p_anti, p_grok = compute_pending_queues(reg, now_ts=now, stale_dropped_out=dropped)
-    assert (p_grok, dropped, p_anti) == (
-        ["prompt_to_grok_fresh.md"],
-        ["prompt_to_grok_old_checkout.md"],
-        ["grok_request_antigravity_old.md"],
-    )
+    assert p_grok == ["prompt_to_grok_fresh.md"]
+    assert sorted(dropped) == [
+        "grok_request_antigravity_old.md",
+        "prompt_to_grok_old_checkout.md",
+    ]
+    assert p_anti == ["grok_request_antigravity_fresh.md"]
 
     run_sync_cycle(peer_dir, auto_grok=False)
     status = json.loads((peer_dir / "status.json").read_text(encoding="utf-8"))
-    assert status["exchange_stats"]["stale_prompts_dropped"] == 1
+    assert status["exchange_stats"]["stale_prompts_dropped"] == 2
     assert status["exchange_stats"]["pending_grok"] == ["prompt_to_grok_fresh.md"]
+    assert status["exchange_stats"]["pending_antigravity"] == ["grok_request_antigravity_fresh.md"]
 
 
 def test_invoke_grok_cli_syncs_cross_dir_output_parent(

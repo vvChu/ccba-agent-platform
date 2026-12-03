@@ -17,9 +17,9 @@ from typing import Any
 _DEFAULT_CUTOFF = "2026-11-25T07:08:00+07:00"
 _DEFAULT_BASELINE_SINCE = "2026-11-11T00:00:00+07:00"
 _MAX_INFER_RESUME_AGE_S = 43_200.0
-_ESCAPED_PR_RE = re.compile(r"Escaped-From-PR:\s*#(\d+)", re.IGNORECASE)
+_ESCAPED_PR_RE = re.compile(r"Escaped-From-PR\**\s*:\s*`?#(\d+)", re.IGNORECASE)
 _PRIOR_BY_RE = re.compile(
-    r"Prior-Reviewed-By:\s*(grok\+coderabbit|grok|coderabbit|copilot|none)",
+    r"Prior-Reviewed-By\**\s*:\s*`?(grok\+coderabbit|grok|coderabbit|copilot|none)\b",
     re.IGNORECASE,
 )
 _FIX_SUBJECT_RE = re.compile(r"^(?:fix(?:\([^)]+\))?:|revert\b)", re.IGNORECASE)

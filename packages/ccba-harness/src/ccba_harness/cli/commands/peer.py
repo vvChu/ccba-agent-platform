@@ -427,7 +427,7 @@ def _print_dispatch_verdict_summary(
     model: str | None = None,
 ) -> None:
     """Prints a concise one-line summary of verdict, risk, conditions, model, and session ID."""
-    from ccba_harness._peer_failover import format_summary_model_suffix
+    from ccba_harness._peer_sync import format_peer_summary_lines
     from ccba_harness.peer import (
         DEFAULT_GROK_SPEC,
         PROFILE_SPECS,
@@ -450,7 +450,6 @@ def _print_dispatch_verdict_summary(
     verdict = parse_verdict_from_md(text or "")
     if not verdict:
         return
-    blocking_count = sum(1 for c in verdict.conditions if c.blocking)
     sess_id = getattr(verdict.telemetry, "session_id", "none") if verdict.telemetry else "none"
     actual_model = (
         str(getattr(verdict.telemetry, "primary_model", "unknown") or "unknown")
@@ -461,11 +460,10 @@ def _print_dispatch_verdict_summary(
     expected_primary = str(
         model or PROFILE_SPECS.get(eff_prof, DEFAULT_GROK_SPEC).get("model") or ""
     )
-    suffix = format_summary_model_suffix(actual_model, expected_primary)
-    print(
-        f"[PEER-SUMMARY] Verdict: {verdict.verdict} | Risk: {verdict.risk_score} | "
-        f"Blocking Conditions: {blocking_count} | Session ID: {sess_id}{suffix}"
-    )
+    for summary_line in format_peer_summary_lines(
+        verdict, str(sess_id), actual_model, expected_primary
+    ):
+        print(summary_line)
 
 
 def _print_co_review_dry_run(

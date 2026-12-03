@@ -262,9 +262,24 @@ def test_peer_dispatch_default_spec_lockdown_and_summary_output(tmp_path, monkey
     out_live = capsys.readouterr().out
     assert "[OK] Peer dispatch completed successfully with valid verdict." in out_live
     assert (
-        "[PEER-SUMMARY] Verdict: APPROVE_WITH_CONDITIONS | Risk: 2 | Blocking Conditions: 1 | Session ID: sess-sum-123"
+        "[PEER-SUMMARY] Verdict: APPROVE_WITH_CONDITIONS | Risk: 2 | Blocking Conditions: 1 | Session ID: sess-sum-123 | Advisory Conditions: 0"
         in out_live
     )
+    assert "[TRIAGE-GATE §20.3] 1 blocking + 0 advisory condition(s)" in out_live
+
+    # 3. Clean zero-condition verdict suppresses [TRIAGE-GATE §20.3] line
+    out_file.write_text(
+        "---\nrequest_id: req-cli-default-001\nverdict: APPROVE\nrisk_score: 1\n"
+        "conditions: []\ntelemetry:\n  session_id: sess-sum-clean\n  primary_model: grok-4.7\n"
+        "  input_tokens: 100\n  output_tokens: 50\n  total_tokens: 150\n---\n# Done\n",
+        encoding="utf-8",
+    )
+    assert run_peer_dispatch_cli(["--prompt-file", str(prompt)]) == 0
+    out_clean = capsys.readouterr().out
+    assert (
+        "Blocking Conditions: 0 | Session ID: sess-sum-clean | Advisory Conditions: 0" in out_clean
+    )
+    assert "[TRIAGE-GATE §20.3]" not in out_clean
 
 
 def test_parse_envelope_tolerant_normalization_and_reverify_suffix(tmp_path):

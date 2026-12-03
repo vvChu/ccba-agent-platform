@@ -1019,13 +1019,13 @@ def test_tiered_subscription_cooldown_ttl_and_full_quota_snippet(
     )
     now = 1_700_000_000.0
 
-    # 1. Unset env vars: burst 429 uses 1800s; 24h subscription exhaustion uses 7200s
+    # 1. Unset env vars: burst 429 uses 1800s; 24h subscription exhaustion uses 14400s
     record_quota_cooldown("claude-opus-5-5-high", "HTTP 429 Too Many Requests", now=now)
     record_quota_cooldown("grok-4.7", sub_msg, now=now)
     assert "claude-opus-5-5-high" in load_active_cooldowns(now=now + 1700.0)
     assert "claude-opus-5-5-high" not in load_active_cooldowns(now=now + 1900.0)
-    assert "grok-4.7" in load_active_cooldowns(now=now + 3600.0)
-    assert "grok-4.7" not in load_active_cooldowns(now=now + 7300.0)
+    assert "grok-4.7" in load_active_cooldowns(now=now + 7300.0)
+    assert "grok-4.7" not in load_active_cooldowns(now=now + 14500.0)
 
     # 2. Explicit CCBA_PEER_COOLDOWN_TTL alone governs both (preserves legacy override contract)
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "600")
@@ -1348,6 +1348,30 @@ def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warni
     err_auto = capsys.readouterr().err
     assert "[PEER-STICKY] Preferring claude-opus-5-5-high" in err_auto
     assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in err_auto
+    assert "[WARN-SIGNOFF-MISSING-LINE-ANCHOR]" not in err_auto
+
+    # 5. signoff_diff WITH triage tag but WITHOUT file:line anchor emits LINE-ANCHOR warning, keeps False return
+    p_no_anchor = pe_dir / "prompt_grok_demo_v3.md"
+    p_no_anchor.write_text(
+        render_prompt_header(
+            env_yaml.model_copy(
+                update={
+                    "request_id": "req-demo-v3",
+                    "resume_session_id": sid_parent,
+                    "output_path": ".md/peer_exchange/grok_demo_v3.md",
+                }
+            )
+        )
+        + "| C1 | [ADOPT_AS_IS] | Adopted from memory without line anchor |\n",
+        encoding="utf-8",
+    )
+    ctx_no_anchor = prepare_invoke_context(
+        p_no_anchor, None, None, None, None, None, False, None, None, None
+    )
+    assert ctx_no_anchor is not None
+    err_no_anchor = capsys.readouterr().err
+    assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in err_no_anchor
+    assert "[WARN-SIGNOFF-MISSING-LINE-ANCHOR]" in err_no_anchor
 
 
 def test_retrying_state_denylist_and_candidate_start_live_status(
