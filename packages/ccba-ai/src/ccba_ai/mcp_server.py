@@ -6,13 +6,15 @@ Integrates Privacy Guard middleware to block API key leaks.
 
 import functools
 import inspect
-import json
 import os
 import sys
+import warnings
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
+
+from pydantic import BaseModel
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -70,8 +72,12 @@ from ccba_ai.hooks import PrivacyGuardHook
 # Initialize MCP Server via version-agnostic seam
 mcp: _MCPServerPort = _create_mcp_server("ccba-mcp-server")
 
-LOG_DIR = Path(".md") / "logs"
-LOG_FILE = LOG_DIR / "mcp_server.log"
+
+def _resolve_log_path() -> Path:
+    """Resolve user-scoped state log path dynamically under XDG_STATE_HOME (Mode 0700 dir)."""
+    base = os.environ.get("XDG_STATE_HOME", "").strip()
+    state_dir = Path(base) if base else Path.home() / ".local" / "state"
+    return (state_dir / "ccba-mcp" / "mcp_server.log").resolve()
 
 
 def _get_workspace_root() -> Path:
@@ -96,41 +102,51 @@ def _resolve_workspace_path(raw_path: str | Path) -> Path:
 
 
 def log(msg: str) -> None:
-    """Write timestamped message to .md/logs/mcp_server.log."""
+    """Write timestamped message to ${XDG_STATE_HOME:-~/.local/state}/ccba-mcp/mcp_server.log."""
     try:
-        if not LOG_DIR.exists():
-            LOG_DIR.mkdir(parents=True, exist_ok=True)
+        log_file = _resolve_log_path()
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(log_file.parent, 0o700)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(f"[{timestamp}] {msg}\n")
-    except Exception:
+        line = f"[{timestamp}] {msg}\n".encode("utf-8", errors="replace")
+        fd = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.chmod(log_file, 0o600)
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
         pass
 
 
+def _scan_value(value: Any, guard: PrivacyGuardHook) -> None:
+    """Recursively scan str, BaseModel, dict, list, tuple, and set values for secret leaks."""
+    if isinstance(value, str):
+        guard.check_content(value)
+    elif isinstance(value, BaseModel):
+        _scan_value(value.model_dump(), guard)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            _scan_value(k, guard)
+            _scan_value(v, guard)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            _scan_value(item, guard)
+
+
 def _scan_output(result: Any, guard: PrivacyGuardHook) -> None:
-    """Recursively scan output content for API keys."""
-    if isinstance(result, str):
-        guard.check_content(result)
-    elif isinstance(result, (dict, list)):
-        try:
-            guard.check_content(json.dumps(result, ensure_ascii=False))
-        except Exception:
-            pass
+    """Recursively scan output content for API keys without swallowing ValueError."""
+    _scan_value(result, guard)
 
 
 def privacy_protected(func: F) -> F:
-    """Decorator to scan all inputs and outputs for sensitive API keys."""
+    """Decorator to scan all inputs and outputs recursively for sensitive API keys."""
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         guard = PrivacyGuardHook()
-        # Scan inputs
-        for arg in args:
-            if isinstance(arg, str):
-                guard.check_content(arg)
-        for _k, v in kwargs.items():
-            if isinstance(v, str):
-                guard.check_content(v)
+        _scan_value(args, guard)
+        _scan_value(kwargs, guard)
 
         if inspect.iscoroutinefunction(func):
 
@@ -140,10 +156,9 @@ def privacy_protected(func: F) -> F:
                 return result
 
             return async_wrapper()
-        else:
-            result = func(*args, **kwargs)
-            _scan_output(result, guard)
-            return result
+        result = func(*args, **kwargs)
+        _scan_output(result, guard)
+        return result
 
     return cast(F, wrapper)
 
@@ -195,7 +210,6 @@ def search_vietnamese_laws(query: str) -> str:
         return f"Lỗi khi tra cứu văn bản pháp luật: {e}"
 
 
-@mcp.tool()
 @privacy_protected
 def get_gateway_status() -> str:
     """Kiểm tra trạng thái kết nối và danh sách model của AI Gateway."""
@@ -215,7 +229,6 @@ def get_gateway_status() -> str:
 # ==========================================
 
 
-@mcp.tool()
 @privacy_protected
 def create_plan(title: str, phases: list[str]) -> dict[str, Any]:
     """Khởi tạo một kế hoạch triển khai (plan) mới với các phase cụ thể.
@@ -231,7 +244,6 @@ def create_plan(title: str, phases: list[str]) -> dict[str, Any]:
         return {"status": "error", "message": str(e)}
 
 
-@mcp.tool()
 @privacy_protected
 def update_phase_status(plan_file: str, phase_id: str, status: str) -> dict[str, Any]:
     """Cập nhật trạng thái của một phase trong kế hoạch triển khai.
@@ -254,7 +266,6 @@ def update_phase_status(plan_file: str, phase_id: str, status: str) -> dict[str,
         return {"status": "error", "message": str(e)}
 
 
-@mcp.tool()
 @privacy_protected
 def get_plan_status(plan_file: str) -> dict[str, Any]:
     """Truy xuất thông tin chi tiết và tiến độ của kế hoạch triển khai.
@@ -278,7 +289,6 @@ def get_plan_status(plan_file: str) -> dict[str, Any]:
 # ==========================================
 
 
-@mcp.tool()
 @privacy_protected
 def list_tasks() -> list[dict[str, Any]]:
     """Lấy danh sách toàn bộ công việc (tasks) trong database điều phối multi-agent."""
@@ -289,7 +299,6 @@ def list_tasks() -> list[dict[str, Any]]:
         return [{"status": "error", "message": str(e)}]
 
 
-@mcp.tool()
 @privacy_protected
 def add_task(name: str, owner: str | None = None) -> dict[str, Any]:
     """Thêm một công việc mới vào cơ sở dữ liệu điều phối multi-agent.
@@ -305,7 +314,6 @@ def add_task(name: str, owner: str | None = None) -> dict[str, Any]:
         return {"status": "error", "message": str(e)}
 
 
-@mcp.tool()
 @privacy_protected
 def claim_task(name: str, owner: str) -> dict[str, Any]:
     """Đăng ký nhận một công việc để thực thi.
@@ -321,7 +329,6 @@ def claim_task(name: str, owner: str) -> dict[str, Any]:
         return {"status": "error", "message": str(e)}
 
 
-@mcp.tool()
 @privacy_protected
 def complete_task(name: str) -> dict[str, Any]:
     """Đánh dấu hoàn thành một công việc trong database điều phối.
@@ -341,7 +348,6 @@ def complete_task(name: str) -> dict[str, Any]:
 # ==========================================
 
 
-@mcp.tool()
 @privacy_protected
 def run_seo_audit(file_path: str) -> dict[str, Any]:
     """Chạy phân tích kỹ thuật SEO cho tệp Markdown hoặc HTML.
@@ -362,7 +368,6 @@ def run_seo_audit(file_path: str) -> dict[str, Any]:
 # ==========================================
 
 
-@mcp.tool()
 @privacy_protected
 def scaffold_idop_project(
     output_dir: str = "./CDE",
@@ -389,7 +394,6 @@ def scaffold_idop_project(
 # ==========================================
 
 
-@mcp.tool()
 @privacy_protected
 async def convert_document(file_path: str, output_dir: str | None = None) -> dict[str, Any]:
     """Chuyển đổi tài liệu (PDF, DOCX) sang Markdown bằng bộ pipeline mdconverter.
@@ -475,9 +479,14 @@ def _configure_utf8_streams() -> None:
 
 
 def main() -> None:
-    """Main Entry Point for launching the FastMCP Server."""
+    """Main Entry Point for launching the deprecated FastMCP Server."""
+    warnings.warn(
+        "ccba-mcp (ccba_ai.mcp_server) is deprecated; use 'ccba-legal mcp' (ccba-legal-rag) instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     _configure_utf8_streams()
-    log("[ccba-mcp-server] Starting FastMCP Server...")
+    log("[ccba-mcp-server] Starting deprecated FastMCP Server (use 'ccba-legal mcp')...")
     mcp.run()
 
 
