@@ -1,5 +1,26 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa Kiến Trúc MCP Cho Hub-Spoke IDOP (`PR #983`–`#985`, Spark `#332`)
-## Pha 0 + 3 Atomic Micro-PRs Hub & Spoke Shim: `ccba-peer`, `ccba-legal-rag`, `ccba_ai` & `microsoft-learn`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa `gemini-4-neon-xhigh`, Local Gateway Fallback Guardrails & `peer-co-review --dry-run` (`PR #990`)
+## `fix(harness)`: Thay `gemini-38-flash` $\to$ `gemini-4-neon-xhigh`, Rào Chắn `COND-UNEXPECTED-LOCAL-FALLBACK` & Hiển Thị Cooldown Trên `peer-co-review --dry-run`
+
+> **Pull Request Đã Hợp Nhất:** [#990](https://github.com/vvChu/ccba-agent-platform/pull/990) (`bb075da6`, `--squash --delete-branch`, hợp nhất `2026-12-03`) | **Branch:** `fix/peer-neon-local-fallback-guardrail` (đã xóa local & remote) | **Base:** `e5e3142d`
+>
+> **Hồ Sơ Quyết Định & Kiểm Toán:** [Biên bản Grilling Q1–Q3](../decisions/2026-12-03_peer_post_upgrade_polish_grilling_resolution.md) · Pre-Impl Plan Audit (`88f63da8`, `` `.md/peer_exchange/grok_peer_post_upgrade_polish_plan.md` ``, `gemini-4-carbon-high`, `APPROVE_PLAN`, `0` blocking) · Post-Impl Code Review (`1ef7aa40`, `` `.md/peer_exchange/grok_peer_neon_local_fallback_impl_review.md` ``, `gemini-4-hydrogen-xhigh`, **`APPROVE`**, Risk `1/5`, `0` blocking)
+>
+> **Trạng thái chung:** ✅ **PR `#990` MERGED (`--squash --delete-branch`), TRIHT Cổng 0.1–0.3 (`11/11` package/script suites PASS; `root-tests` `646 passed, 1 skipped` trong sandbox trừ 2 test `127.0.0.1` HTTP bị proxy sandbox chặn), `8/8` GitHub Actions CI CHECKS PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 990` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ), `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#990`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Thay `gemini-38-flash` $\to$ `gemini-4-neon-xhigh`** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L73-L77) | Cập nhật `TIER_DEFAULT_MODELS["gateway"]`, `patch_fast`, `audit_direct` sau khi Google ngừng cung cấp họ `gemini-3.8-flash*` (tách phần dọn `ccba-ai` & `dgx-spark-toolkit` sang Wave-2 theo `ADR-0067`). | `verify-patch` `4/4` & `test_peer.py` PASS |
+| **2. Local GPU `$0.00` & Guardrails theo `actual_model`** | [`telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/telemetry.py#L29-L39), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L44-L56), [`_peer_failover_signals.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py#L471-L526), [`_peer_models.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_models.py#L479-L486), [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py#L68-L125), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L304-L370) | Mở rộng `rag-core`, `rag-light`, `qwen-3.`, `qwen3.`, `tier-local` (`$0.00`) và `argon`; tính `allow_local` từ `cands`, truyền `allow_local`/`primary_model`/`explicit_model` qua `opts` (bảo toàn chữ ký `_dispatch_grok_candidate` và Auto-Synthesis); đánh giá `COND-SAME-FAMILY-REVIEW` và gắn `COND-UNEXPECTED-LOCAL-FALLBACK (blocking: true)` theo `telemetry.primary_model` thực tế. | Replay `53b38401` + `179/179` peer/telemetry tests PASS (`<= 50` LOC/hàm, `< 650` / `<= 800` LOC/module) |
+| **3. `peer-co-review --dry-run` & Đồng bộ Docs** | [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py#L471-L515), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md#L139-L157), `` `.md/peer_exchange/PEER_HANDSHAKE.md` `` | Dùng `PROFILE_SPECS.get(p, DEFAULT_GROK_SPEC)` + `_resolve_dry_run_chain_and_lines` theo từng profile (in model hiệu lực, `Active Cooldowns` khử trùng lặp, `Effective Chain (<profile>)`); bổ sung `gemini-4-carbon-high` còn thiếu ở `signoff_diff` và tài liệu hóa `COND-UNEXPECTED-LOCAL-FALLBACK`. | Live `ccba-peer:peer_co_review` `dry_run=true` & `validate_docs.py . --changed` Exit `0` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Chuẩn Hóa Kiến Trúc MCP Cho Hub-Spoke IDOP (`PR #983`–`#985`, Spark `#332`)
+### Pha 0 + 3 Atomic Micro-PRs Hub & Spoke Shim: `ccba-peer`, `ccba-legal-rag`, `ccba_ai` & `microsoft-learn`
 
 > **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
 > - **Hub PR [#983](https://github.com/vvChu/ccba-agent-platform/pull/983)** (`b0e4828e`, `2026-12-03`) — `feat(harness): add workspace-scoped FIFO locking and cancellation to peer-mcp` (`8/8` CI PASS, Post-Impl `f41e095f` `0` blocking)
