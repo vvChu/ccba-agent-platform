@@ -1,5 +1,25 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa `gemini-4-neon-xhigh`, Local Gateway Fallback Guardrails & `peer-co-review --dry-run` (`PR #990`)
-## `fix(harness)`: Thay `gemini-38-flash` $\to$ `gemini-4-neon-xhigh`, Rào Chắn `COND-UNEXPECTED-LOCAL-FALLBACK` & Hiển Thị Cooldown Trên `peer-co-review --dry-run`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Wave-3B Đồng Bộ Hub & Spokes Theo AI Gateway Canonical (`PR #993`)
+## `feat(ccba-ai,ccba-harness)`: Khai Tử 49 Legacy Aliases Wave-3A, Mở Rộng Guardrails & Đồng Bộ 4 GitHub Spokes
+
+> **Pull Request Đã Hợp Nhất:** [#993](https://github.com/vvChu/ccba-agent-platform/pull/993) (`d1d0e18d`, `--merge --delete-branch`, hợp nhất `2026-12-04`) | **Branch:** `feat/wave-3b-retire-legacy-aliases` (`15150745`, đã xóa local & remote) | **Base:** `05d2a1c8` (sau Wave-3A Spark `PR #335` @ `925f3b9`)
+>
+> **Trạng thái chung:** ✅ **PR `#993` MERGED (`--merge --delete-branch`), TRIHT Cổng 0.1–0.3 PASS (`12/12` packages; `root-tests` `648 passed, 1 skipped, 10 deselected`), `8/8` GitHub Actions CI CHECKS PASS (`Py 3.10/3.11/3.12`), `verify-ccba-ai` `6/6` PASS, `audit_pr_comments.py --pr 993` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ), `compile_catalog.py --check` `[OK]`, 4/4 GitHub Spokes đã merge (`dgx-spark-toolkit#336`, `ccba-legal-knowledge#83`, `idop-ccba-way#235`, `vvc-second-brain-scripts#160`)**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#993` & 4 Spoke Sync PRs
+
+| Thành Phần | Tệp / PR Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. `ccba-ai` & `mdconverter`** | [`routing.py`](../../../packages/ccba-ai/src/ccba_ai/routing.py), [`fallback.py`](../../../packages/ccba-ai/src/ccba_ai/fallback.py), [`config.py`](../../../packages/mdconverter/src/mdconverter/config.py) | Gỡ bỏ `GPT_OSS_120B`, `CLAUDE_SONNET_46`, `GEMINI_31_PRO_HIGH`, `CLAUDE_OPUS_46`; đổi `REASONING_ALT = "claude-sonnet-5-5-high"`; thay `"gpt-oss-120b"` trong `TIER_FALLBACK_MATRIX` bằng `gemini-4-carbon-high`, `claude-sonnet-5-5`, `gemini-3.5-flash-lite`; cập nhật `mdconverter` và `verify_ccba_ai_scenarios.py`. | `458` targeted tests + `6/6` `verify-ccba-ai` PASS |
+| **2. Hub Skills & `verify-ccba-ai`** | [`ccba-ai-gateway-sdk`](../../../.agents/skills/ccba-ai-gateway-sdk/SKILL.md), [`ccba-llm-pipeline-patterns`](../../../.agents/skills/ccba-llm-pipeline-patterns/SKILL.md), [`verify-ccba-ai`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/SKILL.md) | Cập nhật `sdk_recipes.md`, `ccba-eval-gate` test fixture, `ccba-llm-pipeline-patterns` (`v1.5.2`), `ccba-ai-gateway-sdk` (`v1.4.3`), và neo LF SHA-256 `covered_sha256`. | `validate_skills.py --enforce-gpi` + `compile_catalog.py --check` PASS |
+| **3. Guardrails Wave-3A** | [`_parameter_cleanliness.py`](../../../packages/ccba-harness/src/ccba_harness/_parameter_cleanliness.py#L28-L120), [`check_spoke_cleanliness.py`](../../../scripts/spoke/check_spoke_cleanliness.py#L82) | Mở rộng `_DEPRECATED_MODEL_PREFIXES` và chuyển `_LIVING_DOC_BANNED_TOKENS` (38 token disjoint theo từng cặp, miễn nhiễm `ocr-primary` `gemini/gemini-3.1-flash-lite`, `gemini-3.1-flash-image`, `gemini-3.5-flash-lite`, `apikeyfun-claude-opus-4-8`) sang seam dùng chung dưới trần 941 LOC. | `verify-patch --preset ci` (`7/7`) & `--all --ci-matrix` PASS |
+| **4. Đồng bộ 4 GitHub Spokes** | `dgx-spark-toolkit#336` (`27bb750`), `ccba-legal-knowledge#83` (`36a468f`), `idop-ccba-way#235` (`47df4c1`), `vvc-second-brain-scripts#160` (`bd66ecb`) | Đồng bộ skills, guardrails và cập nhật/đánh dấu tài liệu sống qua worktree cô lập; bảo toàn `ccba-infrastructure-manager/SKILL.md:99` (`gui_config.json` `:8045`); 2 Spoke cục bộ không có remote (`IBST_UNIFIED_ERP`, `ctymmt_ai_native_organization`) giữ nguyên WIP. | `check_spoke_cleanliness.py` Exit `0` + Spark `132` tests + CI xanh 100% |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Chuẩn Hóa `gemini-4-neon-xhigh`, Local Gateway Fallback Guardrails & `peer-co-review --dry-run` (`PR #990`)
+### `fix(harness)`: Thay `gemini-38-flash` $\to$ `gemini-4-neon-xhigh`, Rào Chắn `COND-UNEXPECTED-LOCAL-FALLBACK` & Hiển Thị Cooldown Trên `peer-co-review --dry-run`
 
 > **Pull Request Đã Hợp Nhất:** [#990](https://github.com/vvChu/ccba-agent-platform/pull/990) (`bb075da6`, `--squash --delete-branch`, hợp nhất `2026-12-03`) | **Branch:** `fix/peer-neon-local-fallback-guardrail` (đã xóa local & remote) | **Base:** `e5e3142d`
 >
