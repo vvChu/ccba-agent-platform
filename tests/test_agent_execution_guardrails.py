@@ -24,7 +24,14 @@ def test_agents_md_has_scoped_test_guardrail() -> None:
     assert "execution_coordination_guardrails.md" in content, (
         "AGENTS.md must link to execution_coordination_guardrails.md under Progressive Disclosure"
     )
-    for token in ("### 20.3.", "[ADOPT_AS_IS]", "[ADOPT_ADAPTED]", "[REBUT_WITH_EVIDENCE]"):
+    for token in (
+        "### 20.3.",
+        "[ADOPT_AS_IS]",
+        "[ADOPT_ADAPTED]",
+        "[REBUT_WITH_EVIDENCE]",
+        "--require-post-impl-review",
+        "14400s",
+    ):
         assert token in coord_content, (
             f"execution_coordination_guardrails.md must define Section 20.3 token {token}"
         )

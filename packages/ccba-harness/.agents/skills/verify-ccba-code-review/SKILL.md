@@ -19,7 +19,7 @@ metadata:
   version: 1.0.1
 sync_commit: "a0282a9ef90cbd7bc3bf0649b165e12253a612a2"
 covered_sha256:
-  .agents/skills/ccba-code-review/SKILL.md: "761cecadad2f569d17eead982e386cdf84ee6bbb2b158a2540c14f9f54760548"
+  .agents/skills/ccba-code-review/SKILL.md: "eb95c0e0505df28a273bfcf7b3fdea20e2182a6df8e00f4bca720e7bb5d129b8"
   .agents/skills/ccba-code-review/references/parallel-review-workflow.md: "e8cde906bac988b39eb232d08db83ec306bb3bd9dd07f18e92046e8257d57be5"
   .agents/skills/ccba-code-review/references/unslop_checklist.md: "2a2499376921b379d61a5cfc2bc9531ca823c484a5ffb714ef311a987df66084"
   scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
