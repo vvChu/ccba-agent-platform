@@ -519,3 +519,95 @@ def test_door_triage_non_json_stderr_empty_when_not_failing_enforce(
     assert cap_def.err == ""
     assert cap_sem.err == ""
     assert cap_def.out.startswith(f"Door: {door_type} |")
+
+
+def test_door_triage_post_impl_review_priority_and_exit_codes(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verifies POST_IMPL_REVIEW_MISSING priority (< TRADEOFF_CARD_INVALID, > HUMAN_APPROVAL_REQUIRED)."""
+    mock_res = DoorClassificationResult(
+        door_type="ONE_WAY_DOOR",
+        matched_categories=[OneWayDoorCategory.AUTHZ_SECURITY],
+        sampled_for_audit=False,
+    )
+    valid_body = tmp_path / "valid_pr.md"
+    valid_body.write_text(
+        "- **Core Invariant**: Keep AuthZ posture.\n"
+        "- **Invalidation Condition**: Guest bypass.\n"
+        "- **Git Hunk Reference**: `pkg/mod.py#L1-L5`\n",
+        encoding="utf-8",
+    )
+    pe_dir = tmp_path / "pe"
+    pe_dir.mkdir()
+
+    # 1. TRADEOFF_CARD_INVALID takes priority over POST_IMPL_REVIEW_MISSING
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch("ccba_harness.door_policy.classify_pr_door", return_value=mock_res),
+    ):
+        rc_card = run_door_triage_cli(
+            [
+                "pkg/mod.py",
+                "--enforce-tradeoff-card",
+                "--repo-visibility",
+                "private",
+                "--require-post-impl-review",
+                "--peer-exchange-dir",
+                str(pe_dir),
+                "--json",
+            ]
+        )
+        out_card = json.loads(capsys.readouterr().out)
+    assert rc_card == 1 and out_card["error"]["code"] == "TRADEOFF_CARD_INVALID"
+
+    # 2. Valid Tradeoff Card + missing Post-Impl evidence -> POST_IMPL_REVIEW_MISSING (exit 1)
+    args_missing = [
+        "pkg/mod.py",
+        "--enforce-tradeoff-card",
+        "--pr-body-file",
+        str(valid_body),
+        "--repo-visibility",
+        "private",
+        "--require-post-impl-review",
+        "--peer-exchange-dir",
+        str(pe_dir),
+    ]
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch("ccba_harness.door_policy.classify_pr_door", return_value=mock_res),
+    ):
+        rc_def = run_door_triage_cli([*args_missing, "--json"])
+        out_def = json.loads(capsys.readouterr().out)
+        rc_sem = run_door_triage_cli([*args_missing, "--semantic-exit-codes"])
+        cap_sem = capsys.readouterr()
+    assert rc_def == 1 and rc_sem == 1
+    assert out_def["status"] == "error"
+    assert out_def["error"]["code"] == "POST_IMPL_REVIEW_MISSING"
+    assert out_def["post_impl_review_required"] is True
+    assert out_def["recommended_review_profile"] == "code_review"
+    assert "Post-Impl Peer Review gate failed:" in cap_sem.err
+
+    # 3. Valid Post-Impl evidence clears POST_IMPL_REVIEW_MISSING -> HUMAN_APPROVAL_REQUIRED (0 / 4)
+    (pe_dir / "prompt_grok_review_x.md").write_text(
+        "---\nrequest_id: req-x\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nsubject: X\n"
+        "timestamp: '2026-12-03T12:00:00+00:00'\noutput_path: .md/peer_exchange/grok_review_x.md\n---\nX\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_review_x.md").write_text(
+        "---\nrequest_id: req-x\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+        "summary: OK\ntelemetry:\n  session_id: sess-ok-1\n  primary_model: grok-4.7\n---\nOK\n",
+        encoding="utf-8",
+    )
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch("ccba_harness.door_policy.classify_pr_door", return_value=mock_res),
+    ):
+        rc_pass_def = run_door_triage_cli([*args_missing, "--json"])
+        out_pass = json.loads(capsys.readouterr().out)
+        rc_pass_sem = run_door_triage_cli([*args_missing, "--semantic-exit-codes", "--json"])
+        _ = capsys.readouterr()
+    assert rc_pass_def == 0 and rc_pass_sem == 4
+    assert out_pass["error"]["code"] == "HUMAN_APPROVAL_REQUIRED"
+    assert out_pass["post_impl_review_evidence"]["valid"] is True

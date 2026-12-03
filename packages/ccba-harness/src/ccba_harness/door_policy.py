@@ -14,11 +14,14 @@ import subprocess
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 DoorType = Literal["TWO_WAY_DOOR", "PAVED_ROAD", "ONE_WAY_DOOR"]
+RepoVisibility = Literal["private", "public"]
+WaveMode = Literal["standalone", "mid-wave", "pre-live"]
+RecommendedReviewProfile = Literal["code_review", "peer-co-review"] | None
 
 
 class OneWayDoorCategory(str, enum.Enum):
@@ -57,6 +60,8 @@ ONE_WAY_DOOR_MANIFEST: dict[OneWayDoorCategory, tuple[str, ...]] = {
         "scripts/sync_spoke.py",
         "scripts/adopt_spoke.py",
         "scripts/spoke/*",
+        "services/*litellm_config*.yaml",
+        "services/*litellm_config*.yml",
     ),
     OneWayDoorCategory.PUBLIC_API_SEAM: (
         "packages/*/src/*/__init__.py",
@@ -85,6 +90,24 @@ ONE_WAY_DOOR_MANIFEST: dict[OneWayDoorCategory, tuple[str, ...]] = {
         ".github/workflows/*",
     ),
 }
+
+_DEPLOYER_POSTURE_AUTHZ_PATTERNS: tuple[str, ...] = (
+    "tools/deployment/*deployer*.py",
+    "tools/deployment/*posture*.py",
+    "scripts/*deployer*.py",
+    "scripts/*deployer*.sh",
+    "scripts/*posture*.py",
+)
+_POST_IMPL_PASS_VERDICTS: frozenset[str] = frozenset(
+    {"APPROVE", "APPROVE_WITH_CONDITIONS", "FINAL_ACCEPT"}
+)
+_POST_IMPL_PROFILES: frozenset[str] = frozenset({"code_review", "arch_audit"})
+_VERDICT_SCAN_PREFIXES: tuple[str, ...] = (
+    "grok_",
+    "verdict_",
+    "peer_review_",
+    "response_",
+)
 
 TWO_WAY_DOOR_DENYLIST: tuple[str, ...] = (
     "*AGENTS.md",
@@ -207,6 +230,11 @@ def match_one_way_categories(
         for category, patterns in ONE_WAY_DOOR_MANIFEST.items():
             if any(fnmatch.fnmatchcase(norm, pat) for pat in patterns):
                 matched.add(category)
+        is_test_path = "/tests/" in f"/{norm}" or Path(norm).name.startswith("test_")
+        if not is_test_path and any(
+            fnmatch.fnmatchcase(norm, pat) for pat in _DEPLOYER_POSTURE_AUTHZ_PATTERNS
+        ):
+            matched.add(OneWayDoorCategory.AUTHZ_SECURITY)
 
     if diff_text and "__all__" in diff_text:
         matched.add(OneWayDoorCategory.PUBLIC_API_SEAM)
@@ -380,3 +408,221 @@ def classify_pr_door(
         sampled_for_audit=False if is_one_way else is_sampled_for_audit(repo, pr_number),
         touched_modules=modules,
     )
+
+
+def resolve_repo_visibility(
+    root_dir: Path, explicit: str | None = None
+) -> tuple[RepoVisibility, str | None]:
+    """Resolves repository visibility with fail-closed 'private' fallback on malformed metadata.
+
+    Args:
+        root_dir: Workspace root directory containing optional `.md/workspace_context.yaml`.
+        explicit: Optional explicit CLI override (`'private'` or `'public'`).
+
+    Returns:
+        Tuple of `(visibility, warning_message)` where `warning_message` is None when valid/absent.
+    """
+    if explicit == "private":
+        return "private", None
+    if explicit == "public":
+        return "public", None
+    ctx_file = root_dir / ".md" / "workspace_context.yaml"
+    if not ctx_file.is_file():
+        return "public", None
+    import yaml  # noqa: PLC0415
+
+    try:
+        data = yaml.safe_load(ctx_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return (
+            "private",
+            f"[WARN] Invalid .md/workspace_context.yaml ({exc}); defaulting to 'private'.",
+        )
+    if not isinstance(data, dict):
+        return "private", "[WARN] Non-mapping .md/workspace_context.yaml; defaulting to 'private'."
+    raw = data.get("repo_visibility")
+    if raw is None and isinstance(data.get("project"), dict):
+        raw = data["project"].get("repo_visibility")
+    if raw is None:
+        return "public", None
+    norm = str(raw).strip().lower()
+    if norm == "private":
+        return "private", None
+    if norm == "public":
+        return "public", None
+    return "private", f"[WARN] Unknown repo_visibility={raw!r}; defaulting to 'private'."
+
+
+def evaluate_post_impl_review_policy(
+    door_result: DoorClassificationResult,
+    *,
+    repo_visibility: RepoVisibility = "public",
+    wave_mode: WaveMode = "standalone",
+    logic_loc: int = 0,
+) -> tuple[bool, RecommendedReviewProfile]:
+    """Evaluates whether Post-Impl Grok peer review is required under Hybrid Gate v2.7.
+
+    Args:
+        door_result: Door classification result from `classify_pr_door`.
+        repo_visibility: Repository visibility (`'private'` or `'public'`).
+        wave_mode: Lifecycle stage (`'standalone'`, `'mid-wave'`, or `'pre-live'`).
+        logic_loc: Total non-doc/non-fixture diff lines.
+
+    Returns:
+        Tuple `(required, recommended_profile)` where profile is `'code_review'`,
+        `'peer-co-review'`, or `None` when exempted.
+    """
+    if door_result.door_type == "TWO_WAY_DOOR" or wave_mode == "mid-wave":
+        return False, None
+    required = (
+        wave_mode == "pre-live"
+        and (door_result.door_type == "ONE_WAY_DOOR" or repo_visibility == "private")
+    ) or (
+        wave_mode == "standalone"
+        and repo_visibility == "private"
+        and door_result.door_type == "ONE_WAY_DOOR"
+    )
+    if not required:
+        return False, None
+    co_cats = {
+        OneWayDoorCategory.AUTHZ_SECURITY,
+        OneWayDoorCategory.SCHEMA_MIGRATION,
+        OneWayDoorCategory.CROSS_SPOKE_CONTRACT,
+    }
+    use_co = (logic_loc > 200 or door_result.exceeded_loc_budget) and bool(
+        set(door_result.matched_categories) & co_cats
+    )
+    return True, ("peer-co-review" if use_co else "code_review")
+
+
+def resolve_since_ref_epoch(root_dir: Path, since_ref: str) -> float | None:
+    """Resolves a git commit ref into its committer Unix epoch seconds (fail-closed on error)."""
+    try:
+        res = subprocess.run(
+            ["git", "show", "-s", "--format=%ct", since_ref],
+            cwd=root_dir,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if res.returncode != 0:
+            return None
+        return float(res.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _index_prompt_envelopes(peer_exchange_dir: Path) -> dict[str, Any]:
+    """Indexes PeerPromptEnvelope objects by request_id in deterministic filename order."""
+    from ._peer_models import parse_envelope_from_md  # noqa: PLC0415
+
+    prompts: dict[str, Any] = {}
+    for md_path in sorted(peer_exchange_dir.glob("*.md"), key=lambda p: (p.stem, p.name)):
+        name = md_path.name
+        if not (name.startswith("prompt_") or name.endswith("_prompt.md")):
+            continue
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        env = parse_envelope_from_md(text, prompt_path=md_path)
+        if env is not None and env.request_id:
+            prompts[env.request_id] = env
+    return prompts
+
+
+def _extract_valid_telemetry_sid(verdict: Any, prompt_env: Any) -> str | None:
+    """Validates profile linkage and telemetry session proof for a Post-Impl verdict."""
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
+
+    tel = verdict.telemetry
+    prof = (getattr(prompt_env, "profile", None) or "").strip()
+    req_type = (getattr(prompt_env, "request_type", None) or "").strip()
+    if isinstance(tel, PeerVerdictTelemetry):
+        if prof not in _POST_IMPL_PROFILES and not (not prof and req_type == "review"):
+            return None
+        sid = (tel.session_id or "").strip()
+        return sid if sid and sid.lower() != "none" else None
+    if isinstance(tel, CombinedTelemetry):
+        bd = tel.profile_breakdown or {}
+        if not _POST_IMPL_PROFILES.issubset(bd.keys()):
+            return None
+        if not all(bool((item.model or "").strip()) for item in bd.values()):
+            return None
+        if prof in _POST_IMPL_PROFILES or req_type == "review" or "code_review" in bd:
+            return "co-review:code_review+arch_audit"
+    return None
+
+
+def _evaluate_verdict_candidate(
+    md_path: Path, prompts: dict[str, Any], since_epoch: float | None
+) -> tuple[float, dict[str, Any]] | None:
+    """Evaluates one verdict markdown file against the 6 Post-Impl fail-closed invariants."""
+    from ._peer_models import parse_verdict_from_md  # noqa: PLC0415
+    from ._peer_telemetry import _parse_iso_ts  # noqa: PLC0415
+
+    try:
+        text = md_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    verdict = parse_verdict_from_md(text)
+    if verdict is None or verdict.verdict not in _POST_IMPL_PASS_VERDICTS:
+        return None
+    if any(c.blocking for c in verdict.conditions):
+        return None
+    prompt_env = prompts.get(verdict.request_id)
+    if prompt_env is None:
+        return None
+    sid = _extract_valid_telemetry_sid(verdict, prompt_env)
+    if sid is None:
+        return None
+    raw_ts = verdict.timestamp or prompt_env.timestamp
+    ts_epoch = _parse_iso_ts(raw_ts)
+    if ts_epoch is None or (since_epoch is not None and ts_epoch < since_epoch):
+        return None
+    return ts_epoch, {
+        "valid": True,
+        "matched_file": md_path.name,
+        "request_id": verdict.request_id,
+        "verdict": verdict.verdict,
+        "session_id": sid,
+        "timestamp": raw_ts,
+    }
+
+
+def verify_post_impl_review_evidence(
+    peer_exchange_dir: Path, *, since_epoch: float | None = None
+) -> dict[str, Any]:
+    """Verifies local pre-live Post-Impl peer review evidence using 6 fail-closed invariants.
+
+    Args:
+        peer_exchange_dir: Local `.md/peer_exchange` directory containing prompts and verdicts.
+        since_epoch: Optional minimum Unix epoch (from `--since-ref`) required on evidence.
+
+    Returns:
+        Dict with `valid` boolean, `matched_file`, `session_id`, and `reason` on failure.
+    """
+    if not peer_exchange_dir.is_dir():
+        return {
+            "valid": False,
+            "reason": "peer_exchange directory missing",
+            "matched_file": None,
+            "session_id": None,
+        }
+    prompts = _index_prompt_envelopes(peer_exchange_dir)
+    best: tuple[float, dict[str, Any]] | None = None
+    for md_path in sorted(peer_exchange_dir.glob("*.md"), key=lambda p: (p.stem, p.name)):
+        if not md_path.name.startswith(_VERDICT_SCAN_PREFIXES):
+            continue
+        cand = _evaluate_verdict_candidate(md_path, prompts, since_epoch)
+        if cand is not None and (best is None or cand[0] > best[0]):
+            best = cand
+    if best is not None:
+        return best[1]
+    return {
+        "valid": False,
+        "reason": "No valid Post-Impl code_review/arch_audit verdict found",
+        "matched_file": None,
+        "session_id": None,
+    }
