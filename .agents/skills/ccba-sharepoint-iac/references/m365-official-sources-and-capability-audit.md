@@ -39,8 +39,9 @@ Mọi giải pháp trên Microsoft 365 / SharePoint Online / Power Platform bắ
 
 Trước khi chốt kiến trúc hoặc sửa đổi bề mặt M365, thực hiện đúng chuỗi tra cứu sau:
 
-1. **Tài liệu & giới hạn chính thức:**
-   - Gọi `search_web(domain="learn.microsoft.com", query="<m365 capability / limit / schema>")` để lấy hướng dẫn mới nhất, hạn mức (threshold, quota, REST/CSOM properties).
+1. **Tài liệu & giới hạn chính thức (ưu tiên `microsoft-learn` MCP):**
+   - Ưu tiên gọi `microsoft-learn` MCP (`microsoft_docs_search` $\to$ `microsoft_docs_fetch`) để lấy hướng dẫn mới nhất, hạn mức chính thức (threshold, quota, REST/CSOM properties) ngoài proxy shell.
+   - Fallback khi MCP chưa kết nối: gọi `search_web(domain="learn.microsoft.com", query="<m365 capability / limit / schema>")`.
 2. **Tài liệu SDK / JSON Schema đã lập chỉ mục:**
    - Gọi `context7` MCP (`resolve-library-id` $\to$ `query-docs`) khi cần tra cứu cú pháp API/SDK được lập chỉ mục.
 3. **Mẫu chuẩn & Schema trong tổ chức Tier-1 (`pnp/*`, `SharePoint/*`, `microsoft/*`, `microsoft-search/*`):**
