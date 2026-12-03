@@ -277,7 +277,7 @@ def test_legal_mcp_empty_local_corpus_quarantines_and_maskara_blocks_secrets(
                     "method": "tools/call",
                     "params": {
                         "name": "search_legal_corpus",
-                        "arguments": {"query": "sk-proj-abcdefghijklmnopqrstuvwxyz123456"},
+                        "arguments": {"query": "sk-" + "proj-" + "a" * 32},
                     },
                 },
             ]
