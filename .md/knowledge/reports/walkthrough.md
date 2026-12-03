@@ -1,5 +1,30 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Truyền `--root`/`cwd` Điều Phối Peer & Auto-Mirror Biên Bản Worktree (`PR #979`)
-## Fix(harness): Khắc Phục Lệch `cwd` Trên `ccba-peer` MCP / CLI & Tự Động Bảo Toàn Biên Bản Từ Linked `git worktree`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa Kiến Trúc MCP Cho Hub-Spoke IDOP (`PR #983`–`#985`, Spark `#332`)
+## Pha 0 + 3 Atomic Micro-PRs Hub & Spoke Shim: `ccba-peer`, `ccba-legal-rag`, `ccba_ai` & `microsoft-learn`
+
+> **Pull Requests Đã Hợp Nhất (`--squash --delete-branch`):**
+> - **Hub PR [#983](https://github.com/vvChu/ccba-agent-platform/pull/983)** (`b0e4828e`, `2026-12-03`) — `feat(harness): add workspace-scoped FIFO locking and cancellation to peer-mcp` (`8/8` CI PASS, Post-Impl `f41e095f` `0` blocking)
+> - **Hub PR [#984](https://github.com/vvChu/ccba-agent-platform/pull/984)** (`bf76f9d0`, `2026-12-03`) — `feat(legal-intel): add ccba-legal mcp stdio RAG server and legal_rag.v1 seam` (`8/8` CI PASS, Post-Impl `5719bef4` `0` blocking)
+> - **Hub PR [#985](https://github.com/vvChu/ccba-agent-platform/pull/985)** (`3a37b059`, `2026-12-03`) — `refactor(ai): slim ccba_ai mcp_server tools, fix XDG state log and recursive privacy guard` (`8/8` CI PASS, Post-Impl `e333e7f7` `0` blocking)
+> - **Spoke `dgx-spark-toolkit` PR [#332](https://github.com/vvChu/dgx-spark-toolkit/pull/332)** (`2013b75`, `2026-12-03`) — `refactor(mcp): delegate legal RAG tools to ccba_legal.mcp_server shim with 1.5s connect timeout` (`6/6` CI PASS, Post-Impl `593aa507` `0` blocking)
+>
+> **Hồ Sơ Nghiên Cứu & Quyết Định:** [Nghiên cứu MCP Hub-Spoke IDOP](../research_and_studies/research-mcp-architecture-hub-spoke-idop-ccba-way.md) · [Biên bản Grilling Q1–Q3](../decisions/2026-12-03_mcp_architecture_hub_spoke_idop_grilling_resolution.md) (Pre-Impl Plan Audit `efd224ef` `APPROVE_PLAN`, `0` blocking)
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật (`Pha 0` + `4` PRs)
+
+| Hạng Mục | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Pha 0. `microsoft-learn` Global** | `~/.gemini/config/mcp_config.json` | Thêm `"microsoft-learn": {"url": "https://learn.microsoft.com/api/mcp"}` ghi tại chỗ giữ nguyên inode `2628888` cho `fsnotify`, phục vụ M365 Native-First Gate (`IDOP-CCBA-WAY`). | JSON & inode Verified |
+| **PR `#983`. Gia cố `ccba-peer`** | [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py), [`test_peer_mcp.py`](../../../packages/ccba-harness/tests/test_peer_mcp.py), [`seam-contracts.yaml`](../../../seam-contracts.yaml#L217-L229) | Hàng đợi FIFO `_WorkspaceLocks` chuẩn hóa qua `resolve_main_worktree_root`, `_CancelRegistry` hỗ trợ `notifications/cancelled` (`SIGTERM` + 2s `Timer` `SIGKILL` nhóm tiến trình, triệt phản hồi hủy), tỉa `workers`, giữ chữ ký 2 tham số `_run_cli_subprocess`, xuất `run_peer_mcp_cli`. | `853` Harness tests + `13/13` `test_peer_mcp.py` + `8/8` CI PASS |
+| **PR `#984`. `ccba-legal mcp` (`ccba-legal-rag`)** | [`mcp_server.py`](../../../packages/ccba-legal-intel/src/ccba_legal/mcp_server.py), [`cli.py`](../../../packages/ccba-legal-intel/src/ccba_legal/cli.py), [`_cli_parser.py`](../../../packages/ccba-legal-intel/src/ccba_legal/_cli_parser.py), [`seam-contracts.yaml`](../../../seam-contracts.yaml#L256-L270) | Server JSON-RPC 2.0 `stdio` thuần stdlib (`fd 1 -> fd 2`, 4 tools read-only), Dual-Tier `:8005` (`timeout=(1.5, 30|10)`, `allow_redirects=False`) $\to$ `FederatedLegalEngine` / `LegalRegistryManager.get_lifecycle` `[FALLBACK_LOCAL_CORPUS]` hoặc Quarantine `ADR-0061`; bảo toàn QCVN `10.x.y.z` qua `detect_secrets_in_text`; giữ nguyên `ccba_legal/__init__.py` (`covered_sha256`). | `478` `ccba-legal-intel` tests + `6/6` `verify-ccba-legal-intel` + `mypy --strict` + `8/8` CI PASS |
+| **PR `#985`. Slim `ccba_ai/mcp_server.py`** | [`ccba_ai/mcp_server.py`](../../../packages/ccba-ai/src/ccba_ai/mcp_server.py), [`test_mcp_security.py`](../../../packages/ccba-ai/tests/test_mcp_security.py) | Gỡ `@mcp.tool()` khỏi 11 hàm non-legal nhưng giữ Python callables (`#647/#648`), phát `DeprecationWarning` hướng về `ccba-legal mcp`, ghi log vào `XDG_STATE_HOME/ccba-mcp/` (`0o700`/`0o600`), vá `_scan_value` đệ quy (`BaseModel`, `dict`, `list`, `async`) không nuốt `ValueError`. | `218/218` `ccba-ai` + `federated_rag` + `mypy` + `8/8` CI PASS |
+| **PR `#332`. Spoke `dgx-spark-toolkit` Shim** | `dgx-spark-toolkit/scripts/mcp_server.py`, `tests/test_legal_mcp_shim.py` | Ủy quyền 4 tools pháp luật sang `ccba_legal.mcp_server` (depth 2 hợp lệ `check_hub_import_depth.py`) khi có Hub, giữ fallback HTTP `connect=1.5s` và `explain_architecture_why` cục bộ. | `2/2` unit + `check_spoke_cleanliness` + `6/6` CI PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Truyền `--root`/`cwd` Điều Phối Peer & Auto-Mirror Biên Bản Worktree (`PR #979`)
+### Fix(harness): Khắc Phục Lệch `cwd` Trên `ccba-peer` MCP / CLI & Tự Động Bảo Toàn Biên Bản Từ Linked `git worktree`
 
 > **Pull Request Đã Hợp Nhất:** [#979](https://github.com/vvChu/ccba-agent-platform/pull/979) (`87cd99ab`, `--squash --delete-branch`, hợp nhất `2026-12-03`) | **Branch:** `fix/peer-root-cwd-and-worktree-mirror` (`ab033958`, đã xóa local & remote) | **Base:** `f685229d`
 >
