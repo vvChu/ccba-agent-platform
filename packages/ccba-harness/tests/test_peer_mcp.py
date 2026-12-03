@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -467,3 +468,212 @@ def test_mcp_subprocess_env_preserves_proxy_and_isolates_child_pid(
     assert rc == 0
     assert "--prompt-file" in out
     assert err == ""
+
+
+@pytest.mark.fast
+def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializes(
+    tmp_path: Path,
+) -> None:
+    """Distinct roots overlap in parallel, while main repo and linked worktree share one lock."""
+    ws_a = tmp_path / "repo_a"
+    ws_b = tmp_path / "repo_b"
+    ws_wt = tmp_path / "repo_a_wt"
+    (ws_a / ".git" / "worktrees" / "wt1").mkdir(parents=True)
+    (ws_a / ".git" / "worktrees" / "wt1" / "commondir").write_text("../..\n", encoding="utf-8")
+    ws_wt.mkdir(parents=True)
+    (ws_wt / ".git").write_text(
+        f"gitdir: {(ws_a / '.git' / 'worktrees' / 'wt1').resolve()}\n", encoding="utf-8"
+    )
+    ws_b.mkdir()
+
+    a_entered = threading.Event()
+    release_a = threading.Event()
+    timeline: list[str] = []
+
+    def gated_dispatch(_subcmd: str, argv: list[str]) -> tuple[int, str, str]:
+        root_val = argv[argv.index("--root") + 1] if "--root" in argv else ""
+        if Path(root_val) == ws_a:
+            timeline.append("enter_a")
+            a_entered.set()
+            release_a.wait(timeout=3.0)
+            timeline.append("exit_a")
+        else:
+            timeline.append(f"run_{Path(root_val).name}")
+        return 0, "[OK]", ""
+
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    with patch(
+        "ccba_harness.cli.commands.peer_mcp._run_cli_subprocess", side_effect=gated_dispatch
+    ):
+        in_s = os.fdopen(r_in, "r", encoding="utf-8")
+        out_s = os.fdopen(w_out, "w", encoding="utf-8")
+        srv = threading.Thread(target=serve_peer_mcp, kwargs={"stdin": in_s, "stdout": out_s})
+        srv.start()
+        with (
+            os.fdopen(w_in, "w", encoding="utf-8") as w,
+            os.fdopen(r_out, "r", encoding="utf-8") as r,
+        ):
+            for rid, root in (("a", ws_a), ("wt", ws_wt), ("b", ws_b)):
+                if rid == "wt":
+                    assert a_entered.wait(timeout=2.0)
+                w.write(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": rid,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "peer_dispatch",
+                                "arguments": {"prompt_file": "p.md", "root": str(root)},
+                            },
+                        }
+                    )
+                    + "\n"
+                )
+                w.flush()
+            first = json.loads(r.readline())
+            assert first["id"] == "b"
+            assert "exit_a" not in timeline
+            release_a.set()
+            rest = {json.loads(r.readline())["id"], json.loads(r.readline())["id"]}
+            assert rest == {"a", "wt"}
+        srv.join(timeout=3.0)
+
+    assert timeline.index("exit_a") < timeline.index("run_repo_a_wt")
+
+
+@pytest.mark.fast
+def test_mcp_notifications_cancelled_kills_active_child_and_suppresses_response() -> None:
+    """Verify notifications/cancelled kills real sleeping child quickly and sends no reply."""
+    real_popen = subprocess.Popen
+    spawned: list[subprocess.Popen[Any]] = []
+
+    def sleeping_popen(*_args: Any, **_kwargs: Any) -> subprocess.Popen[str]:
+        proc = real_popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=_kwargs.get("start_new_session", False),
+        )
+        spawned.append(proc)
+        return proc
+
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    t0 = time.monotonic()
+    with patch("ccba_harness.cli.commands.peer_mcp.subprocess.Popen", side_effect=sleeping_popen):
+        in_s = os.fdopen(r_in, "r", encoding="utf-8")
+        out_s = os.fdopen(w_out, "w", encoding="utf-8")
+        srv = threading.Thread(target=serve_peer_mcp, kwargs={"stdin": in_s, "stdout": out_s})
+        srv.start()
+        with (
+            os.fdopen(w_in, "w", encoding="utf-8") as w,
+            os.fdopen(r_out, "r", encoding="utf-8") as r,
+        ):
+            w.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "c1",
+                        "method": "tools/call",
+                        "params": {"name": "peer_dispatch", "arguments": {"prompt_file": "p.md"}},
+                    }
+                )
+                + "\n"
+            )
+            w.flush()
+            deadline = time.monotonic() + 2.0
+            while not spawned and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert spawned
+            w.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": "c1"},
+                    }
+                )
+                + "\n"
+            )
+            w.write(json.dumps({"jsonrpc": "2.0", "id": "p1", "method": "ping"}) + "\n")
+            w.flush()
+            resp = json.loads(r.readline())
+            assert resp == {"jsonrpc": "2.0", "id": "p1", "result": {}}
+        srv.join(timeout=3.0)
+    assert time.monotonic() - t0 < 2.0
+    assert spawned[0].poll() is not None
+
+
+@pytest.mark.fast
+def test_mcp_pre_spawn_cancellation_skips_popen_and_prunes_workers(tmp_path: Path) -> None:
+    """Cancelled request waiting on workspace lock never launches Popen and sends no reply."""
+    ws = tmp_path / "same_repo"
+    ws.mkdir()
+    entered = threading.Event()
+    release = threading.Event()
+    popen_calls: list[Any] = []
+    real_popen = subprocess.Popen
+
+    def controlled_popen(cmd: list[str], **_kwargs: Any) -> subprocess.Popen[str]:
+        popen_calls.append(cmd)
+        if not entered.is_set():
+            entered.set()
+            release.wait(timeout=3.0)
+        return real_popen(
+            [sys.executable, "-c", "print('ok')"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    with patch("ccba_harness.cli.commands.peer_mcp.subprocess.Popen", side_effect=controlled_popen):
+        in_s = os.fdopen(r_in, "r", encoding="utf-8")
+        out_s = os.fdopen(w_out, "w", encoding="utf-8")
+        srv = threading.Thread(target=serve_peer_mcp, kwargs={"stdin": in_s, "stdout": out_s})
+        srv.start()
+        with (
+            os.fdopen(w_in, "w", encoding="utf-8") as w,
+            os.fdopen(r_out, "r", encoding="utf-8") as r,
+        ):
+            for rid in ("first", "queued"):
+                w.write(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": rid,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "peer_dispatch",
+                                "arguments": {"prompt_file": "p.md", "root": str(ws)},
+                            },
+                        }
+                    )
+                    + "\n"
+                )
+                w.flush()
+                if rid == "first":
+                    assert entered.wait(timeout=2.0)
+            w.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": "queued"},
+                    }
+                )
+                + "\n"
+            )
+            w.flush()
+            release.set()
+            only_resp = json.loads(r.readline())
+            assert only_resp["id"] == "first"
+        srv.join(timeout=3.0)
+
+    assert len(popen_calls) == 1

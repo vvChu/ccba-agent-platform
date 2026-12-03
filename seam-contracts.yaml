@@ -218,7 +218,7 @@ cards:
     kind: package
     binding:
       mode: local_import
-    import_path: ccba_harness:run_peer_dispatch_cli
+    import_path: ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli
     capability:
       in: [peer_prompt]
       out: [peer_verdict]
