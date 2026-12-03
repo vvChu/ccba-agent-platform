@@ -366,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         "--target",
         "-t",
         required=True,
-        help="Target model identifier to evaluate (e.g. gemini-3.8-flash-medium).",
+        help="Target model identifier to evaluate (e.g. gemini-4-hydrogen-medium).",
     )
     parser.add_argument(
         "--baseline",

@@ -19,14 +19,10 @@ class ModelArchetype:
     TIER_OCR = "tier-ocr"
 
     # Archetype 2: Standard General / Coding (Google API + Centralized Proxy)
-    STANDARD = "gemini-3.8-flash"
-    STANDARD_MEDIUM = "gemini-3.8-flash-medium"
+    STANDARD = "gemini-4-hydrogen-medium"  # ccba:allow-raw-model
+    STANDARD_MEDIUM = "gemini-4-hydrogen-medium"  # ccba:allow-raw-model
     STANDARD_TEXT_GEMMA = "text-gemma"
-    GEMINI_38_FLASH = "gemini-3.8-flash"  # ccba:allow-raw-model
     GEMINI_35_FLASH_LITE = "gemini-3.5-flash-lite"  # ccba:allow-raw-model
-    GEMINI_4_ARGON = "gemini-4-argon"  # ccba:allow-raw-model
-    GEMINI_4_ARGON_MEDIUM = "gemini-4-argon-medium"  # ccba:allow-raw-model
-    GEMINI_4_ARGON_LOW = "gemini-4-argon-low"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN = "gemini-4-hydrogen"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN_MEDIUM = "gemini-4-hydrogen-medium"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN_LOW = "gemini-4-hydrogen-low"  # ccba:allow-raw-model
@@ -39,11 +35,10 @@ class ModelArchetype:
     TIER_FAST = "tier-fast"
 
     # Archetype 3: Deep Reasoning / Complex Audit (Google API + Centralized Proxy)
-    REASONING = "gemini-3.8-flash-high"
+    REASONING = "gemini-4-hydrogen-high"  # ccba:allow-raw-model
     REASONING_ALT = "claude-sonnet-4-6-thinking"
     REASONING_GEMMA = "reasoning-gemma"
     GEMINI_31_PRO_HIGH = "gemini-3.1-pro-high"
-    GEMINI_4_ARGON_HIGH = "gemini-4-argon-high"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN_HIGH = "gemini-4-hydrogen-high"  # ccba:allow-raw-model
     GEMINI_4_HYDROGEN_XHIGH = "gemini-4-hydrogen-xhigh"  # ccba:allow-raw-model
     GEMINI_4_CARBON = "gemini-4-carbon"  # ccba:allow-raw-model
@@ -119,7 +114,7 @@ def is_reasoning_model(model_name: str) -> bool:
             "-high",
             "-xhigh",
             "-thinking",
-            "argon-medium",
+            "hydrogen-medium",
             "carbon-medium",
             "reasoning",
             "o1",
@@ -129,7 +124,7 @@ def is_reasoning_model(model_name: str) -> bool:
             ModelArchetype.REASONING.lower(),
             ModelArchetype.REASONING_ALT.lower(),
             ModelArchetype.REASONING_GEMMA.lower(),
-            ModelArchetype.GEMINI_4_ARGON_HIGH.lower(),
+            ModelArchetype.GEMINI_4_HYDROGEN_HIGH.lower(),
             ModelArchetype.CLAUDE_OPUS_46.lower(),
         )
     )

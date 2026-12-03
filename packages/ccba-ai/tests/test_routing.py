@@ -8,15 +8,16 @@ def test_model_archetype_constants() -> None:
     assert ModelArchetype.OCR == "ocr-primary"
     assert ModelArchetype.OCR_FALLBACK == "ocr-fallback"
     assert ModelArchetype.OCR_TIER4 == "ocr-tier4"
-    assert ModelArchetype.STANDARD == "gemini-3.8-flash"
-    assert ModelArchetype.STANDARD_MEDIUM == "gemini-3.8-flash-medium"
-    assert ModelArchetype.REASONING == "gemini-3.8-flash-high"
+    assert ModelArchetype.STANDARD == "gemini-4-hydrogen-medium"
+    assert ModelArchetype.STANDARD_MEDIUM == "gemini-4-hydrogen-medium"
+    assert ModelArchetype.REASONING == "gemini-4-hydrogen-high"
+    assert not hasattr(ModelArchetype, "GEMINI_38_FLASH")
+    assert not hasattr(ModelArchetype, "GEMINI_4_ARGON")
     assert ModelArchetype.REASONING_ALT == "claude-sonnet-4-6-thinking"
     assert ModelArchetype.LOCAL == "qwen-local-primary"
     assert ModelArchetype.RAG == "rag-core"
     assert ModelArchetype.CLAUDE_OPUS_46 == "claude-opus-4-6"
     assert ModelArchetype.GEMINI_35_FLASH_LITE == "gemini-3.5-flash-lite"
-    assert ModelArchetype.GEMINI_4_ARGON == "gemini-4-argon"
     assert ModelArchetype.GEMINI_4_HYDROGEN == "gemini-4-hydrogen"
     assert ModelArchetype.GEMINI_4_HYDROGEN_XHIGH == "gemini-4-hydrogen-xhigh"
     assert ModelArchetype.GEMINI_4_CARBON == "gemini-4-carbon"
@@ -87,10 +88,12 @@ def test_is_reasoning_model() -> None:
     assert is_reasoning_model("opus-5.5-low") is False
     assert is_reasoning_model("sonnet-5.5-low") is False
     assert is_reasoning_model("gpt-oss-120b") is False
-    assert is_reasoning_model("gemini-4-argon-low") is False
+    assert is_reasoning_model("gemini-4-hydrogen-high") is True
+    assert is_reasoning_model("gemini-4-hydrogen-medium") is True
     assert is_reasoning_model("gemini-4-hydrogen-xhigh") is True
     assert is_reasoning_model("gemini-4-carbon-medium") is True
     assert is_reasoning_model("gemini-4-hydrogen-low") is False
+    assert is_reasoning_model("gemini-3.5-flash-lite") is False
     assert is_reasoning_model("gemini-4-neon-xhigh") is True
     assert is_reasoning_model("gemini-4-neon-high") is True
     assert is_reasoning_model("gemini-4-neon-low") is False

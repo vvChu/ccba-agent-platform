@@ -26,7 +26,8 @@ _APPROVED_MODEL_ALIASES: frozenset[str] = frozenset(
 )
 
 _DEPRECATED_MODEL_PREFIXES: tuple[str, ...] = tuple(
-    "gemini-2.5- gemini-3.5-flash- gemini-3.6- gemini-3.7- "  # ccba:allow-raw-model
+    "gemini-2.5- gemini-3.5-flash-low gemini-3.5-flash-medium gemini-3.5-flash-high "  # ccba:allow-raw-model
+    "gemini-3.6- gemini-3.7- gemini-3.8- gemini-38- gemini-4-argon "  # ccba:allow-raw-model
     "qwen-3.5-35b qwen3.5-35b gemma-3-27b smart-brain smartest-brain ocr-tier3".split()  # ccba:allow-raw-model
 )
 

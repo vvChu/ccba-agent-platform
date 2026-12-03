@@ -304,13 +304,15 @@ def is_unrecognized_model_error(stderr: str) -> bool:
     )
 
 
-_BARE_GEMINI_CLI_PATTERN = re.compile(r"^gemini-\d+(?:\.\d+)*-(?:flash|argon)$", re.IGNORECASE)
+_BARE_GEMINI_CLI_PATTERN = re.compile(
+    r"^gemini-\d+(?:\.\d+)*-(?:flash|argon|hydrogen|neon|carbon)$", re.IGNORECASE
+)
 
 
 def normalize_gemini_cli_model(model: str, default_effort: str = "high") -> str:
-    """Normalize bare Gemini Flash/Argon CLI model names by appending default effort suffix.
+    """Normalize bare Gemini Flash/4 CLI model names by appending default effort suffix.
 
-    Passing bare 'gemini-3.8-flash' or 'gemini-4-argon' to ``agy --model`` causes
+    Passing bare 'gemini-4-hydrogen' or 'gemini-4-neon' to ``agy --model`` causes
     the CLI subprocess to hang until TimeoutExpired.
 
     Args:
@@ -330,9 +332,9 @@ def canonicalize_model_name(name: str) -> str:
     """Normalize human-readable model name to canonical CLI model slug.
 
     Examples:
-        'Gemini 3.8 Flash (High)' -> 'gemini-3.8-flash-high'
+        'Gemini 4 Hydrogen (High)' -> 'gemini-4-hydrogen-high'
         'Claude Opus 5.5 (High)' -> 'claude-opus-5-5-high'
-        'gemini-3.7-flash-medium' -> 'gemini-3.7-flash-medium'
+        'gemini-4-neon-medium' -> 'gemini-4-neon-medium'
     """
     raw = name.strip()
     if not raw:
@@ -350,8 +352,8 @@ def extract_available_models_from_stderr(stderr: str) -> list[str]:
 
     When agy fails with 'model ... is not recognized', it prints:
         Available models:
-          Gemini 3.8 Flash (High)
-          Gemini 3.8 Flash (Medium)
+          Gemini 4 Hydrogen (High)
+          Gemini 4 Hydrogen (Medium)
           ...
     """
     lines = stderr.splitlines()

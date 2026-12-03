@@ -47,18 +47,38 @@ def is_mock_mode_enabled() -> bool:
 
 
 TIER_FALLBACK_MATRIX: dict[str, dict[str, str]] = {
-    "gemini-4-argon-high": {
-        TierType.TIER1_GATEWAY.value: "gemini-3.8-flash-high",
+    "gemini-4-neon-xhigh": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-high",
         TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
         TierType.TIER3_COPILOT.value: "gpt-5.4",
     },
-    "gemini-4-argon-medium": {
-        TierType.TIER1_GATEWAY.value: "gemini-3.8-flash-high",
+    "gemini-4-neon-high": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-high",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
+        TierType.TIER3_COPILOT.value: "gpt-5.4",
+    },
+    "gemini-4-neon-medium": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-medium",
         TierType.TIER2_CLOUD.value: "gemini-2.5-flash",
         TierType.TIER3_COPILOT.value: "gpt-5.4-mini",
     },
-    "gemini-4-argon-low": {
-        TierType.TIER1_GATEWAY.value: "gemini-3.8-flash-low",
+    "gemini-4-neon-low": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-low",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-flash",
+        TierType.TIER3_COPILOT.value: "gpt-5.4-mini",
+    },
+    "gemini-4-hydrogen-high": {
+        TierType.TIER1_GATEWAY.value: "gemini-4-hydrogen-high",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-pro",
+        TierType.TIER3_COPILOT.value: "gpt-5.4",
+    },
+    "gemini-4-hydrogen-medium": {
+        TierType.TIER1_GATEWAY.value: "gemini-3.5-flash-lite",
+        TierType.TIER2_CLOUD.value: "gemini-2.5-flash",
+        TierType.TIER3_COPILOT.value: "gpt-5.4-mini",
+    },
+    "gemini-4-hydrogen-low": {
+        TierType.TIER1_GATEWAY.value: "gemini-3.5-flash-lite",
         TierType.TIER2_CLOUD.value: "gemini-2.5-flash",
         TierType.TIER3_COPILOT.value: "gpt-5.4-mini",
     },
@@ -104,9 +124,9 @@ def map_model_for_tier(requested_model: str, tier: TierType, provider_type: str 
         return "gpt-5.4" if is_high else "gpt-5.4-mini"
 
     if tier in (TierType.TIER3_ANTIGRAVITY, TierType.TIER3_CLI):
-        if req.endswith(("-high", "-medium", "-low", "-thinking")):
+        if req.endswith(("-high", "-xhigh", "-medium", "-low", "-thinking")):
             return req
-        return "gemini-3.8-flash-high" if is_high else "gemini-3.8-flash-medium"
+        return "gemini-4-hydrogen-high" if is_high else "gemini-4-hydrogen-medium"
 
     if tier == TierType.TIER3_COPILOT:
         return "gpt-5.4" if is_high else "gpt-5.4-mini"

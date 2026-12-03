@@ -291,7 +291,7 @@ def test_auto_grok_safe_invocation(tmp_path, monkeypatch):
     import subprocess
 
     monkeypatch.setattr(subprocess, "Popen", MockPopen)
-    success = invoke_grok_cli(prompt_file, model="gemini-38-flash")
+    success = invoke_grok_cli(prompt_file, model="gemini-4-neon-xhigh")
     assert success is True
     assert len(captured_cmds) == 1
     cmd = captured_cmds[0]
@@ -430,7 +430,7 @@ def test_watchdog_ignores_stale_pre_existing_output_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", MockPopenFresh)
 
-    ok = invoke_grok_cli(prompt_file, model="gemini-38-flash")
+    ok = invoke_grok_cli(prompt_file, model="gemini-4-neon-xhigh")
     assert ok is True
     fresh_content, _ = safe_read_and_hash(out_file)
     parsed = parse_verdict_from_md(fresh_content)

@@ -226,7 +226,7 @@ def test_synthesize_verdicts_telemetry_aggregation() -> None:
     """Verifies aggregation of tokens, costs, durations, and profile breakdowns (COND-05)."""
     tel_a = PeerVerdictTelemetry(
         session_id="sess-a",
-        primary_model="gemini-38-flash",
+        primary_model="gemini-4-neon-xhigh",
         input_tokens=1000,
         output_tokens=200,
         reasoning_tokens=50,

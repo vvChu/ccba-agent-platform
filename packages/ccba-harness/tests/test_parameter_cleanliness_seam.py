@@ -117,6 +117,47 @@ def test_scan_raw_model_and_aliases(tmp_path: Path) -> None:
     assert scan_parameter_cleanliness(file_exempt, rules=("raw_model",)) == []
 
 
+def test_deprecated_model_prefixes_and_flash_lite_exemption(tmp_path: Path) -> None:
+    """Verify Wave-2B deprecated prefixes flag retired models while keeping gemini-3.5-flash-lite active."""
+    from ccba_harness import _parameter_cleanliness as pc
+    from ccba_harness import scan_parameter_cleanliness
+
+    assert "gemini-3.5-flash-lite" not in pc._DEPRECATED_MODEL_PREFIXES
+    for retired in (
+        "gemini-3.8-flash",
+        "gemini-3.8-flash-high",
+        "gemini-38-flash",
+        "gemini-4-argon",
+        "gemini-4-argon-high",
+        "gemini-3.5-flash-low",
+    ):
+        assert any(retired.startswith(p) for p in pc._DEPRECATED_MODEL_PREFIXES), retired
+
+    sample = tmp_path / "retired_models.py"
+    sample.write_text(
+        'M1 = "gemini-3.8-flash"\n'  # ccba:allow-raw-model
+        'M2 = "gemini-3.8-flash-high"\n'  # ccba:allow-raw-model
+        'M3 = "gemini-38-flash"\n'  # ccba:allow-raw-model
+        'M4 = "gemini-4-argon"\n'  # ccba:allow-raw-model
+        'M5 = "gemini-4-argon-high"\n'  # ccba:allow-raw-model
+        'M6 = "gemini-3.5-flash-low"\n'  # ccba:allow-raw-model
+        'M7 = "gemini-3.5-flash-lite"\n',  # ccba:allow-raw-model
+        encoding="utf-8",
+    )
+    # Without gateway allowlist, all 7 raw model literals are flagged
+    all_v = scan_parameter_cleanliness(sample, rules=("raw_model",))
+    assert [v.line_number for v in all_v] == [1, 2, 3, 4, 5, 6, 7]
+
+    # When gateway allowlists gemini-3.5-flash-lite (plus compat names), only gemini-3.5-flash-lite is non-deprecated
+    # NOTE: scan_parameter_cleanliness skips _DEPRECATED_MODEL_PREFIXES via allowed_model_aliases only when not filtered by _load_gateway_aliases
+    with_active = scan_parameter_cleanliness(
+        sample,
+        rules=("raw_model",),
+        allowed_model_aliases={"gemini-3.5-flash-lite"},  # ccba:allow-raw-model
+    )
+    assert [v.line_number for v in with_active] == [1, 2, 3, 4, 5, 6]
+
+
 def test_scan_machine_paths_spaces_yaml_posix_and_fallback(tmp_path: Path) -> None:
     """Verify Windows paths with spaces, unquoted YAML, POSIX toggle, and AST/fallback docstrings."""
     from ccba_harness import scan_parameter_cleanliness

@@ -52,22 +52,31 @@ def test_map_model_for_tier():
     # Tier 3 CLI (Antigravity)
     assert (
         map_model_for_tier("gemini-3.7-flash", TierType.TIER3_ANTIGRAVITY)
-        == "gemini-3.8-flash-medium"
+        == "gemini-4-hydrogen-medium"
     )
     assert (
-        map_model_for_tier("gemini-3.7-flash-high", TierType.TIER3_ANTIGRAVITY)
-        == "gemini-3.7-flash-high"
+        map_model_for_tier("gemini-4-hydrogen-high", TierType.TIER3_ANTIGRAVITY)
+        == "gemini-4-hydrogen-high"
     )
     assert (
-        map_model_for_tier("gemini-4-argon-medium", TierType.TIER3_ANTIGRAVITY)
-        == "gemini-4-argon-medium"
+        map_model_for_tier("gemini-4-neon-xhigh", TierType.TIER3_ANTIGRAVITY)
+        == "gemini-4-neon-xhigh"
     )
     assert (
-        map_model_for_tier("gemini-4-argon-high", TierType.TIER1_GATEWAY) == "gemini-3.8-flash-high"
+        map_model_for_tier("gemini-4-neon-medium", TierType.TIER3_ANTIGRAVITY)
+        == "gemini-4-neon-medium"
     )
-    assert map_model_for_tier("gemini-4-argon-medium", TierType.TIER3_COPILOT) == "gpt-5.4-mini"
     assert (
-        map_model_for_tier("gemini-4-argon-low", TierType.TIER1_GATEWAY) == "gemini-3.8-flash-low"
+        map_model_for_tier("gemini-4-neon-high", TierType.TIER1_GATEWAY) == "gemini-4-hydrogen-high"
+    )
+    assert map_model_for_tier("gemini-4-neon-medium", TierType.TIER3_COPILOT) == "gpt-5.4-mini"
+    assert (
+        map_model_for_tier("gemini-4-hydrogen-medium", TierType.TIER1_GATEWAY)
+        == "gemini-3.5-flash-lite"
+    )
+    assert (
+        map_model_for_tier("gemini-4-hydrogen-low", TierType.TIER1_GATEWAY)
+        == "gemini-3.5-flash-lite"
     )
 
 

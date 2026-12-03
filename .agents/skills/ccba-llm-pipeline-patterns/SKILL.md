@@ -11,7 +11,7 @@ posture: seam-exempt
 tier: kernel
 command: /ccba-llm-pipeline-patterns
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -62,10 +62,10 @@ Pattern library cho các pipeline LLM multi-stage — đúc rút từ thực t�
 
 | Task trong pipeline | Model / Alias khuyến nghị | Lý do & Ràng buộc |
 |---|---|---|
-| Deep reasoning & Topic Essay | `claude-opus-4-6-thinking` / `gemini-4-argon-high` | Tier 1 CLI (`agy`), suy luận sâu |
-| Concept Synthesis | `gemini-4-argon-medium` → `gemini-3.8-flash-high` | Tiết kiệm ~80% output tokens, đạt chuẩn Schema |
-| Self-Correction / Ground Truth | `gemini-4-argon-low` (`0` thinking tokens) | Đối soát trích dẫn tất định |
-| Fast JIT Map / Interactive | `gemini-3.8-flash-high` | Port 8090, ~2s, hỗ trợ auto-downgrade |
+| Deep reasoning & Topic Essay | `claude-opus-4-6-thinking` / `gemini-4-neon-xhigh` / `gemini-4-hydrogen-high` | Tier 1 CLI (`agy`), suy luận sâu |
+| Concept Synthesis | `gemini-4-hydrogen-medium` → `gemini-3.5-flash-lite` | Tiết kiệm ~80% output tokens, đạt chuẩn Schema |
+| Self-Correction / Ground Truth | `gemini-4-hydrogen-low` (`0` thinking tokens) | Đối soát trích dẫn tất định |
+| Fast JIT Map / Interactive | `gemini-4-hydrogen-high` / `tier-fast` | Port 8090, ~2s, hỗ trợ auto-downgrade |
 | Extraction / JSON / HyDE | `local-instruct` / `claude-haiku-4-5` | `enable_thinking: False`, chống thinking starvation |
 | Draft Synthesis / Offline Audit | `qwen-local-primary` | Local GPU, bảo mật offline |
 | Quality Verify / Large Corpus | `reasoning-gemma` / `gemini-3.1-pro-high` | Verify chính xác hoặc ngữ cảnh `1M` |

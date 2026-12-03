@@ -113,11 +113,11 @@ cd "$WORKTREE_DIR"
 # Ensure full PYTHONPATH across packages and isolated worktree root
 export PYTHONPATH="$WORKTREE_DIR/packages/ccba-harness/src:$WORKTREE_DIR/packages/ccba-ai/src:$WORKTREE_DIR:${PYTHONPATH:-}"
 
-echo "🚀 [Boost] Running Nightly Auto-Tuner Daemon for $SKILL with Deep Reasoning (gemini-3.8-flash-high)..."
+echo "🚀 [Boost] Running Nightly Auto-Tuner Daemon for $SKILL with Deep Reasoning (gemini-4-hydrogen-high)..."
 python3 scripts/eval/nightly_tuner_daemon.py \
     --skill "$SKILL" \
     --use-real-llm \
-    --model "gemini-3.8-flash-high" \
+    --model "gemini-4-hydrogen-high" \
     --max-iter 2 \
     --token-budget 500000 \
     --per-skill-mutation-budget 250000 \
