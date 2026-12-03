@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-03] [adr] | Nghiên Cứu Phản Biện Kép & Chốt Grilling (`Q1`–`Q3`) Chuẩn Hóa Kiến Trúc MCP Cho Hub-Spoke IDOP (`CCBA WAY`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-research` + `/ccba-grilling`)
+- **Affected Files**: [research_and_studies/research-mcp-architecture-hub-spoke-idop-ccba-way.md](research_and_studies/research-mcp-architecture-hub-spoke-idop-ccba-way.md), [decisions/2026-12-03_mcp_architecture_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-03_mcp_architecture_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất nghiên cứu đối kháng kép 5 bề mặt MCP, chốt `3/3` quyết định Frontier (`/ccba-grilling` `Q1`–`Q3`), thông qua Peer Plan Audit (`efd224ef`, `0` blocking) và hợp nhất trọn bộ **Pha 0 + 3 Hub Micro-PRs + 1 Spoke PR**: bật Global `Lazy:` `microsoft-learn` (`~/.gemini/config/mcp_config.json`), gia cố `peer_mcp.py` FIFO per-workspace lock & `notifications/cancelled` (**`PR #983` `b0e4828e`**, Post-Impl `f41e095f`, `8/8` CI PASS), phát hành `ccba-legal mcp` (`ccba-legal-rag`) + Dual-Tier `:8005` fallback + `legal_rag.v1` (**`PR #984` `bf76f9d0`**, Post-Impl `5719bef4`, `8/8` CI PASS), slim/deprecate 11 tools `ccba_ai/mcp_server.py` + `XDG_STATE_HOME` `0o700/0o600` + recursive `PrivacyGuard` cả `BaseModel`/`async` (**`PR #985` `3a37b059`**, Post-Impl `e333e7f7`, `8/8` CI PASS), và ủy quyền shim tại `dgx-spark-toolkit` (**`PR #332` `2013b75`**, Post-Impl `593aa507`, `6/6` CI PASS).
+
 ## [2026-12-02] [synthesize] | Tổng Kết Phiên Máy Chủ `stdio` MCP `ccba-peer` (PR #974–#975) & Đúc Kết Mục 84
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py](../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py)
