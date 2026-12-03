@@ -13,6 +13,15 @@ from urllib.parse import urlsplit
 
 DEFAULT_ERROR_SNIPPET_MAX_CHARS = 280
 DEFAULT_STDERR_SNIPPET_MAX_CHARS = 240
+DEFAULT_TERMINAL_COOLDOWN_ABORT_MIN_SECONDS = 60.0
+_SUBSCRIPTION_EXHAUSTION_RE = re.compile(
+    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
+    re.IGNORECASE,
+)
+_GATEWAY_COOLDOWN_WAIT_RE = re.compile(
+    r"Cooldown\s+wait\s+(\d+(?:\.\d+)?)\s*s\b",
+    re.IGNORECASE,
+)
 _CLOUD_GROK_PREFIXES: tuple[str, ...] = ("grok-",)  # ccba:allow-raw-model
 _QUOTA_PATTERNS = re.compile(
     r"subscription:free-usage-exhausted|"
@@ -153,7 +162,8 @@ def _read_jsonl_tail_events(
     session_id: str | None, session_root: Path | None = None, max_bytes: int = 131_072
 ) -> list[dict[str, Any]]:
     """Read bounded binary tail (128 KB) of updates.jsonl and parse structured update dicts."""
-    root = session_root or (Path.home() / ".grok" / "sessions")
+    env_root = os.getenv("CCBA_PEER_SESSION_ROOT", "").strip()
+    root = session_root or (Path(env_root) if env_root else (Path.home() / ".grok" / "sessions"))
     if not session_id or not root.is_dir():
         return []
     events: list[dict[str, Any]] = []
@@ -265,6 +275,15 @@ def _signals_from_turn_events(
         w_tok, w_cost = _extract_wasted_usage(tc, candidate)
         msg = _clean_error_message(tc)
         tc_quota = _is_quota_update(tc, msg)
+        if (
+            not tc_quota
+            and (tc.get("stop_reason") == "cancelled" or tc.get("stopReason") == "cancelled")
+            and retrying_idx >= 0
+            and retrying_idx == len(events) - 2
+        ):
+            retry_msg = _clean_error_message(events[retrying_idx])
+            if _is_quota_update(events[retrying_idx], retry_msg):
+                return UpdatesFailureSignals(True, retry_msg, w_tok, w_cost)
         if not msg and tc_quota and exhausted_retries:
             msg = _clean_error_message(exhausted_retries[-1])
         elif not msg and failed_retries:
@@ -295,6 +314,29 @@ def _extract_updates_failure_signals(
     if not events:
         return UpdatesFailureSignals()
     return _signals_from_turn_events(_slice_current_turn(events), candidate=candidate)
+
+
+def has_terminal_quota_retry(
+    session_id: str,
+    session_root: Path | None = None,
+    *,
+    min_cooldown_wait_s: float = DEFAULT_TERMINAL_COOLDOWN_ABORT_MIN_SECONDS,
+) -> bool:
+    """Return True when current turn is stuck retrying a terminal quota/cooldown error."""
+    events = _slice_current_turn(_read_jsonl_tail_events(session_id, session_root))
+    if not events:
+        return False
+    last = events[-1]
+    if last.get("sessionUpdate") != "retry_state" or last.get("type") != "retrying":
+        return False
+    msg = _clean_error_message(last)
+    if not _is_quota_update(last, msg):
+        return False
+    if _SUBSCRIPTION_EXHAUSTION_RE.search(msg):
+        return True
+    if match := _GATEWAY_COOLDOWN_WAIT_RE.search(msg):
+        return float(match.group(1)) >= min_cooldown_wait_s
+    return False
 
 
 def _extract_stdout_json_quota(stdout_text: str) -> str | None:

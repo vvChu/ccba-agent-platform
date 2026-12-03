@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import io
 import json
 import os
+import subprocess
+import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 from typing import Any, TextIO
+
+_PACKAGE_SRC_DIR = Path(__file__).resolve().parents[3]
 
 _PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _PROFILES = [
@@ -173,32 +177,51 @@ def _build_cli_argv(args: Any, specs: tuple[FlagSpec, ...]) -> list[str]:
     return argv
 
 
-def _execute_tool(name: str, arguments: Any, dispatch_lock: threading.Lock) -> dict[str, Any]:
-    from . import peer as peer_cmd
+def _build_subprocess_env() -> dict[str, str]:
+    """Build subprocess environment preserving proxy settings and prioritizing workspace src."""
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    if (_PACKAGE_SRC_DIR / "ccba_harness").is_dir():
+        src_str = str(_PACKAGE_SRC_DIR)
+        parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+        if not parts or parts[0] != src_str:
+            env["PYTHONPATH"] = os.pathsep.join([src_str, *parts])
+    return env
 
+
+def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
+    """Run `python -m ccba_harness <subcmd>` in a fresh subprocess so disk code edits take effect."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "ccba_harness", subcmd, *argv],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=_build_subprocess_env(),
+        check=False,
+    )
+    return int(proc.returncode), proc.stdout or "", proc.stderr or ""
+
+
+def _execute_tool(name: str, arguments: Any, dispatch_lock: threading.Lock) -> dict[str, Any]:
     try:
         if name == "peer_dispatch":
-            argv = _build_cli_argv(arguments, _DISPATCH_SPECS)
-            runner: Callable[[Sequence[str]], int] = peer_cmd.run_peer_dispatch_cli
+            subcmd, argv = "peer-dispatch", _build_cli_argv(arguments, _DISPATCH_SPECS)
         elif name == "peer_co_review":
-            argv = _build_cli_argv(arguments, _CO_REVIEW_SPECS)
-            runner = peer_cmd.run_peer_co_review_cli
+            subcmd, argv = "peer-co-review", _build_cli_argv(arguments, _CO_REVIEW_SPECS)
         else:
             raise ValueError(f"Unknown tool '{name}'")
     except ValueError as exc:
         return {"content": [{"type": "text", "text": f"[INVALID_ARGS] {exc}"}], "isError": True}
 
-    out_buf, err_buf = io.StringIO(), io.StringIO()
-    with dispatch_lock, contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+    with dispatch_lock:
         try:
-            rc = int(runner(argv))
-        except SystemExit as exc:
-            rc = int(exc.code) if isinstance(exc.code, int) else 1
+            rc, out_text, err_text = _run_cli_subprocess(subcmd, argv)
         except Exception as exc:
-            rc = 1
-            err_buf.write(f"[ERROR] {type(exc).__name__}: {exc}\n")
+            rc, out_text, err_text = 1, "", f"[ERROR] {type(exc).__name__}: {exc}"
 
-    combined = "\n".join(s.strip() for s in (out_buf.getvalue(), err_buf.getvalue()) if s.strip())
+    combined = "\n".join(s.strip() for s in (out_text, err_text) if s.strip())
     return {"content": [{"type": "text", "text": combined or f"[EXIT {rc}]"}], "isError": rc != 0}
 
 

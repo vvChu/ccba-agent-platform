@@ -124,24 +124,16 @@ def test_mcp_peer_dispatch_real_dry_run(tmp_path: Path) -> None:
 
 @pytest.mark.fast
 def test_mcp_dispatch_and_co_review_argument_mapping_and_exit_status() -> None:
-    """Verifies exact CLI argv mapping and non-zero exit code propagation to isError."""
-    captured_dispatch: list[list[str]] = []
-    captured_co: list[list[str]] = []
+    """Verifies exact CLI subcommand/argv mapping and non-zero exit code propagation to isError."""
+    captured: list[tuple[str, list[str]]] = []
 
-    def fake_dispatch(argv: list[str]) -> int:
-        captured_dispatch.append(list(argv))
-        print("[OK] dispatched")
-        return 0 if "--dry-run" in argv else 1
+    def fake_subproc(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
+        captured.append((subcmd, list(argv)))
+        if subcmd == "peer-dispatch":
+            return (0 if "--dry-run" in argv else 1), "[OK] dispatched", ""
+        return 0, '{"consensus": "APPROVE"}', ""
 
-    def fake_co_review(argv: list[str]) -> int:
-        captured_co.append(list(argv))
-        print('{"consensus": "APPROVE"}')
-        return 0
-
-    with (
-        patch("ccba_harness.cli.commands.peer.run_peer_dispatch_cli", side_effect=fake_dispatch),
-        patch("ccba_harness.cli.commands.peer.run_peer_co_review_cli", side_effect=fake_co_review),
-    ):
+    with patch("ccba_harness.cli.commands.peer_mcp._run_cli_subprocess", side_effect=fake_subproc):
         responses = _run_jsonrpc_session(
             [
                 {
@@ -199,47 +191,53 @@ def test_mcp_dispatch_and_co_review_argument_mapping_and_exit_status() -> None:
 
     assert responses[0]["result"]["isError"] is False
     assert "[OK] dispatched" in responses[0]["result"]["content"][0]["text"]
-    assert captured_dispatch[0] == [
-        "--prompt-file",
-        "a.md",
-        "--output-file",
-        "b.md",
-        "--profile",
-        "audit_plan",
-        "--resume",
-        "sess-1",
-        "--fork-session",
-        "--no-tools",
-        "--tier",
-        "gateway",
-        "--model",
-        "grok-4.7",
-        "--max-turns",
-        "5",
-        "--timeout",
-        "120.5",
-        "--worktree",
-        "--dry-run",
-        "--auto-apply",
-        "--verify-preset",
-        "code",
-        "--keep-backups",
-        "--root",
-        "/tmp/ws",
-    ]
+    assert captured[0] == (
+        "peer-dispatch",
+        [
+            "--prompt-file",
+            "a.md",
+            "--output-file",
+            "b.md",
+            "--profile",
+            "audit_plan",
+            "--resume",
+            "sess-1",
+            "--fork-session",
+            "--no-tools",
+            "--tier",
+            "gateway",
+            "--model",
+            "grok-4.7",
+            "--max-turns",
+            "5",
+            "--timeout",
+            "120.5",
+            "--worktree",
+            "--dry-run",
+            "--auto-apply",
+            "--verify-preset",
+            "code",
+            "--keep-backups",
+            "--root",
+            "/tmp/ws",
+        ],
+    )
     assert responses[1]["result"]["isError"] is True
     assert responses[2]["result"]["isError"] is False
-    assert captured_co[0] == [
-        "--prompt-file",
-        "co.md",
-        "--profiles",
-        "code_review",
-        "arch_audit",
-        "--max-workers",
-        "2",
-        "--dry-run",
-        "--json",
-    ]
+    assert captured[2] == (
+        "peer-co-review",
+        [
+            "--prompt-file",
+            "co.md",
+            "--profiles",
+            "code_review",
+            "arch_audit",
+            "--max-workers",
+            "2",
+            "--dry-run",
+            "--json",
+        ],
+    )
 
 
 @pytest.mark.fast
@@ -283,13 +281,12 @@ def test_mcp_ping_remains_responsive_while_tool_call_blocks() -> None:
     r_in, w_in = os.pipe()
     r_out, w_out = os.pipe()
 
-    def slow_dispatch(_argv: list[str]) -> int:
+    def slow_dispatch(_subcmd: str, _argv: list[str]) -> tuple[int, str, str]:
         entered.set()
         release.wait(timeout=5.0)
-        print("[OK] slow finished")
-        return 0
+        return 0, "[OK] slow finished", ""
 
-    with patch("ccba_harness.cli.commands.peer.run_peer_dispatch_cli", side_effect=slow_dispatch):
+    with patch("ccba_harness.cli.commands.peer_mcp._run_cli_subprocess", side_effect=slow_dispatch):
         in_stream = os.fdopen(r_in, "r", encoding="utf-8")
         out_stream = os.fdopen(w_out, "w", encoding="utf-8")
         server_thread = threading.Thread(
@@ -336,11 +333,10 @@ def test_mcp_subprocess_diverts_stray_fd1_writes_to_stderr() -> None:
         "import os\n"
         "from unittest.mock import patch\n"
         "from ccba_harness.cli.commands import peer_mcp\n"
-        "def noisy_dispatch(_argv):\n"
+        "def noisy_dispatch(_subcmd, _argv):\n"
         "    os.write(1, b'STRAY_FD1_NOISE\\n')\n"
-        "    print('CLEAN_CAPTURED_STDOUT')\n"
-        "    return 0\n"
-        "with patch('ccba_harness.cli.commands.peer.run_peer_dispatch_cli', side_effect=noisy_dispatch):\n"
+        "    return 0, 'CLEAN_CAPTURED_STDOUT', ''\n"
+        "with patch('ccba_harness.cli.commands.peer_mcp._run_cli_subprocess', side_effect=noisy_dispatch):\n"
         "    raise SystemExit(peer_mcp.run_peer_mcp_cli([]))\n"
     )
     req = (
@@ -439,3 +435,35 @@ def test_mcp_instructions_and_relative_root_dry_run(tmp_path: Path) -> None:
     text = call_res["content"][0]["text"]
     assert f"[DRY-RUN] Working Dir: {other_repo.resolve()}" in text
     assert f"[DRY-RUN] Expected Output: {(pe_dir / 'grok_mcp_rel.md').resolve()}" in text
+
+
+@pytest.mark.fast
+def test_mcp_build_subprocess_env_preserves_proxy_and_utf8(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies _build_subprocess_env prepends workspace src, sets UTF-8, and preserves proxy."""
+    from ccba_harness.cli.commands.peer_mcp import _PACKAGE_SRC_DIR, _build_subprocess_env
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:8888")
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
+    monkeypatch.setenv("PYTHONPATH", f"/custom/lib{os.pathsep}/other/lib")
+    env = _build_subprocess_env()
+    assert env["HTTP_PROXY"] == "http://127.0.0.1:8888"
+    assert env["NO_PROXY"] == "localhost,127.0.0.1"
+    assert env["PYTHONIOENCODING"] == "utf-8"
+    parts = env["PYTHONPATH"].split(os.pathsep)
+    assert parts[0] == str(_PACKAGE_SRC_DIR)
+    assert "/custom/lib" in parts
+
+
+def test_mcp_subprocess_env_preserves_proxy_and_isolates_child_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies _run_cli_subprocess executes in a separate child PID while keeping proxy env."""
+    from ccba_harness.cli.commands.peer_mcp import _run_cli_subprocess
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:8888")
+    rc, out, err = _run_cli_subprocess("peer-dispatch", ["--help"])
+    assert rc == 0
+    assert "--prompt-file" in out
+    assert err == ""

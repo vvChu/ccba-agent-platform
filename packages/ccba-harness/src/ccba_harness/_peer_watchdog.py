@@ -468,7 +468,8 @@ def inspect_session_liveness(
     """
     if not session_id:
         return None, None
-    root = session_root or (Path.home() / ".grok" / "sessions")
+    env_root = os.getenv("CCBA_PEER_SESSION_ROOT", "").strip()
+    root = session_root or (Path(env_root) if env_root else (Path.home() / ".grok" / "sessions"))
     if not root.exists():
         return None, None
     try:
@@ -625,6 +626,32 @@ def _recover_verdict_from_chat_history(
     return ""
 
 
+STUCK_QUOTA_RETRY_AGE_SECONDS = 15.0
+
+
+def _should_abort_liveness_state(
+    last_state: str,
+    age_s: float,
+    session_id: str | None,
+    *,
+    session_root: Path | None = None,
+) -> bool:
+    """Return True when events.jsonl or updates.jsonl signals an unrecoverable stall/quota retry."""
+    if last_state in ("turn_ended:error", "turn_ended:cancelled"):
+        return True
+    if last_state == "mcp_init_completed:" and age_s > 90.0:
+        return True
+    if (
+        session_id
+        and last_state == "phase_changed:waiting_for_model"
+        and age_s >= STUCK_QUOTA_RETRY_AGE_SECONDS
+    ):
+        from ._peer_failover_signals import has_terminal_quota_retry
+
+        return has_terminal_quota_retry(session_id, session_root=session_root)
+    return False
+
+
 def _poll_grok_process_with_watchdog(
     proc: subprocess.Popen[Any],
     temp_out: Any,
@@ -652,9 +679,7 @@ def _poll_grok_process_with_watchdog(
                 return valid_content, True
         last_state, age_s = inspect_session_liveness(session_id or "", min_timestamp=start_time)
         if last_state and age_s is not None:
-            if last_state in ("turn_ended:error", "turn_ended:cancelled") or (
-                last_state == "mcp_init_completed:" and age_s > 90.0
-            ):
+            if _should_abort_liveness_state(last_state, age_s, session_id):
                 _terminate_proc_tree(proc)
                 return "", False
             if last_state.startswith("turn_ended:") and (age_s > 5.0 or time.time() >= deadline):

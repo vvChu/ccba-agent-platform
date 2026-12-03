@@ -18,7 +18,9 @@ from ._peer_failover_signals import (  # noqa: F401
     DEFAULT_ERROR_SNIPPET_MAX_CHARS as DEFAULT_ERROR_SNIPPET_MAX_CHARS,
     DEFAULT_STDERR_SNIPPET_MAX_CHARS as DEFAULT_STDERR_SNIPPET_MAX_CHARS,
     UpdatesFailureSignals as UpdatesFailureSignals,
+    _GATEWAY_COOLDOWN_WAIT_RE as _GATEWAY_COOLDOWN_WAIT_RE,
     _QUOTA_PATTERNS as _QUOTA_PATTERNS,
+    _SUBSCRIPTION_EXHAUSTION_RE as _SUBSCRIPTION_EXHAUSTION_RE,
     _clean_error_message as _clean_error_message,
     _extract_stdout_json_quota as _extract_stdout_json_quota,
     _extract_updates_failure_signals as _extract_updates_failure_signals,
@@ -38,14 +40,7 @@ DEFAULT_LOCAL_RESUME_MAX_TOKENS = 18_000
 DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
 DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS = 60.0
 DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 7200.0
-_SUBSCRIPTION_EXHAUSTION_RE = re.compile(
-    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
-    re.IGNORECASE,
-)
-_GATEWAY_COOLDOWN_WAIT_RE = re.compile(
-    r"Cooldown\s+wait\s+(\d+(?:\.\d+)?)\s*s\b",
-    re.IGNORECASE,
-)
+DEFAULT_GATEWAY_COOLDOWN_MAX_TTL_SECONDS = 21600.0
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = ("qwen-local", "local-")  # ccba:allow-raw-model
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -131,10 +126,11 @@ def _resolve_cooldown_ttl(reason: str) -> float:
     if not base_raw and (match := _GATEWAY_COOLDOWN_WAIT_RE.search(reason or "")):
         wait_s = float(match.group(1))
         if wait_s > 0:
-            cap = _env_float(
+            fallback_cap = _env_float(
                 "CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL",
-                DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS,
+                DEFAULT_GATEWAY_COOLDOWN_MAX_TTL_SECONDS,
             )
+            cap = _env_float("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", fallback_cap)
             if cap <= 0:
                 return base_ttl
             return min(max(DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS, wait_s), cap)
