@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-03] [synthesize] | Tổng Kết Phiên Chuẩn Hóa MCP Hub–Spoke (`PR #983`–`#986`, `Spark #332`) & Đúc Kết Mục 85
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hoàn tất tổng kết và kiểm chứng live đợt chuẩn hóa MCP Hub–Spoke (`PR #983`–`#986` trên Hub `main @ 6556b671`, `PR #332` trên Spoke `dgx-spark-toolkit`): xác nhận live `microsoft-learn` (`microsoft_docs_search`) và `ccba-legal-rag` (`search_legal_corpus` & `validate_legal_citation` qua `[FALLBACK_LOCAL_CORPUS]`; `inspect_vector_stats` trả `ADR-0061` Quarantine khi thiếu `RAG_SERVICE_TOKEN` trên `:8005`); cô đọng các bất biến mới (`detect_secrets_in_text` bảo toàn QCVN `10.x.y.z` + `_scan_value` đệ quy trong `RULE-1.13`, cấm Markdown link tới tệp untracked/gitignored trên CI sạch trong `RULE-3.5`, ghép động chuỗi `sk-...` trong test cho `sanitize_review_diff.py` trong `RULE-5.11`, cập nhật `ccba-peer`/`ccba-legal mcp` trong `RULE-4.20`/`RULE-5.12`) vào `session_learnings.md`, ghi Mục 85 vào `session_learnings_history.md`, và đề xuất 2 điểm tiến hóa `SKILL.md` chờ user duyệt (`Scope Creep Guard`).
+
 ## [2026-12-03] [adr] | Nghiên Cứu Phản Biện Kép & Chốt Grilling (`Q1`–`Q3`) Chuẩn Hóa Kiến Trúc MCP Cho Hub-Spoke IDOP (`CCBA WAY`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-research` + `/ccba-grilling`)
 - **Affected Files**: [research_and_studies/research-mcp-architecture-hub-spoke-idop-ccba-way.md](research_and_studies/research-mcp-architecture-hub-spoke-idop-ccba-way.md), [decisions/2026-12-03_mcp_architecture_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-03_mcp_architecture_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
