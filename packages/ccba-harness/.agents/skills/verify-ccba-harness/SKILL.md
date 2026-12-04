@@ -24,7 +24,7 @@ covered_sha256:
   packages/ccba-harness/src/ccba_harness/cli/commands/verifier.py: "65c8efb485b9faeb8a74bc9df180d912ab3a3c67cbe94774bbb0cf9cb873cf16"
   packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py: "94e85a7a66839a3cfc7884c9698b3f9de8a0bc9b7899c0969a785cba53377a75"
   packages/ccba-harness/src/ccba_harness/gpi.py: "aae45835ee736dd4cff77bfbbda47be46e6121b536a55f8b7621c444e488df92"
-  packages/ccba-harness/src/ccba_harness/verifier.py: "825c7edcbb06c32704eee9ae6bd674764c69c73747e6b561d0878a971b0e152d"
+  packages/ccba-harness/src/ccba_harness/verifier.py: "47e201272f1c302e843e4107220117235172bb2a5aab62d2a7ea16f8b4ba160f"
   packages/ccba-harness/src/ccba_harness/door_policy.py: "bf1b71f7f4176a41aff73e86fbbd486d09672803af96a5874fd6dbcfccbe2c5f"
   packages/ccba-harness/src/ccba_harness/skill_validator.py: "83050cc32d1eb2e7e22a4489c651f3517fbb97c0431206b35063d1cb89b2709f"
   packages/ccba-harness/src/ccba_harness/_skill_frontmatter.py: "2d61abbd32b78d5ec462c34a3bb28d5e62849217cff1bf7e4b2c7ab8568ddcbc"

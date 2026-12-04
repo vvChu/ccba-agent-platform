@@ -22,8 +22,10 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from http.client import HTTPConnection, HTTPException, InvalidURL
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 SKILL_CONTRACT_TEST_PATHS: tuple[str, ...] = (
     "tests/governance/test_skills_docs_integrity.py",
@@ -717,3 +719,77 @@ def check_harness_git_provenance(
         return list(dict.fromkeys(drifted))
     drifted.extend(line.strip() for line in proc.stdout.splitlines() if line.strip())
     return list(dict.fromkeys(drifted))
+
+
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _parse_loopback_http_target(url: str) -> tuple[str, int, str] | None:
+    """Validate loopback HTTP readiness URL and extract (host, port, request_target)."""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    try:
+        parsed_port = parsed.port
+    except ValueError:
+        return None
+    port = 80 if parsed_port is None else parsed_port
+    if (
+        parsed.scheme != "http"
+        or host not in _LOOPBACK_HOSTS
+        or parsed.username is not None
+        or parsed.password is not None
+        or port <= 0
+    ):
+        return None
+    target = parsed.path or "/"
+    if parsed.query:
+        target = f"{target}?{parsed.query}"
+    return host, port, target
+
+
+def poll_loopback_readiness(
+    url: str,
+    timeout_seconds: float = 10.0,
+    interval: float = 0.05,
+) -> bool:
+    """Poll a loopback HTTP readiness URL until HTTP 200 or bounded timeout.
+
+    Uses direct ``http.client.HTTPConnection`` restricted to ``http://`` loopback
+    hosts (``127.0.0.1``, ``localhost``, ``::1``) without userinfo and ``port > 0``,
+    bypassing ``HTTP_PROXY``/``HTTPS_PROXY``/``NO_PROXY`` and failing closed immediately
+    on non-loopback, malformed URLs, or ``InvalidURL``.
+
+    Note:
+        Because the deadline is checked at the start of each loop iteration and each
+        probe uses a ``0.5s`` socket timeout followed by ``time.sleep(interval)``,
+        worst-case total wait may reach ``timeout_seconds + 0.5s + interval``.
+
+    Args:
+        url: Loopback HTTP readiness endpoint URL.
+        timeout_seconds: Maximum polling budget in seconds before bounding wait.
+        interval: Sleep interval between failed probes in seconds.
+
+    Returns:
+        ``True`` if loopback endpoint returns HTTP 200 within budget, else ``False``.
+    """
+    parsed_target = _parse_loopback_http_target(url)
+    if parsed_target is None:
+        return False
+    host, port, target = parsed_target
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        conn = HTTPConnection(host, port, timeout=0.5)
+        try:
+            conn.request("GET", target)
+            response = conn.getresponse()
+            response.read()
+            if response.status == 200:
+                return True
+        except InvalidURL:
+            return False
+        except (OSError, HTTPException):
+            pass
+        finally:
+            conn.close()
+        time.sleep(interval)
+    return False
