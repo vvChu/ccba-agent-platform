@@ -21,9 +21,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
-from http.client import HTTPConnection, HTTPException, InvalidURL
 from pathlib import Path
-from urllib.parse import urlsplit
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -109,55 +107,17 @@ http.server.HTTPServer(("127.0.0.1", {port}), ProbeHandler).serve_forever()
     )
 
 
-_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
 def poll_readiness(url: str, timeout_seconds: float = 10.0, interval: float = 0.05) -> bool:
-    """Block 3: Deterministically polls a loopback HTTP readiness URL until HTTP 200 or timeout.
+    """Block 3: Polls a loopback HTTP readiness URL via ccba_harness.verifier.poll_loopback_readiness.
 
-    Args:
-        url: Loopback HTTP readiness endpoint URL.
-        timeout_seconds: Maximum bounded wait duration in seconds.
-        interval: Poll interval in seconds.
-
-    Returns:
-        bool: True if loopback endpoint returned HTTP 200 within timeout, False otherwise.
+    Deadline is checked per iteration with a 0.5s per-operation socket timeout plus interval.
     """
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    try:
-        parsed_port = parsed.port
-    except ValueError:
-        return False
-    port = 80 if parsed_port is None else parsed_port
-    if (
-        parsed.scheme != "http"
-        or host not in _LOOPBACK_HOSTS
-        or parsed.username is not None
-        or parsed.password is not None
-        or port <= 0
-    ):
-        return False
-    target = parsed.path or "/"
-    if parsed.query:
-        target = f"{target}?{parsed.query}"
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        conn = HTTPConnection(host, port, timeout=0.5)
-        try:
-            conn.request("GET", target)
-            response = conn.getresponse()
-            response.read()
-            if response.status == 200:
-                return True
-        except InvalidURL:
-            return False
-        except (OSError, HTTPException):
-            pass
-        finally:
-            conn.close()
-        time.sleep(interval)
-    return False
+    src_dir = str(REPO_ROOT / "packages" / "ccba-harness" / "src")
+    if src_dir not in sys.path:
+        sys.path.insert(0, src_dir)
+    from ccba_harness.verifier import poll_loopback_readiness
+
+    return poll_loopback_readiness(url, timeout_seconds=timeout_seconds, interval=interval)
 
 
 def run_evidence_test_suite(harness_dir: Path, evidence_out: Path | None = None) -> int:

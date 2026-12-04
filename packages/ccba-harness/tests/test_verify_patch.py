@@ -17,9 +17,13 @@ Tests:
 
 from __future__ import annotations
 
+import http.server
 import json
+import socket
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -656,3 +660,67 @@ def test_cli_verify_patch_self_heal_uses_hub_toplevel_from_subdir(
     code = run_verify_patch_cli(["--preset", "skill", "--self-heal", "--cwd", str(hub_subdir)])
     assert code == 1
     assert seen_base_dirs == [hub_root]
+
+
+def test_poll_loopback_readiness_succeeds_under_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify ccba_harness.poll_loopback_readiness lazy export and proxy bypass."""
+    from ccba_harness import poll_loopback_readiness
+
+    class _HealthHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    for proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.setenv(proxy_var, "http://127.0.0.1:9")
+    for bypass_var in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(bypass_var, raising=False)
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _HealthHandler)
+    port = int(server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert poll_loopback_readiness(f"http://127.0.0.1:{port}/healthz?ok=1", timeout_seconds=2.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def test_poll_loopback_readiness_fails_closed() -> None:
+    """Verify poll_loopback_readiness rejects invalid/non-loopback URLs and dead ports."""
+    from ccba_harness import poll_loopback_readiness
+
+    rejected_urls = (
+        "http://example.com/healthz",
+        "https://127.0.0.1:443/healthz",
+        "http://user:pass@127.0.0.1:8080/healthz",
+        "http://127.0.0.1:0/healthz",
+        "http://127.0.0.1:99999/healthz",
+        "http://[::1/healthz",
+        "http://127.0.0.1:8080/café",
+        "http://127.0.0.1:8080/bad path",
+        "http://127.0.0.1:8080/bad\x00path",
+    )
+    for bad_url in rejected_urls:
+        started = time.monotonic()
+        assert poll_loopback_readiness(bad_url, timeout_seconds=2.0) is False
+        assert (time.monotonic() - started) < 0.2
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        dead_port = int(sock.getsockname()[1])
+        assert (
+            poll_loopback_readiness(
+                f"http://127.0.0.1:{dead_port}/healthz", timeout_seconds=0.1, interval=0.02
+            )
+            is False
+        )
+    assert poll_loopback_readiness("http://127.0.0.1:8080/healthz", timeout_seconds=0.0) is False

@@ -10,6 +10,7 @@ Provides real-time event streaming for Antigravity subagent transcripts (ADR-004
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .telemetry import TokenEstimator, resolve_transcript_path
 
@@ -32,6 +34,49 @@ DEFAULT_SPARK_TELEMETRY_URL = os.environ.get(
     "http://localhost:8090/telemetry/events",
 )
 DEFAULT_BUFFER_PATH = Path(".md/telemetry/offline_buffer.jsonl")
+
+
+def _is_loopback_host(host: str) -> bool:
+    """Return True if host is localhost or an IPv4/IPv6 loopback address."""
+    normalized = host.strip().lower()
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+class _LoopbackOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Prevent proxy-free loopback requests from following redirects to remote targets."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        target_host = (urlsplit(newurl).hostname or "").lower()
+        if not _is_loopback_host(target_host):
+            raise urllib.error.URLError(
+                "Blocked redirect from loopback to non-loopback telemetry target"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_telemetry_request(req: urllib.request.Request, timeout: float) -> Any:
+    """Open HTTP request bypassing environment proxies for loopback targets only."""
+    host = (urlsplit(req.full_url).hostname or "").lower()
+    if _is_loopback_host(host):
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _LoopbackOnlyRedirectHandler(),
+        )
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 class StreamingStatus(str, Enum):
@@ -316,7 +361,7 @@ class TelemetryStreamingBridge:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout_sec) as resp:
+            with _open_telemetry_request(req, timeout=self.config.timeout_sec) as resp:
                 return resp.status in (200, 201, 202, 204)
         except Exception:
             return False
@@ -350,7 +395,7 @@ class TelemetryStreamingBridge:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout_sec) as resp:
+            with _open_telemetry_request(req, timeout=self.config.timeout_sec) as resp:
                 if resp.status in (200, 201, 202, 204):
                     self.status = StreamingStatus.CONNECTED
                     return len(events)

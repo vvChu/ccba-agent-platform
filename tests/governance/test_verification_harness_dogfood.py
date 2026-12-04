@@ -22,9 +22,8 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from http.client import HTTPConnection, HTTPException, InvalidURL
+from http.client import HTTPConnection
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
 
@@ -45,46 +44,14 @@ def is_port_in_use(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
 def poll_readiness(url: str, timeout_seconds: float = 5.0, interval: float = 0.05) -> bool:
-    """Deterministic Health Barrier: polls a loopback HTTP endpoint until 200 OK or timeout."""
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    try:
-        parsed_port = parsed.port
-    except ValueError:
-        return False
-    port = 80 if parsed_port is None else parsed_port
-    if (
-        parsed.scheme != "http"
-        or host not in _LOOPBACK_HOSTS
-        or parsed.username is not None
-        or parsed.password is not None
-        or port <= 0
-    ):
-        return False
-    target = parsed.path or "/"
-    if parsed.query:
-        target = f"{target}?{parsed.query}"
-    start = time.monotonic()
-    while time.monotonic() - start < timeout_seconds:
-        conn = HTTPConnection(host, port, timeout=0.5)
-        try:
-            conn.request("GET", target)
-            resp = conn.getresponse()
-            resp.read()
-            if resp.status == 200:
-                return True
-        except InvalidURL:
-            return False
-        except (OSError, HTTPException):
-            pass
-        finally:
-            conn.close()
-        time.sleep(interval)
-    return False
+    """Deterministic Health Barrier: polls loopback HTTP endpoint via shared verifier seam.
+
+    Deadline is checked per iteration with a 0.5s per-operation socket timeout plus interval.
+    """
+    from ccba_harness.verifier import poll_loopback_readiness
+
+    return poll_loopback_readiness(url, timeout_seconds=timeout_seconds, interval=interval)
 
 
 def test_clean_slate_pre_flight_detects_occupied_port() -> None:
@@ -331,7 +298,11 @@ def test_verify_harnesses_do_not_use_urlopen_for_loopback() -> None:
     assert len(_PROFILE_A_HARNESS_PATHS) == 13
     banned_urllib_imports = frozenset({"urlopen", "build_opener", "ProxyHandler", "Request"})
     banned_calls = frozenset({"urlopen", "build_opener", "ProxyHandler"})
-    targets = [*harness_files, Path(__file__).resolve()]
+    targets = [
+        *harness_files,
+        Path(__file__).resolve(),
+        _REPO_ROOT / "packages" / "ccba-harness" / "src" / "ccba_harness" / "verifier.py",
+    ]
     violations: list[str] = []
     for path in targets:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

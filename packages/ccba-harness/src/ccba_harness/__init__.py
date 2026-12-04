@@ -105,11 +105,16 @@ if TYPE_CHECKING:
         run_implementation_gate,
     )
     from .skill_validator import SkillAuditIssue, SkillValidator
-    from .verifier import check_harness_git_provenance, compute_file_lf_sha256
+    from .verifier import (
+        check_harness_git_provenance,
+        compute_file_lf_sha256,
+        poll_loopback_readiness,
+    )
 
 __all__ = [
     "check_harness_git_provenance",
     "compute_file_lf_sha256",
+    "poll_loopback_readiness",
     "verify_document_artifact",
     "resolve_preset_commands",
     "HarnessEngine",
@@ -606,6 +611,7 @@ _LAZY_EXPORTS = {
     "PatchVerificationReport": "ccba_harness.verifier",
     "check_harness_git_provenance": "ccba_harness.verifier",
     "compute_file_lf_sha256": "ccba_harness.verifier",
+    "poll_loopback_readiness": "ccba_harness.verifier",
     "resolve_preset_commands": "ccba_harness.verifier",
     "verify_document_artifact": "ccba_harness.verifier",
     "verify_patch_execution": "ccba_harness.verifier",
