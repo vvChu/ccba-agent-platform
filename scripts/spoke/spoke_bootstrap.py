@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -382,6 +383,24 @@ class SpokeBootstrapper:
             return posix_pip
         return win_pip
 
+    def get_install_cmd(self, venv_dir: Path, pkg_path: Path) -> list[str]:
+        """Build the editable install command, falling back to `uv pip` or `python -m pip`."""
+        win_pip = venv_dir / "Scripts" / "pip.exe"
+        if win_pip.exists():
+            return [str(win_pip), "install", "-e", str(pkg_path)]
+        posix_pip = venv_dir / "bin" / "pip"
+        if posix_pip.exists():
+            return [str(posix_pip), "install", "-e", str(pkg_path)]
+        uv_bin: str | Path | None = shutil.which("uv")
+        if uv_bin is None:
+            local_uv = Path.home() / ".local" / "bin" / "uv"
+            if local_uv.is_file():
+                uv_bin = local_uv
+        python_bin = self.get_python_exec(venv_dir)
+        if uv_bin is not None:
+            return [str(uv_bin), "pip", "install", "--python", str(python_bin), "-e", str(pkg_path)]
+        return [str(python_bin), "-m", "pip", "install", "-e", str(pkg_path)]
+
     def _resolve_legacy_target_packages(
         self,
         archetype: str,
@@ -627,15 +646,16 @@ class SpokeBootstrapper:
             return 1
 
         python_bin = self.get_python_exec(venv_dir)
-        pip_bin = self.get_pip_exec(venv_dir)
 
         # Install loop: continue-on-error + summary (Q5)
         print(f"\nĐang cài đặt các packages vào {venv_dir.name}...")
         install_results: dict[str, str] = {}
         for pkg in packages:
             pkg_path = self.hub_root / "packages" / pkg
-            cmd = [str(pip_bin), "install", "-e", str(pkg_path)]
-            print(f"  -> pip install -e {pkg_path.name}")
+            cmd = self.get_install_cmd(venv_dir, pkg_path)
+            cmd_head = Path(cmd[0])
+            label = "uv pip" if cmd_head.stem == "uv" else cmd_head.name
+            print(f"  -> {label} install -e {pkg_path.name}")
             if not dry_run:
                 res = subprocess.run(
                     cmd,
