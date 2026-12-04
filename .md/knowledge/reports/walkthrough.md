@@ -1,13 +1,31 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Wave-3B Đồng Bộ Hub & Spokes Theo AI Gateway Canonical (`PR #993`)
-## `feat(ccba-ai,ccba-harness)`: Khai Tử 49 Legacy Aliases Wave-3A, Mở Rộng Guardrails & Đồng Bộ 4 GitHub Spokes
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Loopback Health Barrier Cho 12 Verify Harnesses & Dogfood Test (`PR #1001`)
+## `fix(ccba-harness)`: Chuyển Loopback Readiness Probe Sang `http.client.HTTPConnection` Khóa Loopback (Miễn Nhiễm `HTTP_PROXY`)
+
+> **Pull Request Đã Hợp Nhất:** [#1001](https://github.com/vvChu/ccba-agent-platform/pull/1001) (`9e7f221a`, `--squash --delete-branch`, hợp nhất `2026-12-04`) | **Branch:** `fix/verify-harness-loopback-http-probe` (`cc3cf652`, đã xóa local & remote) | **Follow-up Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (`C6`/`R3`/`R4`)
+>
+> **Hồ Sơ Kiểm Toán:** Pre-Impl `audit_plan` (`e48389f9`, `` `.md/peer_exchange/grok_review_loopback_health_barrier_plan.md` ``, `claude-opus-5-5-high`, `APPROVE_PLAN`, Risk `2/5`, `0` blocking) · Post-Impl `code_review` (`1510e72c`, `` `.md/peer_exchange/grok_review_loopback_health_barrier_code.md` ``, `claude-opus-5-5-high`, `APPROVE_WITH_CONDITIONS`, Risk `2/5`, `0` blocking; tiếp thu `R1`+`R2`)
+>
+> **Trạng thái chung:** ✅ **PR `#1001` MERGED (`--squash --delete-branch`), Explicit Ruff `13/13` PASS, Outside Check (`HTTP_PROXY=http://127.0.0.1:9`, gỡ `NO_PROXY`) `test_verification_harness_dogfood.py` `19 passed` (`0.79s`) & `12/12` `run_verify_*.py` PASS, `verify-patch --preset ci` `7/7` PASS, `run_harness_evals.py --all --ci-matrix` `4/4` PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 1001` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ)**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1001`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. `12` Profile A `verify-ccba-*` Harnesses** | [`run_verify_ai.py`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/harness/run_verify_ai.py#L136-L184) *(và `11` harness Profile A đồng cấp)* | Thay `urllib.request.urlopen` bằng `http.client.HTTPConnection` khóa chặt loopback (`http`, `127.0.0.1`/`localhost`/`::1`, không userinfo, `port > 0`), bắt `InvalidURL` fail-closed tức thời trước `HTTPException`, đóng socket trong `finally:`, giữ nguyên chữ ký `poll_readiness` và tính standalone `stdlib` (`0` thay đổi `SKILL.md` hay `covered_sha256`). | `12/12` chạy trực tiếp PASS dưới `HTTP_PROXY` lỗ đen + Explicit Ruff PASS |
+| **2. Dogfood & Static/Behavioral Guards (`C1–C3, R1–R2`)** | [`test_verification_harness_dogfood.py`](../../../tests/governance/test_verification_harness_dogfood.py#L48-L378) | Cập nhật `poll_readiness` + Block 4 sang `HTTPConnection`; thêm AST static guard (`@pytest.mark.fast`, cấm `urlopen`/`build_opener`/`ProxyHandler`/`urllib.request.Request` trên `>=20` harness & khóa `len == 13`) và parametrized behavioral test qua đủ `12` module + `dogfood_local` (`elapsed < 0.2s` cho `6` URL fail-closed). | `19 passed in 0.79s` (gỡ `NO_PROXY`) + fast lane `1 passed` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Wave-3B Đồng Bộ Hub & Spokes (`PR #993`)
+### `feat(ccba-ai,ccba-harness)`: Khai Tử 49 Legacy Aliases Wave-3A, Mở Rộng Guardrails & Đồng Bộ 4 GitHub Spokes
 
 > **Pull Request Đã Hợp Nhất:** [#993](https://github.com/vvChu/ccba-agent-platform/pull/993) (`d1d0e18d`, `--merge --delete-branch`, hợp nhất `2026-12-04`) | **Branch:** `feat/wave-3b-retire-legacy-aliases` (`15150745`, đã xóa local & remote) | **Base:** `05d2a1c8` (sau Wave-3A Spark `PR #335` @ `925f3b9`)
 >
 > **Trạng thái chung:** ✅ **PR `#993` MERGED (`--merge --delete-branch`), TRIHT Cổng 0.1–0.3 PASS (`12/12` packages; `root-tests` `648 passed, 1 skipped, 10 deselected`), `8/8` GitHub Actions CI CHECKS PASS (`Py 3.10/3.11/3.12`), `verify-ccba-ai` `6/6` PASS, `audit_pr_comments.py --pr 993` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ), `compile_catalog.py --check` `[OK]`, 4/4 GitHub Spokes đã merge (`dgx-spark-toolkit#336`, `ccba-legal-knowledge#83`, `idop-ccba-way#235`, `vvc-second-brain-scripts#160`)**
 
----
-
-## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#993` & 4 Spoke Sync PRs
+### Tổng Kết Thay Đổi Kỹ Thuật — PR `#993` & 4 Spoke Sync PRs
 
 | Thành Phần | Tệp / PR Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
 | :--- | :--- | :--- | :---: |
