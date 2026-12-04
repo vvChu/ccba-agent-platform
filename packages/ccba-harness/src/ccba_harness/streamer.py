@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .telemetry import TokenEstimator, resolve_transcript_path
 
@@ -32,6 +33,16 @@ DEFAULT_SPARK_TELEMETRY_URL = os.environ.get(
     "http://localhost:8090/telemetry/events",
 )
 DEFAULT_BUFFER_PATH = Path(".md/telemetry/offline_buffer.jsonl")
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _open_telemetry_request(req: urllib.request.Request, timeout: float) -> Any:
+    """Open HTTP request bypassing environment proxies for loopback targets only."""
+    host = (urlsplit(req.full_url).hostname or "").lower()
+    if host in _LOOPBACK_HOSTS:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 class StreamingStatus(str, Enum):
@@ -316,7 +327,7 @@ class TelemetryStreamingBridge:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout_sec) as resp:
+            with _open_telemetry_request(req, timeout=self.config.timeout_sec) as resp:
                 return resp.status in (200, 201, 202, 204)
         except Exception:
             return False
@@ -350,7 +361,7 @@ class TelemetryStreamingBridge:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout_sec) as resp:
+            with _open_telemetry_request(req, timeout=self.config.timeout_sec) as resp:
                 if resp.status in (200, 201, 202, 204):
                     self.status = StreamingStatus.CONNECTED
                     return len(events)

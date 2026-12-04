@@ -290,3 +290,67 @@ def test_cli_telemetry_streamer_script(sample_transcript_file: Path) -> None:
     assert res_stream.returncode == 0
     data = json.loads(res_stream.stdout)
     assert data["events_emitted"] == 2
+
+
+def test_streamer_loopback_ignores_http_proxy(
+    mock_spark_server: tuple[str, _MockTelemetryServer],
+    sample_transcript_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify loopback telemetry streaming ignores blackhole HTTP_PROXY without NO_PROXY."""
+    for proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.setenv(proxy_var, "http://127.0.0.1:9")
+    for bypass_var in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(bypass_var, raising=False)
+
+    endpoint, server = mock_spark_server
+    cfg = StreamingConfig(
+        endpoint_url=endpoint,
+        buffer_path=tmp_path / "proxy_buffer.jsonl",
+        dry_run=False,
+    )
+    bridge = TelemetryStreamingBridge(config=cfg)
+
+    assert bridge.test_connection() is True
+    report = bridge.stream_transcript_file(sample_transcript_file)
+    assert report.events_emitted == 2
+    assert report.events_delivered == 2
+    assert report.events_buffered == 0
+    assert report.status == StreamingStatus.CONNECTED.value
+    assert len(server.received_payloads) >= 1
+
+
+def test_streamer_non_loopback_preserves_urlopen_proxy_routing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify non-loopback telemetry URLs still route via urllib.request.urlopen."""
+    import urllib.request
+
+    seen_urls: list[str] = []
+
+    class _DummyResponse:
+        status = 200
+
+        def __enter__(self) -> _DummyResponse:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    def _fake_urlopen(req: urllib.request.Request, timeout: float = 3.0) -> _DummyResponse:
+        seen_urls.append(req.full_url)
+        return _DummyResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    target_url = "http://example.com/telemetry/events"
+    cfg = StreamingConfig(
+        endpoint_url=target_url,
+        buffer_path=tmp_path / "non_loopback_buffer.jsonl",
+        dry_run=False,
+    )
+    bridge = TelemetryStreamingBridge(config=cfg)
+    assert bridge.test_connection() is True
+    assert seen_urls == [target_url]
