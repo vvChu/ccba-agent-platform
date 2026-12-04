@@ -22,8 +22,9 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from http.client import HTTPConnection, HTTPException, InvalidURL
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.parse import urlsplit
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -132,16 +133,53 @@ http.server.HTTPServer(("127.0.0.1", {port}), ProbeHandler).serve_forever()
     )
 
 
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
 def poll_readiness(url: str, timeout_seconds: float = 10.0, interval: float = 0.05) -> bool:
-    """Block 3: Deterministically polls the readiness probe URL until HTTP 200 or timeout."""
+    """Block 3: Deterministically polls a loopback HTTP readiness URL until HTTP 200 or timeout.
+
+    Args:
+        url: Loopback HTTP readiness endpoint URL.
+        timeout_seconds: Maximum bounded wait duration in seconds.
+        interval: Poll interval in seconds.
+
+    Returns:
+        bool: True if loopback endpoint returned HTTP 200 within timeout, False otherwise.
+    """
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    try:
+        parsed_port = parsed.port
+    except ValueError:
+        return False
+    port = 80 if parsed_port is None else parsed_port
+    if (
+        parsed.scheme != "http"
+        or host not in _LOOPBACK_HOSTS
+        or parsed.username is not None
+        or parsed.password is not None
+        or port <= 0
+    ):
+        return False
+    target = parsed.path or "/"
+    if parsed.query:
+        target = f"{target}?{parsed.query}"
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
+        conn = HTTPConnection(host, port, timeout=0.5)
         try:
-            with urlopen(url, timeout=0.5) as response:
-                if response.status == 200:
-                    return True
-        except OSError:
+            conn.request("GET", target)
+            response = conn.getresponse()
+            response.read()
+            if response.status == 200:
+                return True
+        except InvalidURL:
+            return False
+        except (OSError, HTTPException):
             pass
+        finally:
+            conn.close()
         time.sleep(interval)
     return False
 
