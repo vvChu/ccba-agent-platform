@@ -139,7 +139,7 @@ http.server.HTTPServer(("127.0.0.1", {port}), ProbeHandler).serve_forever()
 def poll_readiness(url: str, timeout_seconds: float = 10.0, interval: float = 0.05) -> bool:
     """Block 3: Polls a loopback HTTP readiness URL via ccba_harness.verifier.poll_loopback_readiness.
 
-    Worst-case bounded wait is timeout_seconds + 0.5s + interval.
+    Deadline is checked per iteration with a 0.5s per-operation socket timeout plus interval.
     """
     src_dir = str(REPO_ROOT / "packages" / "ccba-harness" / "src")
     if src_dir not in sys.path:

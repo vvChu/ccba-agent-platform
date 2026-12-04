@@ -47,7 +47,7 @@ def is_port_in_use(port: int) -> bool:
 def poll_readiness(url: str, timeout_seconds: float = 5.0, interval: float = 0.05) -> bool:
     """Deterministic Health Barrier: polls loopback HTTP endpoint via shared verifier seam.
 
-    Worst-case bounded wait is timeout_seconds + 0.5s + interval.
+    Deadline is checked per iteration with a 0.5s per-operation socket timeout plus interval.
     """
     from ccba_harness.verifier import poll_loopback_readiness
 

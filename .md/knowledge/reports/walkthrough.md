@@ -1,5 +1,38 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Loopback Health Barrier Cho 12 Verify Harnesses & Dogfood Test (`PR #1001`)
-## `fix(ccba-harness)`: Chuyển Loopback Readiness Probe Sang `http.client.HTTPConnection` Khóa Loopback (Miễn Nhiễm `HTTP_PROXY`)
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hợp Nhất Seam `poll_loopback_readiness` & Miễn Nhiễm Proxy `TelemetryStreamingBridge` (`PR #1004`)
+## `refactor(ccba-harness)`: Gom 12 Profile A `poll_readiness` Về Public Deep Seam `verifier.poll_loopback_readiness` & Miễn Nhiễm `HTTP_PROXY` Cho Loopback Telemetry
+
+> **Pull Request:** [#1004](https://github.com/vvChu/ccba-agent-platform/pull/1004) (`--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`) | **Branch:** `refactor/issue-1002-consolidate-poll-readiness-seam` | **Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (follow-up `C6`/`R3`/`R4` từ PR `#1001`)
+>
+> **Trạng thái kiểm chứng:** ✅ **Explicit Ruff PASS, Blackhole Proxy (`HTTP_PROXY=http://127.0.0.1:9`, gỡ `NO_PROXY`) `12/12` `run_verify_*.py` & pytest suite PASS, `verify-patch --preset ci` `7/7` PASS, `run_harness_evals.py --all --ci-matrix` `4/4` PASS, `compile_catalog.py --check` `[OK]`, `check_dependency_contracts.py` (`575` files) PASS, TRIHT Cổng 0.1–0.3 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`)**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1004`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Public Deep Seam `poll_loopback_readiness`** | [`verifier.py`](../../../packages/ccba-harness/src/ccba_harness/verifier.py#L724-L797), [`__init__.py`](../../../packages/ccba-harness/src/ccba_harness/__init__.py), [`AGENTS.md`](../../../packages/ccba-harness/AGENTS.md), [`catalog.yaml`](../../../.agents/skills/platform-loader/catalog.yaml), [`index.html`](../../../docs/index.html), [`SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L27) | Gom logic thăm dò loopback HTTP về seam công khai `poll_loopback_readiness` (bắt `ValueError` quanh `urlsplit`+`port`, chặn non-ASCII target, bỏ `response.read()` trước `status == 200`, ghi chú `0.5s` per-op socket timeout), giữ `797/800` dòng và cập nhật `covered_sha256` (`sync_commit` bất biến). | `test_verify_patch.py`, `test_pep562_lazy_seams.py`, `compile_catalog.py --check` PASS |
+| **2. Rút Gọn 12 Profile A Harnesses & Dogfood** | [`run_verify_ai.py`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/harness/run_verify_ai.py) *(và 11 harness đồng cấp)*, [`test_verification_harness_dogfood.py`](../../../tests/governance/test_verification_harness_dogfood.py) | Chuyển cả 12 `poll_readiness` + helper dogfood sang thin lazy-import wrapper gọi `ccba_harness.verifier.poll_loopback_readiness`, mở rộng AST guard sang `verifier.py`, giảm ròng gần 300 dòng trùng lặp. | `12/12` chạy trực tiếp + dogfood dưới `HTTP_PROXY` lỗ đen PASS |
+| **3. Miễn Nhiễm Proxy `TelemetryStreamingBridge`** | [`streamer.py`](../../../packages/ccba-harness/src/ccba_harness/streamer.py#L31-L72), [`test_telemetry_streamer.py`](../../../tests/governance/test_telemetry_streamer.py), [`test_streamer_routing.py`](../../../packages/ccba-harness/tests/test_streamer_routing.py) | Thêm `_is_loopback_host` (`localhost` + `ipaddress.is_loopback` toàn dải `127.0.0.0/8` & `::1`), `_LoopbackOnlyRedirectHandler` chặn 302 từ loopback ra remote, và `_open_telemetry_request` cho `test_connection()` / `send_batch()`. | `test_telemetry_streamer.py` + `test_streamer_routing.py` PASS |
+
+### Đối Soát Góp Ý CodeRabbit Trên PR `#1004`
+
+| Comment ID | Tệp / Phạm Vi | Hành Động Xử Lý |
+| :---: | :--- | :--- |
+| `4796075091` | `verifier.py:729` | Bọc cả `urlsplit(url)` và `parsed.port` trong `try ... except ValueError` để trả `False` với `http://[::1/healthz`. |
+| `4796075097` | `verifier.py:783` | Chặn target non-ASCII (`not target.isascii()`) ngay trong `_parse_loopback_http_target` để không ném `UnicodeEncodeError`. |
+| `4796075105` | `verifier.py:785` | Bỏ `response.read()` trước `response.status == 200` (đóng socket tại `finally:`) và nêu rõ `0.5s` là per-operation socket timeout trong docstring. |
+| `4796075056` | `run_verify_*.py` (`12` tệp) & dogfood | Cập nhật docstring `poll_readiness` nêu rõ `0.5s per-operation socket timeout plus interval`. |
+| `4796075064` | `streamer.py:42` | Dùng `ipaddress.ip_address(...).is_loopback` kèm `localhost` (hỗ trợ cả `127.0.0.2`). |
+| `4796075073` | `streamer.py:44` | Thêm `_LoopbackOnlyRedirectHandler` chặn redirect từ loopback ra host non-loopback để không vượt proxy doanh nghiệp. |
+| `4796075082` | `streamer.py:364` | Bổ sung unit tests nội gói `packages/ccba-harness/tests/test_streamer_routing.py` (`RULE-09`) cho loopback, remote, 302 block và offline buffer. |
+| `4796075124` | `test_verify_patch.py:718` | Giữ socket `dead_port` mở trong khối `with` suốt lúc assert `poll_loopback_readiness(...) is False`. |
+| `IC_kwDOQzfV088AAAABuT-Drg` | PR `#1004` conversation | Thông báo tự động của CodeRabbit Autopilot (`Add Carrot credits or activate Agent usage billing to use Autofix`) — không phải góp ý mã nguồn cần sửa. |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Loopback Health Barrier Cho 12 Verify Harnesses & Dogfood Test (`PR #1001`)
+### `fix(ccba-harness)`: Chuyển Loopback Readiness Probe Sang `http.client.HTTPConnection` Khóa Loopback (Miễn Nhiễm `HTTP_PROXY`)
 
 > **Pull Request Đã Hợp Nhất:** [#1001](https://github.com/vvChu/ccba-agent-platform/pull/1001) (`9e7f221a`, `--squash --delete-branch`, hợp nhất `2026-12-04`) | **Branch:** `fix/verify-harness-loopback-http-probe` (`cc3cf652`, đã xóa local & remote) | **Follow-up Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (`C6`/`R3`/`R4`)
 >
@@ -7,9 +40,7 @@
 >
 > **Trạng thái chung:** ✅ **PR `#1001` MERGED (`--squash --delete-branch`), Explicit Ruff `13/13` PASS, Outside Check (`HTTP_PROXY=http://127.0.0.1:9`, gỡ `NO_PROXY`) `test_verification_harness_dogfood.py` `19 passed` (`0.79s`) & `12/12` `run_verify_*.py` PASS, `verify-patch --preset ci` `7/7` PASS, `run_harness_evals.py --all --ci-matrix` `4/4` PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 1001` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ)**
 
----
-
-## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1001`
+### Tổng Kết Thay Đổi Kỹ Thuật — PR `#1001`
 
 | Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
 | :--- | :--- | :--- | :---: |

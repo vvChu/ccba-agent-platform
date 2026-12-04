@@ -726,12 +726,12 @@ _LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 def _parse_loopback_http_target(url: str) -> tuple[str, int, str] | None:
     """Validate loopback HTTP readiness URL and extract (host, port, request_target)."""
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
     try:
+        parsed = urlsplit(url)
         parsed_port = parsed.port
     except ValueError:
         return None
+    host = (parsed.hostname or "").lower()
     port = 80 if parsed_port is None else parsed_port
     if (
         parsed.scheme != "http"
@@ -744,6 +744,8 @@ def _parse_loopback_http_target(url: str) -> tuple[str, int, str] | None:
     target = parsed.path or "/"
     if parsed.query:
         target = f"{target}?{parsed.query}"
+    if not target.isascii():
+        return None
     return host, port, target
 
 
@@ -757,12 +759,13 @@ def poll_loopback_readiness(
     Uses direct ``http.client.HTTPConnection`` restricted to ``http://`` loopback
     hosts (``127.0.0.1``, ``localhost``, ``::1``) without userinfo and ``port > 0``,
     bypassing ``HTTP_PROXY``/``HTTPS_PROXY``/``NO_PROXY`` and failing closed immediately
-    on non-loopback, malformed URLs, or ``InvalidURL``.
+    on non-loopback, malformed/non-ASCII URLs, or ``InvalidURL``.
 
     Note:
         Because the deadline is checked at the start of each loop iteration and each
-        probe uses a ``0.5s`` socket timeout followed by ``time.sleep(interval)``,
-        worst-case total wait may reach ``timeout_seconds + 0.5s + interval``.
+        probe uses a ``0.5s`` per-operation socket timeout plus ``time.sleep(interval)``,
+        slow response headers in ``getresponse()`` can extend a probe beyond
+        ``timeout_seconds + 0.5s + interval``.
 
     Args:
         url: Loopback HTTP readiness endpoint URL.
@@ -782,7 +785,6 @@ def poll_loopback_readiness(
         try:
             conn.request("GET", target)
             response = conn.getresponse()
-            response.read()
             if response.status == 200:
                 return True
         except InvalidURL:

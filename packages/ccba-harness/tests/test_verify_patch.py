@@ -704,6 +704,8 @@ def test_poll_loopback_readiness_fails_closed() -> None:
         "http://user:pass@127.0.0.1:8080/healthz",
         "http://127.0.0.1:0/healthz",
         "http://127.0.0.1:99999/healthz",
+        "http://[::1/healthz",
+        "http://127.0.0.1:8080/café",
         "http://127.0.0.1:8080/bad path",
         "http://127.0.0.1:8080/bad\x00path",
     )
@@ -715,10 +717,10 @@ def test_poll_loopback_readiness_fails_closed() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         dead_port = int(sock.getsockname()[1])
-    assert (
-        poll_loopback_readiness(
-            f"http://127.0.0.1:{dead_port}/healthz", timeout_seconds=0.1, interval=0.02
+        assert (
+            poll_loopback_readiness(
+                f"http://127.0.0.1:{dead_port}/healthz", timeout_seconds=0.1, interval=0.02
+            )
+            is False
         )
-        is False
-    )
     assert poll_loopback_readiness("http://127.0.0.1:8080/healthz", timeout_seconds=0.0) is False
