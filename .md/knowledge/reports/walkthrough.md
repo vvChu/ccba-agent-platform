@@ -1,9 +1,9 @@
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hợp Nhất Seam `poll_loopback_readiness` & Miễn Nhiễm Proxy `TelemetryStreamingBridge` (`PR #1004`)
 ## `refactor(ccba-harness)`: Gom 12 Profile A `poll_readiness` Về Public Deep Seam `verifier.poll_loopback_readiness` & Miễn Nhiễm `HTTP_PROXY` Cho Loopback Telemetry
 
-> **Pull Request:** [#1004](https://github.com/vvChu/ccba-agent-platform/pull/1004) (`--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`) | **Branch:** `refactor/issue-1002-consolidate-poll-readiness-seam` | **Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (follow-up `C6`/`R3`/`R4` từ PR `#1001`)
+> **Pull Request Đã Hợp Nhất:** [#1004](https://github.com/vvChu/ccba-agent-platform/pull/1004) (`d796db01`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`, hợp nhất `2026-12-04`) | **Branch:** `refactor/issue-1002-consolidate-poll-readiness-seam` (`61631e6e`, đã xóa local & remote) | **Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (Closed, follow-up `C6`/`R3`/`R4` từ PR `#1001`)
 >
-> **Trạng thái kiểm chứng:** ✅ **Explicit Ruff PASS, Blackhole Proxy (`HTTP_PROXY=http://127.0.0.1:9`, gỡ `NO_PROXY`) `12/12` `run_verify_*.py` & pytest suite PASS, `verify-patch --preset ci` `7/7` PASS, `run_harness_evals.py --all --ci-matrix` `4/4` PASS, `compile_catalog.py --check` `[OK]`, `check_dependency_contracts.py` (`575` files) PASS, TRIHT Cổng 0.1–0.3 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`)**
+> **Trạng thái kiểm chứng:** ✅ **PR `#1004` MERGED (`--merge --delete-branch`), `sync_commit` reachable, Explicit Ruff PASS, Blackhole Proxy (`HTTP_PROXY=http://127.0.0.1:9`, gỡ `NO_PROXY`) `12/12` `run_verify_*.py` & `66` pytest PASS, `verify-patch --preset ci` `7/7` PASS, `run_harness_evals.py --all --ci-matrix` `4/4` PASS, `compile_catalog.py --check` `[OK]`, `check_dependency_contracts.py` (`575` files) PASS, TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `664` root-tests), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 1004` Exit `0`, `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ)**
 
 ---
 
