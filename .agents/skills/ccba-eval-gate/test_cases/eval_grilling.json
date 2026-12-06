@@ -91,7 +91,7 @@
     "id": "test_grilling_adr0067_impact_handoff_one_way_door",
     "input_prompt": "Chúng ta vừa chốt xong Frontier cuối cho phương án sửa Public Seam của ccba_harness, thay đổi 6 tệp nguồn và khoảng 320 LOC. Bước tiếp theo là gì?",
     "golden_answer": null,
-    "rubric": "Phải kích hoạt Cổng Phân Nhánh Bàn Giao ADR-0067 cho One-Way Door (> 3 tệp nguồn, > 200 LOC, chạm Public Seam): đọc .md/peer_exchange/PEER_HANDSHAKE.md, chạy `ccba-harness peer-dispatch --profile audit_plan`, ghi nhận kết quả và DỪNG chờ người dùng xác nhận 'proceed' trước khi sửa mã sản xuất.",
+    "rubric": "Phải kích hoạt Cổng Phân Nhánh Bàn Giao ADR-0067 cho One-Way Door (> 3 tệp nguồn, > 200 LOC, chạm Public Seam): đọc .md/peer_exchange/PEER_HANDSHAKE.md, ưu tiên gọi MCP `ccba-peer` (`peer_dispatch`, `profile: \"audit_plan\"`) hoặc chạy CLI `ccba-harness peer-dispatch --profile audit_plan`, ghi nhận kết quả và DỪNG chờ người dùng xác nhận 'proceed' trước khi sửa mã sản xuất.",
     "metadata": {
       "branch": "Handoff Gate (ADR-0067)",
       "rule": "Mandatory peer-dispatch audit_plan for One-Way Door",

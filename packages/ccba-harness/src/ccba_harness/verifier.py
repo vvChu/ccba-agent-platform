@@ -35,6 +35,7 @@ SKILL_CONTRACT_TEST_PATHS: tuple[str, ...] = (
     "tests/governance/test_orchestrator_parity.py",
     "tests/governance/test_skill_taxonomy_and_gates.py",
     "tests/governance/test_workflow_script_parity.py",
+    "tests/governance/test_verification_harness_dogfood.py",
     "tests/test_upstream_workflows.py",
     "tests/test_create_pr_workflow.py",
     "tests/test_agent_execution_guardrails.py",
