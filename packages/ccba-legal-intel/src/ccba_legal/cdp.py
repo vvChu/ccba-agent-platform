@@ -14,7 +14,6 @@ import requests
 import websocket
 
 from ccba_legal.alert_handler import TelegramAlertHandler
-from ccba_legal.crawler.selectors import TVPLSelectors
 from ccba_legal.session import (
     DEFAULT_DOWNLOAD_MAX_TIMEOUT as DEFAULT_DOWNLOAD_MAX_TIMEOUT,
 )
@@ -494,8 +493,10 @@ class ChromeCDP:
 
     def handle_login(self) -> bool:
         """Detect login popup, fill in credentials, submit, handle multi-session warning, and return True if login was attempted."""
+        from ccba_legal.crawler.selectors import TVPLSelectors
+
         try:
-            username, password = get_tvpl_credentials()
+            creds = get_tvpl_credentials()
         except OSError as e:
             print(f"  [Login] {e}")
             return False
@@ -505,8 +506,8 @@ class ChromeCDP:
         (() => {{
             {inputs_js}
             if (user && pass && login_btn) {{
-                user.value = "__USERNAME__";
-                pass.value = "__PASSWORD__";
+                user.value = {json.dumps(creds[0])};
+                pass.value = {json.dumps(creds[1])};
                 user.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 user.dispatchEvent(new Event('change', {{ bubbles: true }}));
                 pass.dispatchEvent(new Event('input', {{ bubbles: true }}));
@@ -516,7 +517,7 @@ class ChromeCDP:
             }}
             return "Inputs not found";
         }})()
-        """.replace("__USERNAME__", username).replace("__PASSWORD__", password)
+        """
         res = self.evaluate_js(js)
         if "Attempted login" in str(res):
             print("  [Login] Found login popup, autofilling credentials and submitting...")
