@@ -528,7 +528,8 @@ def test_skill_contract_ssot_paths_exist_on_hub() -> None:
     from ccba_harness.verifier import SKILL_CONTRACT_TEST_PATHS
 
     hub_root = Path(__file__).resolve().parents[3]
-    assert len(SKILL_CONTRACT_TEST_PATHS) == 10
+    assert len(SKILL_CONTRACT_TEST_PATHS) == 11
+    assert "tests/governance/test_verification_harness_dogfood.py" in SKILL_CONTRACT_TEST_PATHS
     for rel_path in SKILL_CONTRACT_TEST_PATHS:
         assert (hub_root / rel_path).is_file(), f"Missing SSOT contract test: {rel_path}"
 

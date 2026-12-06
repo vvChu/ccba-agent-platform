@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.fast, pytest.mark.unit]
 def test_collect_verify_harness_targets_maps_all_skill_contract_paths(
     tmp_path: Path, modified_rel: str
 ) -> None:
-    """Verify skill, docs, and AGENTS.md edits trigger all 10 SSOT skill contract tests."""
+    """Verify skill, docs, and AGENTS.md edits trigger all 11 SSOT skill contract tests."""
     targets = _collect_verify_harness_targets(tmp_path, {tmp_path / modified_rel})
     for expected in SKILL_CONTRACT_TEST_PATHS:
         assert expected in targets
