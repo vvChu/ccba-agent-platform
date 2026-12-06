@@ -12,354 +12,72 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-AgentIdentity = Literal["antigravity", "grok"]
-PeerExecutionProfile = Literal[
-    "audit_plan",
-    "agentic_code",
-    "patch_fast",
-    "code_review",
-    "arch_audit",
-    "audit_direct",
-    "deep_spec_audit",
-    "signoff_diff",
-]
-ModelTier = Literal["local", "gateway", "cloud"]
-RequestType = Literal[
-    "review",
-    "implement",
-    "verify",
-    "consult",
-    "research",
-    "audit",
-    "incident",
-    "discuss",
-    "plan",
-]
-VerdictType = Literal[
-    "APPROVE",
-    "APPROVE_WITH_CONDITIONS",
-    "APPROVE_WITH_RESERVATIONS",
-    "APPROVE_PLAN",
-    "REVISE_PLAN",
-    "REJECT_PLAN",
-    "REJECT",
-    "FINAL_ACCEPT",
-    "GATE_PASS",
-    "GATE_FAIL",
-    "HANDOFF",
-]
-EffortType = Literal["XS", "S", "M", "L", "XL"]
-CostMode = Literal["exact", "estimated", "unknown"]
-
-VERDICT_LATTICE_RANK: dict[VerdictType, int] = {
-    "REJECT": 100,
-    "REJECT_PLAN": 95,
-    "GATE_FAIL": 90,
-    "REVISE_PLAN": 80,
-    "HANDOFF": 70,
-    "APPROVE_WITH_CONDITIONS": 60,
-    "APPROVE_WITH_RESERVATIONS": 55,
-    "APPROVE_PLAN": 40,
-    "FINAL_ACCEPT": 35,
-    "GATE_PASS": 30,
-    "APPROVE": 20,
-}
-
-DEFAULT_PRIMARY_AUDITOR_MODEL = "grok-4.7"  # ccba:allow-raw-model
-DEFAULT_FALLBACK_AUDITOR_MODEL = "claude-opus-5-5-high"  # ccba:allow-raw-model
-
-TIER_DEFAULT_MODELS: dict[str, str] = {
-    "local": "qwen-local",  # ccba:allow-raw-model
-    "gateway": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
-    "cloud": "grok-4.7",  # ccba:allow-raw-model
-}
-
-READ_ONLY_DISALLOW_LIST: list[str] = [
-    "Agent",
-    "run_terminal_command",
-    "search_replace",
-    "write_file",
-    "write",
-    "spawn_subagent",
-    "search_tool",
-    "use_tool",
-    "image_gen",
-    "image_edit",
-    "image_to_video",
-    "reference_to_video",
-]
-DEFAULT_GROK_SPEC: dict[str, Any] = {
-    "model": DEFAULT_PRIMARY_AUDITOR_MODEL,
-    "fallback_model": DEFAULT_FALLBACK_AUDITOR_MODEL,
-    "max_turns": 9,
-    "tools": ["read_file", "grep", "list_dir"],
-    "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-    "deny": ["Bash", "Write", "Edit", "WebFetch"],
-    "disable_web_search": True,
-    "verbatim": True,
-    "reasoning_effort": "xhigh",
-    "timeout": 600.0,
-}
-
-NO_TOOLS_DISALLOW_LIST: list[str] = [
-    "read_file",
-    "grep",
-    "list_dir",
-    "glob",
-    "bash",
-    "run_terminal_command",
-    "edit_file",
-    "search_replace",
-    "write_file",
-    "write",
-    "spawn_subagent",
-    "todo_write",
-    "monitor",
-    "search_tool",
-    "use_tool",
-    "workflow",
-    "enter_plan_mode",
-    "exit_plan_mode",
-    "ask_user_question",
-    "send_feedback",
-    "web_fetch",
-    "image_gen",
-    "image_edit",
-    "image_to_video",
-    "reference_to_video",
-]
-
-VERDICT_RESERVE_TURNS: int = 2
-
-BOUNDED_TOOL_BUDGET_PROMPT: str = (
-    "You have read-only tools (read_file, grep, list_dir) to inspect cross-file invariants, "
-    "AST structures, and linters. Batch multiple parallel read_file/grep calls in the same turn "
-    "(target 3-5 files per turn to finish exploration in 4-5 tool turns), and rely on supplied file:line anchors first. "
-    "Budget your tool usage strictly: complete repository exploration "
-    f"with at least {VERDICT_RESERVE_TURNS} turns remaining before max_turns (if max_turns is reached, "
-    "an intentional 2-phase Explore-Then-Synthesize turn will collect your final verdict), "
-    "and in your final synthesis turn (containing zero tool calls) emit your complete YAML "
-    "frontmatter verdict enclosed in '---' with risk_score as an integer 1..5 and conditions "
-    "items containing id, description, and blocking."
+from ._peer_profiles import (
+    _VERDICT_ALIASES,
+    AUDIT_BASE_SYSTEM_PROMPT,
+    BOUNDED_TOOL_BUDGET_PROMPT,
+    CODE_REVIEW_SYSTEM_PROMPT,
+    DEFAULT_FALLBACK_AUDITOR_MODEL,
+    DEFAULT_GROK_SPEC,
+    DEFAULT_PRIMARY_AUDITOR_MODEL,
+    NO_TOOLS_DISALLOW_LIST,
+    PROFILE_SPECS,
+    READ_ONLY_DISALLOW_LIST,
+    SYNTHESIS_FALLBACK_PROMPT,
+    TIER_DEFAULT_MODELS,
+    VERDICT_LATTICE_RANK,
+    VERDICT_RESERVE_TURNS,
+    AgentIdentity,
+    CostMode,
+    EffortType,
+    ModelTier,
+    PeerExecutionProfile,
+    RequestType,
+    VerdictType,
 )
 
-AUDIT_BASE_SYSTEM_PROMPT: str = (
-    "You are an expert software, architecture, and specification peer auditor. "
-    "In your final synthesis turn (containing zero tool calls), start your response with YAML frontmatter "
-    "enclosed in '---' containing request_id, verdict "
-    "(APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
-    "risk_score (integer 1..5), conditions (list of {id, description, blocking}), and summary, "
-    "followed by your structured audit findings. "
-    "Double-quote YAML string values containing ': ' or backslashes. "
-    "Mark a condition blocking: true ONLY for 4 real defect classes: (1) logic or data-contract error, "
-    "(2) security, data-loss, or PII leak, (3) CI/linter/OS compatibility breakage, or "
-    "(4) false codebase assumption; style polish, optional hardening, or out-of-scope suggestions "
-    "MUST use blocking: false. "
-    "Within those 4 classes, keep prose and YAML consistent: set blocking: true when another review pass is genuinely required before proceeding (e.g., missing safe rollback/cutover steps, broken AuthZ/security boundaries, or contradicting a core plan invariant); "
-    "if a minor 1-3 line mechanical fix is safe to verify in PR code review without another plan pass, set blocking: false. "
-    "Do not attempt to write files to disk or fabricate telemetry.session_id; "
-    "the harness saves your stdout to output_path and stamps real session telemetry automatically. "
-    + BOUNDED_TOOL_BUDGET_PROMPT
-)
-
-SYNTHESIS_FALLBACK_PROMPT: str = (
-    "You are synthesizing the final peer audit verdict from evidence already gathered in this session. "
-    "Emit zero tool calls. Start your response with YAML frontmatter enclosed in '---' containing "
-    "request_id, verdict (APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
-    "risk_score (integer 1..5), conditions (list of items with id, description, and blocking), and summary, "
-    "followed by your structured findings. "
-    "Double-quote YAML string values containing ': ' or backslashes. "
-    "Do not attempt to write files to disk or fabricate telemetry.session_id; "
-    "the harness saves your stdout to output_path and stamps real session telemetry automatically."
-)
-
-PROFILE_SPECS: dict[str, dict[str, Any]] = {
-    "audit_plan": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": [
-            "claude-opus-5-5-high",
-            "gemini-4-carbon-high",
-            "qwen-local",
-        ],  # ccba:allow-raw-model
-        "max_turns": 9,
-        "tools": ["read_file", "grep", "list_dir"],
-        "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-        "deny": ["Bash", "Write", "Edit", "WebFetch"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": "xhigh",
-        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
-        "timeout": 900.0,
-    },
-    "agentic_code": {
-        "model": "claude-sonnet-5-5-high",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": ["claude-opus-5-5-high", "local-coder"],  # ccba:allow-raw-model
-        "max_turns": 8,
-        "tools": ["read_file", "search_replace", "list_dir"],
-        "disallowed_tools": [
-            "spawn_subagent",
-            "run_terminal_command",
-            "image_gen",
-            "image_edit",
-            "image_to_video",
-            "reference_to_video",
-        ],
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": "high",
-        "timeout": 600.0,
-    },
-    "patch_fast": {
-        "model": "qwen-local",  # ccba:allow-raw-model
-        "fallback_model": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
-        "fallback_models": ["gemini-4-neon-xhigh", "claude-sonnet-5-5"],  # ccba:allow-raw-model
-        "max_turns": 1,
-        "tools": None,
-        "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": None,
-        "timeout": 120.0,
-        "deny": ["*"],
-        "system_prompt": (
-            "You are a pure JSON and markdown patch generator. "
-            "You MUST start your response with YAML frontmatter enclosed in --- containing request_id, verdict: HANDOFF, and summary, "
-            "followed directly by a ```json block containing the AnchorPatchPayload. "
-            "DO NOT chat, DO NOT explain, DO NOT output introductory prose. "
-            "Respond immediately with the required formatted blocks."
-        ),
-    },
-    "code_review": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": [
-            "claude-opus-5-5-high",
-            "gemini-4-hydrogen-xhigh",
-            "local-coder",
-        ],  # ccba:allow-raw-model
-        "max_turns": 8,
-        "tools": ["read_file", "grep", "list_dir"],
-        "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-        "deny": ["Bash", "Write", "Edit", "WebFetch"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": "high",
-        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
-        "timeout": 600.0,
-    },
-    "arch_audit": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": [
-            "claude-opus-5-5-high",
-            "gemini-4-carbon-high",
-            "qwen-local",
-        ],  # ccba:allow-raw-model
-        "max_turns": 8,
-        "tools": ["read_file", "grep", "list_dir"],
-        "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-        "deny": ["Bash", "Write", "Edit", "WebFetch"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": "xhigh",
-        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
-        "timeout": 600.0,
-    },
-    "audit_direct": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": [
-            "claude-opus-5-5-high",
-            "gemini-4-neon-xhigh",
-            "local-coder",
-        ],  # ccba:allow-raw-model
-        "max_turns": 3,
-        "tools": None,
-        "disallowed_tools": list(NO_TOOLS_DISALLOW_LIST),
-        "deny": ["*"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "reasoning_effort": "high",
-        "system_prompt": (
-            "You are an expert software and system architecture auditor. Start your response "
-            "immediately with YAML frontmatter enclosed in '---' containing request_id, verdict "
-            "(APPROVE | APPROVE_WITH_CONDITIONS | REVISE_PLAN | REJECT | HANDOFF), risk_score (integer 1..5), "
-            "conditions (list of {id, description, blocking}), and summary, followed by your architectural audit findings. "
-            "All tools (including local read_file, grep, list_dir, and bash) are disabled in this profile; "
-            "rely strictly on the code excerpts and context supplied in the prompt and do NOT output a preamble "
-            "stating that you will read files."
-        ),
-        "timeout": 120.0,
-    },
-    "deep_spec_audit": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": ["claude-opus-5-5-high", "gemini-4-carbon-high"],  # ccba:allow-raw-model
-        "max_turns": 25,
-        "tools": ["read_file", "grep", "list_dir"],
-        "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-        "deny": ["Bash", "Write", "Edit", "WebFetch"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "output_format": "json",
-        "reasoning_effort": "xhigh",
-        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
-        "timeout": 900.0,
-    },
-    "signoff_diff": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": [
-            "claude-opus-5-5-high",
-            "gemini-4-carbon-high",
-            "gemini-4-hydrogen-xhigh",
-            "local-coder",
-        ],  # ccba:allow-raw-model
-        "max_turns": 8,
-        "tools": ["read_file", "grep", "list_dir"],
-        "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
-        "deny": ["Bash", "Write", "Edit", "WebFetch"],
-        "disable_web_search": True,
-        "verbatim": True,
-        "fork_session": True,
-        "output_format": "json",
-        "reasoning_effort": "high",
-        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
-        "timeout": 600.0,
-    },
-}
-
-_VERDICT_ALIASES: dict[str, str] = {
-    "CONDITIONAL_APPROVAL": "APPROVE_WITH_CONDITIONS",
-    "CONDITIONAL_APPROVE": "APPROVE_WITH_CONDITIONS",
-    "APPROVE_CONDITIONAL": "APPROVE_WITH_CONDITIONS",
-    "APPROVED_WITH_CONDITIONS": "APPROVE_WITH_CONDITIONS",
-    "APPROVED_WITH_RESERVATIONS": "APPROVE_WITH_RESERVATIONS",
-    "APPROVED": "APPROVE",
-    "APPROVED_PLAN": "APPROVE_PLAN",
-    "IMPLEMENTATION_READY": "APPROVE",
-    "PLAN_SUBMITTED": "APPROVE_PLAN",
-    "REJECTED": "REJECT",
-    "REJECTED_PLAN": "REJECT_PLAN",
-    "REVISE": "REVISE_PLAN",
-    "REVISE_IMPL": "REVISE_PLAN",
-    "REVISE_CODE": "REVISE_PLAN",
-    "NEEDS_REVISION": "REVISE_PLAN",
-    "REQUEST_CHANGES": "REVISE_PLAN",
-    "CHANGES_REQUESTED": "REVISE_PLAN",
-    "CONDITIONAL": "APPROVE_WITH_CONDITIONS",
-    "CONDITIONAL_PASS": "APPROVE_WITH_CONDITIONS",
-    "ACCEPTED_WITH_REVISED_CONDITIONS": "APPROVE_WITH_CONDITIONS",
-    "PASS": "GATE_PASS",
-    "FAIL": "GATE_FAIL",
-    "APPROVE_CODE": "FINAL_ACCEPT",
-    "CONDITIONAL_GO": "APPROVE_WITH_CONDITIONS",
-    "APPROVE_WITH_CORRECTIONS": "APPROVE_WITH_CONDITIONS",
-}
+__all__ = [
+    "AUDIT_BASE_SYSTEM_PROMPT",
+    "AgentIdentity",
+    "BOUNDED_TOOL_BUDGET_PROMPT",
+    "CODE_REVIEW_SYSTEM_PROMPT",
+    "CostMode",
+    "DEFAULT_FALLBACK_AUDITOR_MODEL",
+    "DEFAULT_GROK_SPEC",
+    "DEFAULT_PRIMARY_AUDITOR_MODEL",
+    "EffortType",
+    "ModelTier",
+    "NO_TOOLS_DISALLOW_LIST",
+    "PROFILE_SPECS",
+    "PeerExecutionProfile",
+    "READ_ONLY_DISALLOW_LIST",
+    "RequestType",
+    "SYNTHESIS_FALLBACK_PROMPT",
+    "TIER_DEFAULT_MODELS",
+    "VERDICT_LATTICE_RANK",
+    "VERDICT_RESERVE_TURNS",
+    "VerdictType",
+    "_VERDICT_ALIASES",
+    "_build_synthesis_opts",
+    "_fallback_phase_prompt_from_envelope",
+    "_is_preamble_only_chat_tail",
+    "_parse_event_timestamp",
+    "_poll_grok_process_with_watchdog",
+    "_recover_verdict_from_chat_history",
+    "_resolve_grok_profile_options",
+    "_resolve_phase_system_prompt",
+    "_resolve_profile_tool_policy",
+    "_resolve_target_models",
+    "_should_abort_liveness_state",
+    "_terminate_proc_tree",
+    "_unwrap_and_recover_stdout",
+    "_unwrap_grok_json_stdout",
+    "inspect_session_liveness",
+    "is_max_turns_exhausted",
+    "write_synthesis_prompt_file",
+]
 
 
 def _unwrap_grok_json_stdout(stdout_text: str) -> tuple[str, str | None, bool]:
@@ -722,8 +440,83 @@ def _resolve_target_models(
     return targets
 
 
+def _fallback_phase_prompt_from_envelope(env: Any, prompt_path: Path | None) -> str:
+    """Selects AUDIT_BASE vs CODE_REVIEW prompt from envelope metadata when lineage is missing."""
+    from ._peer_telemetry import _has_plan_phase_token  # noqa: PLC0415
+
+    if env is None:
+        return AUDIT_BASE_SYSTEM_PROMPT
+    req_type = str(getattr(env, "request_type", "") or "").strip().lower()
+    if req_type not in ("review", "verify", "audit", "implement"):
+        return AUDIT_BASE_SYSTEM_PROMPT
+    is_plan = _has_plan_phase_token(
+        str(getattr(env, "request_id", "") or ""),
+        str(getattr(env, "output_path", "") or ""),
+        prompt_path.name if prompt_path is not None else "",
+    )
+    return AUDIT_BASE_SYSTEM_PROMPT if is_plan else CODE_REVIEW_SYSTEM_PROMPT
+
+
+def _build_prior_session_index(envelope: Any, prompt_path: Path) -> dict[str, tuple[Any, Any, str]]:
+    """Collects prior session verdicts in prompt_path.parent once per dispatch."""
+    from ._peer_telemetry import _collect_prior_verdict_sessions, _parse_iso_ts  # noqa: PLC0415
+
+    p_iso = _parse_iso_ts(getattr(envelope, "timestamp", None)) if envelope else None
+    p_mtime = prompt_path.stat().st_mtime if prompt_path.is_file() else time.time()
+    out_name = Path(str(getattr(envelope, "output_path", "") or "")).name
+    prompts_by_req, verdicts = _collect_prior_verdict_sessions(
+        prompt_path.parent, str(getattr(envelope, "request_id", "") or ""), out_name, p_iso, p_mtime
+    )
+    return {sid: (prompts_by_req.get(v.request_id), v, v_name) for _, _, v_name, v, sid in verdicts}
+
+
+def _resolve_phase_system_prompt(
+    eff_resume: str | None,
+    envelope: Any,
+    prompt_path: Path | None,
+    *,
+    default_prompt: str = AUDIT_BASE_SYSTEM_PROMPT,
+    fallback_on_missing_lineage: bool = True,
+) -> str:
+    """Resolves AUDIT_BASE vs CODE_REVIEW system prompt via prior session lineage (COND-01/06/07/08)."""
+    top_env = envelope
+    if eff_resume and prompt_path is not None:
+        from ._peer_telemetry import _CODE_AUDIT_PROFILES, _is_prior_plan_session  # noqa: PLC0415
+
+        by_sid = _build_prior_session_index(envelope, prompt_path)
+        cur_sid: str | None = str(eff_resume).strip()
+        visited: set[str] = set()
+        while cur_sid and cur_sid not in visited and cur_sid in by_sid:
+            visited.add(cur_sid)
+            p_env, p_verdict, p_vname = by_sid[cur_sid]
+            p_prof = getattr(p_env, "profile", None) if p_env is not None else None
+            if p_prof in _CODE_AUDIT_PROFILES:
+                return CODE_REVIEW_SYSTEM_PROMPT
+            next_sid = getattr(p_env, "resume_session_id", None) if p_env is not None else None
+            if p_prof == "signoff_diff":
+                top_env = p_env or top_env
+                if next_sid:
+                    cur_sid = str(next_sid).strip()
+                    continue
+                break
+            if _is_prior_plan_session(p_env, p_verdict, p_vname):
+                return AUDIT_BASE_SYSTEM_PROMPT
+            top_env = p_env or top_env
+            cur_sid = str(next_sid).strip() if next_sid else None
+    if not fallback_on_missing_lineage:
+        return default_prompt
+    return _fallback_phase_prompt_from_envelope(
+        top_env, prompt_path if top_env is envelope else None
+    )
+
+
 def _resolve_profile_tool_policy(
-    spec: dict[str, Any], no_tools: bool, eff_resume: str | None
+    spec: dict[str, Any],
+    no_tools: bool,
+    eff_resume: str | None,
+    *,
+    lineage_prompt: str | None = None,
+    is_signoff: bool = False,
 ) -> tuple[Any, Any, Any, Any]:
     """Resolves tool allow/deny lists and system prompt for a profile invocation."""
     tools, disallowed, deny = spec.get("tools"), spec.get("disallowed_tools"), spec.get("deny")
@@ -735,9 +528,57 @@ def _resolve_profile_tool_policy(
             ["read_file", "grep", "list_dir"],
             list(READ_ONLY_DISALLOW_LIST),
             ["Bash", "Write", "Edit", "WebFetch"],
-            AUDIT_BASE_SYSTEM_PROMPT,
+            lineage_prompt or AUDIT_BASE_SYSTEM_PROMPT,
         )
+    if is_signoff and sys_prompt == AUDIT_BASE_SYSTEM_PROMPT and lineage_prompt:
+        sys_prompt = lineage_prompt
     return tools, disallowed, deny, sys_prompt
+
+
+def _resolve_lineage_prompt_for_profile(
+    spec: dict[str, Any],
+    effective_profile: str | None,
+    eff_resume: str | None,
+    envelope: Any,
+    prompt_path: Path | None,
+    no_tools: bool,
+) -> tuple[bool, str | None]:
+    """Computes lineage-aware system prompt override once for signoff_diff or resumed no-tools."""
+    is_signoff = effective_profile == "signoff_diff" or spec is PROFILE_SPECS.get("signoff_diff")
+    if is_signoff:
+        return True, _resolve_phase_system_prompt(
+            eff_resume, envelope, prompt_path, fallback_on_missing_lineage=True
+        )
+    if eff_resume and not no_tools and spec.get("tools") is None and spec.get("deny") == ["*"]:
+        return False, _resolve_phase_system_prompt(
+            eff_resume, envelope, prompt_path, fallback_on_missing_lineage=False
+        )
+    return False, None
+
+
+def _resolve_turns_and_fork(
+    spec: dict[str, Any],
+    envelope: Any,
+    max_turns: int | None,
+    fork_session: bool | None,
+    no_tools: bool,
+) -> tuple[Any, bool]:
+    """Resolves effective max_turns and fork_session with envelope/no-tools defaults."""
+    env_turns = envelope.max_turns if envelope is not None else None
+    eff_turns = (
+        max_turns
+        if max_turns is not None
+        else (env_turns if env_turns is not None else spec.get("max_turns"))
+    )
+    if no_tools and max_turns is None and (eff_turns is None or eff_turns > 3):
+        eff_turns = 3
+    env_fork = envelope.fork_session if envelope is not None else None
+    eff_fork = (
+        fork_session
+        if fork_session is not None
+        else (env_fork if env_fork is not None else bool(spec.get("fork_session", False)))
+    )
+    return eff_turns, bool(eff_fork)
 
 
 def _resolve_grok_profile_options(
@@ -755,23 +596,15 @@ def _resolve_grok_profile_options(
     """Resolves effective CLI options from profile spec, prompt envelope, and caller overrides."""
     from ._peer_telemetry import _resolve_effective_resume_session
 
-    env_turns = envelope.max_turns if envelope is not None else None
-    eff_turns = (
-        max_turns
-        if max_turns is not None
-        else (env_turns if env_turns is not None else spec.get("max_turns"))
-    )
-    if no_tools and max_turns is None and (eff_turns is None or eff_turns > 3):
-        eff_turns = 3
+    eff_turns, eff_fork = _resolve_turns_and_fork(spec, envelope, max_turns, fork_session, no_tools)
     eff_resume = _resolve_effective_resume_session(
         resume_session_id, envelope, prompt_path, effective_profile=effective_profile
     )
-    tools, disallowed, deny, sys_prompt = _resolve_profile_tool_policy(spec, no_tools, eff_resume)
-    env_fork = envelope.fork_session if envelope is not None else None
-    eff_fork = (
-        fork_session
-        if fork_session is not None
-        else (env_fork if env_fork is not None else bool(spec.get("fork_session", False)))
+    is_signoff, lineage_prompt = _resolve_lineage_prompt_for_profile(
+        spec, effective_profile, eff_resume, envelope, prompt_path, no_tools
+    )
+    tools, disallowed, deny, sys_prompt = _resolve_profile_tool_policy(
+        spec, no_tools, eff_resume, lineage_prompt=lineage_prompt, is_signoff=is_signoff
     )
     return {
         "max_turns": eff_turns,

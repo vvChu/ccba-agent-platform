@@ -25,7 +25,7 @@ from ._peer_models import (
     parse_verdict_from_md,
     resolve_spoke_slug_from_path,
 )
-from ._peer_watchdog import CostMode
+from ._peer_profiles import CostMode
 
 _STAGE_PREFIX_RE = re.compile(
     r"^(?:final[-_])?(?:signoff|acceptance|review[-_]plan|review[-_]walkthrough|review|discuss|plan|arch[-_]audit|arch|audit)[-_]+",
