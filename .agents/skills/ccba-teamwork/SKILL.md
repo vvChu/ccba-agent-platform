@@ -104,7 +104,7 @@ Orchestrator làm rõ yêu cầu với kỹ sư:
 6. **Phản biện Kiến trúc Ngang hàng Grok CLI (Peer Architecture Audit — ADR-0063..0067):**
    - Đối với các chiến dịch quy mô lớn hoặc tác động rộng, trước khi sinh team sheet, Orchestrator có thể dispatch Grok CLI để thẩm định tính khả thi của việc phân rã seam và ranh giới Non-Goals.
    - Soạn thảo `.md/peer_exchange/prompt_grok_plan_<project>.md` (kèm `conversation_id`, `task_id`, `spoke_name`, `tags`, `request_type: "plan"`, `profile: "arch_audit"`).
-   - Chạy lệnh CLI thực tế: `ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_plan_<project>.md --profile arch_audit`.
+   - Gọi MCP `ccba-peer` (`peer_dispatch`, `profile: "arch_audit"`) hoặc CLI `ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_plan_<project>.md --profile arch_audit`.
 
 ---
 
@@ -190,10 +190,9 @@ Auditor hoặc Orchestrator thực hiện chuỗi kiểm định tự động:
    python scripts/governance/compile_catalog.py
    ```
 5. **Thẩm Định Độc Lập Hậu Hợp Nhất qua Grok CLI (Tùy chọn cho Epic/Migration lớn):**
-   - Khi chiến dịch có tác động diện rộng (Monorepo-wide hoặc Spoke-affecting), Orchestrator dispatch Grok CLI để kiểm toán lần cuối:
+   - Khi tác động diện rộng, ưu tiên MCP `ccba-peer` (`peer_dispatch`, `profile: "arch_audit"`) hoặc fallback CLI:
      ```bash
      ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_audit_<project>.md --profile arch_audit
-     ccba-harness peer-watch --once --dir .md/peer_exchange
      ```
    - Áp dụng Ma Trận Phân Loại 3 Nhãn (§20.3): `[ADOPT_AS_IS]`, `[ADOPT_ADAPTED]`, `[REBUT_WITH_EVIDENCE]` trước khi chuyển sang bước nghiệm thu.
 6. **Cập nhật trạng thái:** Cập nhật `team_sheet.md` sang `COMPLETED` và tóm tắt nghiệm thu cho người dùng.
