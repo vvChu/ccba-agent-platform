@@ -19,7 +19,7 @@ metadata:
   version: 1.0.5
 sync_commit: "d73456c4aaf39784d81ff3915e527c56c1c4a4e2"
 covered_sha256:
-  .agents/skills/ccba-grilling/SKILL.md: "426ef8828e31ad7c03ed04219e31f80b4cd93ee0361c2a666500d76abf71c0a1"
+  .agents/skills/ccba-grilling/SKILL.md: "95cf9b640da9364ea0eee44810e0cf47ad7e8f93a047329f9b0dbd477e76131f"
   .agents/skills/ccba-grilling/references/to-questionnaire.md: "0536d172206fcfd908e9b1c5b8223b927476fd5ab616ac50812bc0bccbc076e8"
   .agents/skills/ccba-grilling/references/workflow_looping.md: "69b935a69dc71e6495e7d62ba3af64e336b18689a1273cb4cee6eb1a28da0723"
   scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
