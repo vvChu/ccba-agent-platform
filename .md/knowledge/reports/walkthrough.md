@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bổ Sung `test_verification_harness_dogfood.py` Vào `--preset skill` & Mở Rộng Rubric `eval_grilling.json` (`PR #1009`)
-## `feat(ccba-harness)`: Bổ Sung `dogfood` Vào `SKILL_CONTRACT_TEST_PATHS`, Cập Nhật `verify-ccba-harness` & Mở Rộng Rubric `eval_grilling.json:94`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Cứng Hóa `CookieVault`, Human Takeover & Cache-First CDP (`PR #1012`, `PR #1015`)
+## `feat(legal-intel)` + `docs(knowledge)`: Mã Hóa `CookieVault` Ngoài Cây Git, Human Takeover Cloudflare, Cache-First Sidecar & Retrospective Mục 88
+
+> **Pull Requests Đã Hợp Nhất:** [#1012](https://github.com/vvChu/ccba-agent-platform/pull/1012) (`de91b3e4`, `--squash`, `8/8` CI PASS, hợp nhất `2026-12-06`) & [#1015](https://github.com/vvChu/ccba-agent-platform/pull/1015) (`fa82884c`, `--squash`, `8/8` CI PASS, hợp nhất `2026-12-06`) | **Branches:** `feat/legal-crawler-session-hardening` (`96681ca4`, đã xóa) & `docs/session-retrospective-m88-legal-hardening` (`f468c40c`, đã xóa) | **Base:** `43542146` $\to$ `fa82884c`
+>
+> **Hồ Sơ Kiểm Toán:** Live MCP `ccba-peer` (`peer_dispatch`, `grok-4.7`): Pass 1 `code_review` (`e6240cef`, `APPROVE_WITH_CONDITIONS`, `0` blocking, `3` advisory đã vá tại `96681ca4`) $\to$ Pass 2 `signoff_diff` (`ad61727e`, `` `.md/peer_exchange/grok_review_pr1012_legal_session_hardening_signoff.md` ``, **`APPROVE`**, Risk `1/5`, `0` blocking, `0` advisory)
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1012` & `#1015` MERGED (`--squash`), TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `664 passed, 1 skipped` root-tests), `test_crawler_session_hardening.py` `10/10` PASS, `verify-patch --preset code` (`4/4`) & `--preset skill` (`4/4`) PASS, `sanitize_review_diff.py --check` PASS (`0` secrets), `check_dependency_contracts.py` (`575` files) PASS, `compile_catalog.py --check` `[OK]`, `validate_skills.py --enforce-gpi` (`77/77`) PASS, `wiki_health_linter.py` PASS, `compact_session_learnings.py --check` (`9.97 KB / 10.0 KB`) PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`)**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1012` & `#1015`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. `CookieVault` AEAD & `0o600`** | [`session.py`](../../../packages/ccba-legal-intel/src/ccba_legal/session.py#L38-L289) | Chuyển vault mặc định sang `${XDG_STATE_HOME:-~/.local/state}/ccba-legal/cookies.enc` (`0o700` dir / `0o600` ghi tạm nguyên tử `_write_private_bytes`), mã hóa `Fernet` 2 tầng (`CCBA_CV1:` PBKDF2-SHA256 hoặc `CCBA_CVL:` local `vault.key`), fail-safe `[]` với plaintext/sai khóa, và thêm `restore_cookies_to_cdp()` kèm `_sanitize_cdp_cookie()` (loại `expires <= 0` / thiếu scope). | `test_crawler_session_hardening.py` (`4/4` vault tests) & `mypy` PASS |
+| **2. Human Takeover Cloudflare** | [`cdp.py`](../../../packages/ccba-legal-intel/src/ccba_legal/cdp.py#L37-L64), [`handle_cloudflare`](../../../packages/ccba-legal-intel/src/ccba_legal/cdp.py#L312-L358) | Xóa hoàn toàn `Input.dispatchMouseEvent` lên Turnstile; headless fail-fast `ChromeCDPError`; local `Page.bringToFront` + cảnh báo `TelegramAlertHandler` dedup `60s` (`_LAST_CF_ALERT_TS` chỉ cập nhật khi `send_alert` trả `True`); chỉ thoát vòng chờ khi `evaluate_js(...) is False` (không thoát nhầm trên `None` timeout). | `test_crawler_session_hardening.py` (`3/3` takeover tests) PASS |
+| **3. Cache-First & Lifecycle Wiring** | [`providers.py`](../../../packages/ccba-legal-intel/src/ccba_legal/crawler/providers.py#L182-L366), [`engine.py`](../../../packages/ccba-legal-intel/src/ccba_legal/crawler/engine.py#L69-L71) | Kiểm tra `metadata.json` (`cache_complete: True`, đủ cả `docx_path` + `pdf_path` và khớp `url` khi tra bằng URL) trước khi mở `ChromeCDP`; truyền `cookie_vault` từ `TVPLCrawler` xuống `TVPLVIPDocProvider`; restore cookie trước form login (`json.dumps` escaping) và lưu lại cookie sau xác thực VIP/download. | `test_crawler_session_hardening.py` (`3/3` provider/facade tests) & `ccba-legal-intel` suite PASS |
+| **4. Retrospective Mục 88 & `RULE-5.3`** | [`session_learnings.md`](../session_learnings.md), [`session_learnings_history.md`](../archive/session_learnings_history.md), [`log.md`](../log.md) | Nén `RULE-1.20`/`RULE-1.23`/`RULE-1.24` giữ 100% ID, cập nhật `RULE-5.3 [TVPL]` (`9.97 KB <= 10.0 KB`), ghi Mục 88 (`311` steps, `111` turns, `0` lỗi transcript, `0` miner cases) và đồng bộ ADR Matrix (`PR #1015`, `fa82884c`). | `wiki_health_linter.py` & `8/8` CI PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Bổ Sung `test_verification_harness_dogfood.py` Vào `--preset skill` & Mở Rộng Rubric `eval_grilling.json` (`PR #1009`)
+### `feat(ccba-harness)`: Bổ Sung `dogfood` Vào `SKILL_CONTRACT_TEST_PATHS`, Cập Nhật `verify-ccba-harness` & Mở Rộng Rubric `eval_grilling.json:94`
 
 > **Pull Request Đã Hợp Nhất:** [#1009](https://github.com/vvChu/ccba-agent-platform/pull/1009) (`8aea8183`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `feat/m87-dogfood-skill-preset-and-grilling-rubric` (`706d805a`, đã xóa local & remote) | **Base:** `df0560a9`
 >
