@@ -758,3 +758,49 @@ def test_file_infers_sibling_archive_without_leaking_hub_and_plain_domain_headin
     )
     assert gen_arch == tmp_path.resolve() / ".md" / "knowledge" / "archive"
     assert win_arch == explicit_arch
+
+
+def test_upsert_rule_and_drop_guard_support_backtick_rule_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify --upsert-rule, --domain insert, and find_dropped_rules support '- `RULE-X.Y`:'."""
+    target = tmp_path / "session_learnings.md"
+    target.write_text(
+        "# Spoke\n\n## 1. Domain One\n"
+        "- `RULE-1.1`: Old backtick rule\n"
+        "- **RULE-1.2 [Tag]**: Bold rule\n"
+        "- `RULE-1.10`: Must stay untouched\n\n---\n",
+        encoding="utf-8",
+    )
+    tf = tmp_path / "rule.md"
+
+    def _run_upsert(rule_id: str, text: str, domain: str | None = None) -> int:
+        tf.write_text(text, encoding="utf-8")
+        argv = [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            rule_id,
+            "--text-file",
+            str(tf),
+        ]
+        if domain is not None:
+            argv.extend(["--domain", domain])
+        monkeypatch.setattr(sys, "argv", argv)
+        return compact_main()
+
+    assert _run_upsert("RULE-1.1", "- `RULE-1.1`: Updated backtick\n") == 0
+    assert "- `RULE-1.10`: Must stay untouched\n" in target.read_text(encoding="utf-8")
+    assert _run_upsert("RULE-1.2", "- `RULE-1.2`: Converted to backtick\n") == 0
+    assert _run_upsert("RULE-1.2", "- **RULE-1.2 [Tag]**: Converted back to bold\n") == 0
+    assert _run_upsert("RULE-1.3", "- `RULE-1.3`: Inserted in domain\n", domain="1") == 0
+    content = target.read_text(encoding="utf-8")
+    assert content.index("- `RULE-1.3`: Inserted in domain") < content.index("\n---\n")
+    assert _run_upsert("RULE-1.1", "- `RULE-1.1: Unclosed backtick\n") == 1
+    assert find_dropped_rules(content, content.replace("- `RULE-1.1`: Updated backtick\n", "")) == [
+        "RULE-1.1"
+    ]
+    assert find_dropped_rules(content, content) == []

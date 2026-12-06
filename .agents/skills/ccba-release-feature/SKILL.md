@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.12"
+  version: "1.3.13"
   author: "CCBA Hub"
 triggers:
 - release
@@ -88,6 +88,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    ```
    - Có chạm `verify-ccba-*/SKILL.md` (`sync_commit` / `covered_sha256`): **BẮT BUỘC `gh pr merge [PR_NUMBER] --merge --delete-branch`**, cấm `--squash`; sau pull kiểm tra `git cat-file -e <sync_commit>^{commit}` mã `0`.
    - Mặc định còn lại: `gh pr merge --squash --delete-branch` (kiểm tra `gh api repos/{owner}/{repo} --jq .allow_auto_merge` nếu dùng `--auto`; dùng `--watch` + End Turn nếu `false`). Nếu `gh pr merge` gặp lỗi GraphQL `projectCards` hoặc `HTTP 504`, dùng REST fallback `gh api repos/{owner}/{repo}/pulls/<PR_NUMBER>/merge -X PUT -f merge_method=squash -f sha=<head_sha>` (hoặc `merge_method=merge` nếu chạm `verify-ccba-*/SKILL.md`, xem Mục 5) và bỏ `git push origin --delete` nếu repo bật `delete_branch_on_merge: true`.
+   - *Ngoại lệ `git worktree` cô lập (`RULE-4.21`):* **KHÔNG** truyền `--delete-branch` khi merge (`gh pr merge [PR_NUMBER] --squash` hoặc `--merge`, không kèm `--delete-branch`) để tránh lỗi checkout/xóa nhánh local khi `<default_branch>` đang mở ở repo gốc; sau merge tháo worktree (`git worktree remove <path> && git worktree prune`), chạy `git branch -D <branch>`, và chỉ `git push origin --delete <branch>` nếu `delete_branch_on_merge` là `false`.
 
 **Tiêu chí hoàn thành:** CI 100% xanh (hoặc Quota-Lock thỏa đủ 4 cổng fail-closed + biên lai redacted), Copilot review giải quyết xong và PR đã merge thành công.
 
