@@ -1,5 +1,26 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hợp Nhất Seam `poll_loopback_readiness` & Miễn Nhiễm Proxy `TelemetryStreamingBridge` (`PR #1004`)
-## `refactor(ccba-harness)`: Gom 12 Profile A `poll_readiness` Về Public Deep Seam `verifier.poll_loopback_readiness` & Miễn Nhiễm `HTTP_PROXY` Cho Loopback Telemetry
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa Ưu Tiên MCP `ccba-peer` & Đồng Bộ Trần Cooldown `21600s` (`PR #1006`)
+## `docs(governance)`: Ưu Tiên MCP `ccba-peer` Trên CLI, Đồng Bộ Trần Cooldown `21600s` & Cập Nhật `verify-ccba-grilling` `covered_sha256`
+
+> **Pull Request Đã Hợp Nhất:** [#1006](https://github.com/vvChu/ccba-agent-platform/pull/1006) (`387b9947`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-grilling/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `docs/peer-mcp-first-governance` (`3e1f700c`, đã xóa local & remote) | **Base:** `e549e017`
+>
+> **Hồ Sơ Kiểm Toán:** Live MCP `ccba-peer` (`peer_dispatch`, profile `audit_plan`, `c66d2c12`, `` `.md/peer_exchange/grok_review_peer_mcp_first_governance_plan.md` ``, failover `grok-4.7` 429 $\to$ `claude-opus-5-5-high`, `APPROVE_PLAN`, Risk `2/5`, `0` blocking, `5` advisory đã thẩm định `§20.3`)
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1006` MERGED (`--merge --delete-branch`), `sync_commit` (`d73456c4`) reachable, Token/Byte Ceilings (`ccba-grilling` `4193/4199`, `ccba-new-feature` `5840/5846`, `ccba-teamwork` `5682/5693`, `session_learnings.md` `10224/10240 B`) PASS, `run_verify_grilling.py` `8/8` PASS, `test_verification_harness_dogfood.py` `19/19` PASS, `verify-patch --preset ci` `7/7` PASS, `verify-patch --preset doc` `4/4` PASS, TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `664` root-tests), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 1006` Exit `0` (`CodeRabbit SKIPPED`), `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1006`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Layer-1 Constitution & Guardrails `§20.1`** | [`AGENTS.md`](../../../AGENTS.md#L32), [`.agents/AGENTS.md`](../../../.agents/AGENTS.md#L32), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md#L141) | Chuẩn hóa ưu tiên MCP `ccba-peer` (`peer_dispatch` / `peer_co_review`, tách lượt `write_file`, truyền `root`, ghi chú cần đăng ký `mcp_config.json` cục bộ) trong Antigravity IDE để tránh `SANDBOX_PROXY_BLOCKED`, fallback CLI `ccba-harness peer-dispatch`; khẳng định mọi đường đều kết thúc tại `invoke_grok_cli` với `--verbatim --disable-web-search` và cô lập env (`COND-01`, `COND-03`). | `test_agent_execution_guardrails.py` & `verify-patch --preset doc` PASS |
+| **2. Bộ 3 Hub Skills (`ccba-grilling`, `ccba-new-feature`, `ccba-teamwork`)** | [`ccba-grilling/SKILL.md`](../../../.agents/skills/ccba-grilling/SKILL.md#L71), [`ccba-new-feature/SKILL.md`](../../../.agents/skills/ccba-new-feature/SKILL.md#L197), [`ccba-teamwork/SKILL.md`](../../../.agents/skills/ccba-teamwork/SKILL.md#L107) | Bổ sung ưu tiên MCP `ccba-peer` song song CLI fallback; bỏ dòng thừa `ccba-harness peer-watch --once` trong `ccba-teamwork` vì `invoke_grok_cli` đã tự sync trong `finally:`; giữ nguyên contract marker và headroom token (`+6` / `+6` / `+11`). | `validate_skills.py --enforce-gpi` (`3/3`) & `verify-patch --preset skill` PASS |
+| **3. Trần Cooldown SSOT & Provenance Harness** | [`session_learnings.md`](../../../.md/knowledge/session_learnings.md#L47), [`verify-ccba-grilling/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-grilling/SKILL.md#L22) | Đồng bộ trần cooldown Gateway `7200s` $\to$ `21600s` khớp SSOT `_peer_failover.py:43` (`10224/10240 B`); cập nhật `covered_sha256` (`95cf9b64...`) cho `.agents/skills/ccba-grilling/SKILL.md` và giữ nguyên `sync_commit` (`d73456c4`). | `run_verify_grilling.py` (`8/8`) & `test_verification_harness_dogfood.py` (`19/19`) PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Hợp Nhất Seam `poll_loopback_readiness` & Miễn Nhiễm Proxy `TelemetryStreamingBridge` (`PR #1004`)
+### `refactor(ccba-harness)`: Gom 12 Profile A `poll_readiness` Về Public Deep Seam `verifier.poll_loopback_readiness` & Miễn Nhiễm `HTTP_PROXY` Cho Loopback Telemetry
 
 > **Pull Request Đã Hợp Nhất:** [#1004](https://github.com/vvChu/ccba-agent-platform/pull/1004) (`d796db01`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`, hợp nhất `2026-12-04`) | **Branch:** `refactor/issue-1002-consolidate-poll-readiness-seam` (`61631e6e`, đã xóa local & remote) | **Issue:** [#1002](https://github.com/vvChu/ccba-agent-platform/issues/1002) (Closed, follow-up `C6`/`R3`/`R4` từ PR `#1001`)
 >
