@@ -66,7 +66,9 @@ class TVPLCrawler:
         self.output_dir = output_dir or Path(".md/extracted_docs")
         self.cookie_vault = cookie_vault or CookieVault()
         self.mutex = session_mutex or TVPLSessionMutex()
-        prov = provider or TVPLVIPDocProvider(port=self.port, output_dir=self.output_dir)
+        prov = provider or TVPLVIPDocProvider(
+            port=self.port, output_dir=self.output_dir, cookie_vault=self.cookie_vault
+        )
         self.engine = TVPLCrawlerEngine(provider=prov, mutex=self.mutex, rate_limiter=rate_limiter)
 
     def fetch_document(self, doc_id_or_url: str) -> dict[str, Any]:

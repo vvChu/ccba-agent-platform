@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import time
@@ -12,6 +13,7 @@ from typing import Any
 import requests
 import websocket
 
+from ccba_legal.alert_handler import TelegramAlertHandler
 from ccba_legal.crawler.selectors import TVPLSelectors
 from ccba_legal.session import (
     DEFAULT_DOWNLOAD_MAX_TIMEOUT as DEFAULT_DOWNLOAD_MAX_TIMEOUT,
@@ -27,6 +29,39 @@ from ccba_legal.session import (
     sleep_with_jitter,
     snapshot_in_progress_downloads,
 )
+
+_LAST_CF_ALERT_TS: float = 0.0
+_CF_ALERT_COOLDOWN_SEC: float = 60.0
+
+
+def _notify_cloudflare_takeover(url: str, headless: bool) -> bool:
+    """Send deduplicated Telegram takeover alert (max 1 per 60s)."""
+    global _LAST_CF_ALERT_TS
+    now = time.time()
+    if now - _LAST_CF_ALERT_TS < _CF_ALERT_COOLDOWN_SEC:
+        return False
+    mode_label = "headless/CI" if headless else "local Chrome CDP"
+    msg = (
+        f"[CCBA Legal Alert] Cloudflare/CAPTCHA challenge ({mode_label}).\n"
+        f"URL: {url or 'unknown'}\n"
+        "Action: Human verification required to continue crawling."
+    )
+    sent = TelegramAlertHandler().send_alert(msg)
+    if sent:
+        _LAST_CF_ALERT_TS = now
+    return sent
+
+
+def _parse_cloudflare_wait(default: float = 90.0) -> float:
+    """Parse TVPL_CLOUDFLARE_WAIT safely with fallback on invalid or non-positive values."""
+    raw = os.environ.get("TVPL_CLOUDFLARE_WAIT")
+    if raw is None or not raw.strip():
+        return default
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return default
+    return parsed if math.isfinite(parsed) and parsed > 0 else default
 
 
 class ChromeCDPError(Exception):
@@ -275,7 +310,8 @@ class ChromeCDP:
             time.sleep(0.5)
 
     def handle_cloudflare(self, auto_wait_sec: int = 7) -> None:
-        """Check for Cloudflare bot challenge, auto-click Turnstile if present, and resolve."""
+        """Detect Cloudflare/CAPTCHA barrier and coordinate human takeover."""
+        _ = auto_wait_sec
         check_expr = """
         !!(document.title.includes("Cloudflare") ||
            document.title.includes("Just a moment") ||
@@ -284,98 +320,41 @@ class ChromeCDP:
            document.querySelector("#challenge-stage") ||
            document.querySelector("input[name=cf-turnstile-response]"))
         """
-        is_blocked = self.evaluate_js(check_expr)
-        if is_blocked:
-            print(
-                "[LegalIntel] Cloudflare verification in progress (attempting auto-resolution)..."
+        initial = self.evaluate_js(check_expr)
+        if initial is False:
+            return
+        current_url = str(self.evaluate_js("window.location.href") or "")
+        headless = _check_is_headless()
+        _notify_cloudflare_takeover(current_url, headless=headless)
+        if headless:
+            reason = "detected" if initial is True else "indeterminate (eval timeout)"
+            raise ChromeCDPError(
+                f"Cloudflare/CAPTCHA challenge {reason} in headless mode at {current_url}. "
+                "Human takeover required."
             )
-            start_time = time.time()
-            # Phase 1: Grace period with synthetic Turnstile click attempt
-            while time.time() - start_time < auto_wait_sec:
-                turnstile_rect_js = """
-                (() => {
-                    let el = document.querySelector("#challenge-stage") ||
-                             document.querySelector("div.cf-turnstile") ||
-                             document.querySelector("input[name=cf-turnstile-response]")?.parentElement;
-                    if (el) {
-                        let r = el.getBoundingClientRect();
-                        if (r.width > 0 && r.height > 0) {
-                            return {x: r.x, y: r.y, width: r.width, height: r.height};
-                        }
-                    }
-                    return null;
-                })()
-                """
-                try:
-                    rect = self.evaluate_js(turnstile_rect_js)
-                    if rect and isinstance(rect, dict):
-                        click_x = rect.get("x", 0) + 30
-                        click_y = rect.get("y", 0) + min(35, rect.get("height", 70) / 2)
-                        self.send_command(
-                            "Input.dispatchMouseEvent",
-                            {"type": "mouseMoved", "x": click_x, "y": click_y},
-                        )
-                        time.sleep(0.1)
-                        self.send_command(
-                            "Input.dispatchMouseEvent",
-                            {
-                                "type": "mousePressed",
-                                "x": click_x,
-                                "y": click_y,
-                                "button": "left",
-                                "clickCount": 1,
-                            },
-                        )
-                        time.sleep(0.05)
-                        self.send_command(
-                            "Input.dispatchMouseEvent",
-                            {
-                                "type": "mouseReleased",
-                                "x": click_x,
-                                "y": click_y,
-                                "button": "left",
-                                "clickCount": 1,
-                            },
-                        )
-                except Exception:
-                    pass
-
-                sleep_with_jitter(1.0, 0.2, 0.4)
-                try:
-                    is_blocked = self.evaluate_js(check_expr)
-                    if not is_blocked:
-                        print("[LegalIntel] Cloudflare auto-verified successfully! Resuming...")
-                        self.wait_ready()
-                        return
-                except ChromeCDPError:
-                    pass
-
-            # Phase 2: If still blocked after grace period, bring window to front for manual click
+        try:
+            self.send_command("Page.bringToFront", {})
+        except (ChromeCDPError, OSError, RuntimeError):
+            pass
+        max_wait = _parse_cloudflare_wait(90.0)
+        print(
+            f"[LegalIntel] Cloudflare requires human takeover at {current_url}. "
+            f"Chrome brought to front (timeout: {max_wait:.0f}s)..."
+        )
+        manual_start = time.time()
+        while True:
+            if time.time() - manual_start > max_wait:
+                raise ChromeCDPError(
+                    f"Cloudflare challenge timed out after {max_wait:.0f}s without user interaction."
+                )
+            sleep_with_jitter(2.0, 0.5, 1.0)
             try:
-                self.send_command("Page.bringToFront", {})
-            except Exception:
-                pass
-            print(
-                "[LegalIntel] Cloudflare requires manual confirmation. Chrome window brought to foreground."
-            )
-            manual_start = time.time()
-            default_wait = 90.0 if not _check_is_headless() else 5.0
-            max_manual_wait = float(os.environ.get("TVPL_CLOUDFLARE_WAIT", default_wait))
-            print(
-                f"[LegalIntel] Waiting for Cloudflare verification (hard timeout: {max_manual_wait:.0f}s)..."
-            )
-            while is_blocked:
-                if time.time() - manual_start > max_manual_wait:
-                    raise ChromeCDPError(
-                        f"Cloudflare challenge timed out after {max_manual_wait:.0f}s without user interaction."
-                    )
-                sleep_with_jitter(2.0, 0.5, 1.0)
-                try:
-                    is_blocked = self.evaluate_js(check_expr)
-                except ChromeCDPError:
-                    is_blocked = True
-            print("[LegalIntel] Challenge solved! Resuming execution...")
-            self.wait_ready()
+                if self.evaluate_js(check_expr) is False:
+                    break
+            except ChromeCDPError:
+                continue
+        print("[LegalIntel] Challenge solved! Resuming execution...")
+        self.wait_ready()
 
     def set_download_behavior(self, download_path: Path | str) -> bool:
         """Configure Chrome CDP to allow downloading directly into a specific folder."""
