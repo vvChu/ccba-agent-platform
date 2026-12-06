@@ -16,10 +16,10 @@ gpi:
   p: 1.0
 metadata:
   author: CCBA
-  version: 1.0.6
-sync_commit: "d73456c4aaf39784d81ff3915e527c56c1c4a4e2"
+  version: 1.0.7
+sync_commit: "4dc875c7f0866af9937aa059a51efe0b09f3b7d2"
 covered_sha256:
-  .agents/skills/ccba-create-pr/SKILL.md: "1d19f05814a1d3de817e05c51e64dc9d53e91f00cc33976f4fcf3ad0418933b5"
+  .agents/skills/ccba-create-pr/SKILL.md: "ccb577a03cf721b29304d509ab20111a4eb93f04a21b8fbe9ee6523418d42e95"
   .github/pull_request_template.md: "0ba93316462fe7a08c4a637dbd6d80bf89a64f577319bc6d76c1735cb8f20918"
   scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
 verification_mode:

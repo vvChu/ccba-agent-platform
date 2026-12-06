@@ -14,7 +14,7 @@ disable-model-invocation: true
 command: /ccba-create-pr
 user-invocable: true
 metadata:
-  version: "1.3.6"
+  version: "1.3.7"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -134,7 +134,7 @@ Trước khi đẩy mã nguồn lên remote, Agent **BẮT BUỘC** thực hiệ
    - **Xác định Base Branch:** Lấy tên nhánh chính (`<default_branch>`) từ Bước 0 (`main` hoặc `master`).
    - **Tiêu đề PR (Conventional Commits):** Trích xuất từ tiền tố branch (`feat/`, `fix/`, `refactor/`) và commit đầu tiên.
    - **Liên kết Issue:** Nếu branch có chứa mã Issue (ví dụ `feat/issue-266-...` hoặc có tham số `--issue <id>`), tự động gắn `Closes #<id>` vào phần cuối của PR body.
-   - **Mô tả PR (`PR Body` — Khuôn mẫu Show-Me Visual & Merge Danger `v1.3.0 #1120`):** Đọc khuôn mẫu chuẩn tại [`.github/pull_request_template.md`](../../../.github/pull_request_template.md) (tên tệp chữ thường trên Linux; không truy cập `PULL_REQUEST_TEMPLATE.md` viết hoa), sử dụng ngôn ngữ nghiệp vụ từ `CONTEXT.md` và trình bày theo cấu trúc 3 phần chuẩn mực:
+   - **Mô tả PR (`PR Body` — Khuôn mẫu Show-Me Visual & Merge Danger `v1.3.0 #1120`):** Kiểm tra tồn tại [`.github/pull_request_template.md`](../../../.github/pull_request_template.md) tại repo hiện tại trước khi gọi `read_file` (tên tệp chữ thường trên Linux; không truy cập `PULL_REQUEST_TEMPLATE.md` viết hoa); nếu Spoke chưa có tệp này, bỏ qua `read_file` và dùng trực tiếp cấu trúc 3 phần chuẩn mực bên dưới kèm ngôn ngữ nghiệp vụ từ `CONTEXT.md`:
      ```markdown
      ## Summary
 
