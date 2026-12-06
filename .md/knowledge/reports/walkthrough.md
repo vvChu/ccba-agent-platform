@@ -1,5 +1,26 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Chuẩn Hóa Ưu Tiên MCP `ccba-peer` & Đồng Bộ Trần Cooldown `21600s` (`PR #1006`)
-## `docs(governance)`: Ưu Tiên MCP `ccba-peer` Trên CLI, Đồng Bộ Trần Cooldown `21600s` & Cập Nhật `verify-ccba-grilling` `covered_sha256`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bổ Sung `test_verification_harness_dogfood.py` Vào `--preset skill` & Mở Rộng Rubric `eval_grilling.json` (`PR #1009`)
+## `feat(ccba-harness)`: Bổ Sung `dogfood` Vào `SKILL_CONTRACT_TEST_PATHS`, Cập Nhật `verify-ccba-harness` & Mở Rộng Rubric `eval_grilling.json:94`
+
+> **Pull Request Đã Hợp Nhất:** [#1009](https://github.com/vvChu/ccba-agent-platform/pull/1009) (`8aea8183`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-harness/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `feat/m87-dogfood-skill-preset-and-grilling-rubric` (`706d805a`, đã xóa local & remote) | **Base:** `df0560a9`
+>
+> **Hồ Sơ Kiểm Toán:** Live MCP `ccba-peer` (`peer_dispatch`, profile `audit_plan`, `8c796d7a`, `` `.md/peer_exchange/grok_review_m87_dogfood_and_grilling_rubric_plan.md` ``, `[PEER-COOLDOWN]` bỏ qua `grok-4.7` $\to$ `claude-opus-5-5-high`, `APPROVE_WITH_CONDITIONS`, Risk `2/5`, `0` blocking, `5` advisory `COND-01`..`COND-05` đã đối chứng `§20.3`)
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1009` MERGED (`--merge --delete-branch`), `sync_commit` (`ffffadd7`) reachable, `verifier.py` `798/800` LOC (`COND-04` follow-up tách `SKILL_CONTRACT_TEST_PATHS` trước path thứ 12), `session_learnings.md` `10239/10240 B`, `run_verify_harness.py` `8/8` PASS (`0.32s`), targeted `pytest` `65/65` PASS (`5.98s`), `verify-patch --preset skill` `4/4` PASS (`5.04s`, đủ `11` SSOT paths), `verify-patch --preset ci` `7/7` PASS (`32.75s`), TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `664` root-tests), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `audit_pr_comments.py --pr 1009` Exit `0` (`CodeRabbit SKIPPED`), `door-triage` `ONE_WAY_DOOR` (`Tradeoff Card` hợp lệ), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1009`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. `SKILL_CONTRACT_TEST_PATHS` (`10 -> 11`)** | [`verifier.py`](../../../packages/ccba-harness/src/ccba_harness/verifier.py#L30-L42), [`test_verify_patch.py`](../../../packages/ccba-harness/tests/test_verify_patch.py#L530-L534), [`test_run_harness_evals_targets.py`](../../../scripts/tests/test_run_harness_evals_targets.py#L29) | Thêm `tests/governance/test_verification_harness_dogfood.py` vào `SKILL_CONTRACT_TEST_PATHS` (`797 -> 798 / 800` LOC) để `verify-patch --preset skill` bắt ngay drift `covered_sha256` trên Hub (`+0.79s`), vẫn dedupe ở `--preset ci` (`:461`) và skip an toàn trên Spoke (`:429-443`). Ghi nhận `COND-04` tách sang module riêng trước path thứ 12. | `verify-patch --preset skill` (`4/4`) & `test_verify_patch.py` PASS |
+| **2. Provenance & `RULE-2.21`** | [`verify-ccba-harness/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L27), [`session_learnings.md`](../../../.md/knowledge/session_learnings.md#L27) | Cập nhật LF `covered_sha256` của `verifier.py` (`006c8472...`, giữ nguyên `sync_commit` `ffffadd7`); cập nhật `10->skill|ci` $\to$ `11->skill|ci` trong `RULE-2.21` qua `compact_session_learnings.py --upsert-rule --text-file` (`10239/10240 B`). | `run_verify_harness.py` (`8/8`) & `compact_session_learnings.py --check` PASS |
+| **3. Eval Rubric `ccba-grilling`** | [`eval_grilling.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_grilling.json#L94) | Mở rộng rubric `test_grilling_adr0067_impact_handoff_one_way_door` (`COND-05` từ `c66d2c12`) để chấm đạt cho cả MCP `ccba-peer` (`peer_dispatch`, `profile: "audit_plan"`) lẫn CLI `ccba-harness peer-dispatch --profile audit_plan` (`12` items). | `test_ccba_grilling_contracts.py` & `verify-patch --preset ci` PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Chuẩn Hóa Ưu Tiên MCP `ccba-peer` & Đồng Bộ Trần Cooldown `21600s` (`PR #1006`)
+### `docs(governance)`: Ưu Tiên MCP `ccba-peer` Trên CLI, Đồng Bộ Trần Cooldown `21600s` & Cập Nhật `verify-ccba-grilling` `covered_sha256`
 
 > **Pull Request Đã Hợp Nhất:** [#1006](https://github.com/vvChu/ccba-agent-platform/pull/1006) (`387b9947`, `--merge --delete-branch` theo `RULE-2.21` cho `verify-ccba-grilling/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `docs/peer-mcp-first-governance` (`3e1f700c`, đã xóa local & remote) | **Base:** `e549e017`
 >
