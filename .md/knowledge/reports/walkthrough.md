@@ -1,5 +1,26 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Cứng Hóa `CookieVault`, Human Takeover & Cache-First CDP (`PR #1012`, `PR #1015`)
-## `feat(legal-intel)` + `docs(knowledge)`: Mã Hóa `CookieVault` Ngoài Cây Git, Human Takeover Cloudflare, Cache-First Sidecar & Retrospective Mục 88
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Tách Circular Import `cdp.py`, Vá `ccba-maskara` `env-secret` & Bổ Sung `.env.example` (`PR #1017`)
+## `fix(legal-intel,maskara)`: Gỡ Import Vòng Tròn `cdp.py` $\leftrightarrow$ `crawler.__init__`, Escape Login JS, Vá False-Positive Newline/Angle-Placeholder Trong `ccba-maskara` & Đồng Bộ `verify-ccba-maskara`
+
+> **Pull Request Đã Hợp Nhất:** [#1017](https://github.com/vvChu/ccba-agent-platform/pull/1017) (`077ed603`, `--merge` bảo toàn lịch sử theo `RULE-2.21` cho `verify-ccba-maskara/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `fix/legal-cdp-import-and-env-docs` (`7ea9dca0`) | **Base:** `5e0168cc`
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage` `ONE_WAY_DOOR` (`AUTHZ_SECURITY`, `Tradeoff Card` hợp lệ), `audit_pr_comments.py` Exit `0` (`CodeRabbit SKIPPED`)
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1017` MERGED (`--merge`), `sync_commit` (`646cf2d7`) reachable (`git cat-file -e` Exit `0`), Pre-commit `maskara scan --staged` (`7/7` tệp) 100% clean, `verify-patch --preset code` (`ccba-maskara` `4/4` + `ccba-legal-intel` `4/4`) PASS, `verify-patch --preset skill` (`4/4`) PASS, `test_verification_harness_dogfood.py` + `test_sanitize_review_diff.py` (`29/29`) PASS, TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `664 passed, 1 skipped` root-tests), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1017`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Tách Import Vòng Tròn `cdp.py` & Escape JS** | [`cdp.py`](../../../packages/ccba-legal-intel/src/ccba_legal/cdp.py#L494-L520), [`test_crawler_session_hardening.py`](../../../packages/ccba-legal-intel/tests/test_crawler_session_hardening.py#L392-L428) | Chuyển `from ccba_legal.crawler.selectors import TVPLSelectors` vào local import bên trong `ChromeCDP.handle_login()` (tránh vòng lặp với `ccba_legal.crawler.__init__` khi `ruff I001` sắp xếp import), và thay `.replace(...)` nối chuỗi thô bằng `json.dumps(creds[0])` / `json.dumps(creds[1])`. | `test_crawler_session_hardening.py` (`12/12`) & `ccba-legal-intel` suite PASS |
+| **2. Vá `ccba-maskara` `env-secret` & `SKILL.md`** | [`_rules.py`](../../../packages/ccba-maskara/src/ccba_maskara/_rules.py#L79-L89), [`_scanner.py`](../../../packages/ccba-maskara/src/ccba_maskara/_scanner.py#L165-L176), [`test_secret_patterns.py`](../../../packages/ccba-maskara/tests/test_secret_patterns.py#L269-L285), [`verify-ccba-maskara/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md#L21-L26) | Thay `\s*[:=]\s*` thành `[ \t]*[:=][ \t]*` ngăn biến env rỗng nuốt `\n` bắt nhầm dòng dưới; bóc cặp `<...>` trong `is_safe_or_template()` để `<YOUR_LITELLM_MASTER_KEY>` hợp lệ trong khi chuỗi giống bí mật thật vẫn bị chặn fail-closed; đồng bộ `covered_sha256` (LF). | `verify-patch` (`ccba-maskara` `4/4`) & `dogfood` (`29/29`) PASS |
+| **3. Tài Liệu Biến Môi Trường TVPL** | [`.env.example`](../../../.env.example#L57-L64) | Bổ sung `CCBA_COOKIE_VAULT_KEY=` và `TVPL_CLOUDFLARE_WAIT=90` dưới khối `# === Thư viện Pháp luật Credentials ===`. | `maskara scan --staged` & `validate_docs.py` Exit `0` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Cứng Hóa `CookieVault`, Human Takeover & Cache-First CDP (`PR #1012`, `PR #1015`)
+### `feat(legal-intel)` + `docs(knowledge)`: Mã Hóa `CookieVault` Ngoài Cây Git, Human Takeover Cloudflare, Cache-First Sidecar & Retrospective Mục 88
 
 > **Pull Requests Đã Hợp Nhất:** [#1012](https://github.com/vvChu/ccba-agent-platform/pull/1012) (`de91b3e4`, `--squash`, `8/8` CI PASS, hợp nhất `2026-12-06`) & [#1015](https://github.com/vvChu/ccba-agent-platform/pull/1015) (`fa82884c`, `--squash`, `8/8` CI PASS, hợp nhất `2026-12-06`) | **Branches:** `feat/legal-crawler-session-hardening` (`96681ca4`, đã xóa) & `docs/session-retrospective-m88-legal-hardening` (`f468c40c`, đã xóa) | **Base:** `43542146` $\to$ `fa82884c`
 >
