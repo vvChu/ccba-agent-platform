@@ -4,7 +4,7 @@ description: IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View
   JSON, .pa.yaml, Adaptive Cards, Dual-Zone, BFS) theo chuẩn M365 Native-First.
 disable-model-invocation: false
 metadata:
-  version: "1.4.3"
+  version: "1.4.4"
   author: "CCBA Hub"
 bundle: _software
 scope: universal
@@ -55,7 +55,7 @@ triggers:
 ---
 # Kỹ Năng: SharePoint, Power Apps, Power Automate & M365 IaC (`sharepoint-iac`)
 
-Chuẩn IaC thiết kế, kiểm định và triển khai SharePoint Online, Power Apps, Power Automate & M365 trên CCBA Platform theo nguyên tắc **M365 Native-First** (điển hình `IDOP-CCBA-WAY`).
+Chuẩn IaC SharePoint Online, Power Apps, Power Automate & M365 theo **M365 Native-First** (`IDOP-CCBA-WAY`).
 
 ## 🎯 1. Bốn Trụ Cột Thiết Kế & Kiểm Định Cốt Lõi (Core Invariants)
 
@@ -125,22 +125,22 @@ bug_path:
    python tools/validator/schema_validator.py --verbose
    pytest tests/test_sp_v2_json_schema_validator.py -q
    ```
-   * **Tiêu chí hoàn thành:** Schema Lists, SP v2 Formatting & BFS pass 100% (`exit code 0`), `<= 20` chỉ mục/List, không gãy khóa ngoại.
+   * **Tiêu chí hoàn thành:** Schema, SP v2 & BFS pass 100% (`exit 0`), `<= 20` chỉ mục/List, nguyên vẹn khóa ngoại.
 
 2. **Bước 2: Kiểm Toán Sức Khỏe Hạ Tầng & Phân Vùng Bảo Mật:**
    ```powershell
    .\idop.ps1 validate datamodel
    python tools/governance/system_health_auditor.py --dry-run
    ```
-   * Phân hạng drift 3 bậc, `Pre-Deploy Role Verification`, DLQ 5 cổng (`PRAGMA busy_timeout = 5000`, cấm `--dlq-replay`).
-   * **Tiêu chí hoàn thành:** Lists khớp Schema; `Zone 2` khóa `IDOP Members` `Read`, không rò `CCBA_VCNLD_All`; `Documents/iOPS/` + `Documents/iCDE/` nguyên vẹn.
+   * Phân hạng drift 3 bậc, Pre-Deploy Role Verification, DLQ 5 cổng (`busy_timeout = 5000`, cấm `--dlq-replay`).
+   * **Tiêu chí hoàn thành:** Lists khớp Schema; `Zone 2` khóa `IDOP Members` `Read`, cấm `CCBA_VCNLD_All`; `iOPS`/`iCDE` nguyên vẹn.
 
 3. **Bước 3: Triển Khai Thử Nghiệm (`DryRun`) & Triển Khai Thật (`Full`):**
    ```powershell
    .\idop.ps1 deploy lists -Environment IDOP -DryRun
    .\idop.ps1 deploy lists -Environment IDOP -Full
    ```
-   * **Tiêu chí hoàn thành:** Provision thành công Lists và Managed Metadata trên SharePoint Online (`exit code 0`).
+   * **Tiêu chí hoàn thành:** Provision Lists & Managed Metadata thành công (`exit 0`).
 
 4. **Bước 4: Khóa Hoàn Tất Tự Động (`Hard Completion Lock`):**
    ```bash
@@ -153,7 +153,7 @@ bug_path:
 ## 🧩 4. Kiến Trúc 3 Tầng Bản Địa M365 & 🔍 5. Checklist Rà Soát
 
 - **List/View/Form JSON:** `commandBarProps`, `customCardProps`, `customRowAction`; `bodyJSONFormatter` DisplayName + CSOM `SetShowIn*Form(false)`, `ClientValidationFormula` `=` thô qua REST `MERGE`, `NewForm` blank-state guard; kiểm định offline theo `datamodel/sharepoint/schemas/sp_v2/`.
-- **Power Apps & Power Automate:** Standard connectors (`40.000 PPR/24h`), hàm delegable trên cột `"Indexed": true` (cấm `Search`/`Lower` trong `Filter`); Flow dùng `"type": "OpenApiConnection"` + Connection References + Trigger Condition (cấm `ApiConnection`/`Invoker` — `SLOP-09`).
+- **Power Apps & Power Automate:** Standard (`40.000 PPR/24h`), delegable trên `"Indexed": true` (cấm `Search`/`Lower`); Flow dùng `"type": "OpenApiConnection"` + Connection References + Trigger Condition (cấm `ApiConnection`/`Invoker` — `SLOP-09`); ưu tiên Dataverse Web API + Flow RP non-admin CLI thay browser UI, Forms đọc `body.value[0]`.
 - **Viva ACEs, SPFx, Purview & Search:** Đóng gói zero-Node/SHA-256, `Purview Retention Label` (`A1`), Modern Search v4.
 
 **Quality Gate Checklist:**
@@ -161,6 +161,7 @@ bug_path:
 - [ ] Số cột `"Indexed": true` <= 20/List, không lập chỉ mục `NON_INDEXABLE_COLUMN_TYPES`, `TermSet.Name` hợp lệ.
 - [ ] `Submissions`/`ApprovalNodes` pass BFS + `IBST_Gateway_Review`; Power Fx delegable 100%; JSON formatting pass offline `sp_v2`.
 - [ ] `bodyJSONFormatter` không trùng DisplayName; plumbing ẩn bằng CSOM `SetShowIn*Form(false)` (`Hidden=false`); `OOB_FORM_READONLY_FIELDS` tách riêng.
+- [ ] Forms `CreateFormWebhook` đọc `body.value[0].resourceData.responseId` (cấm đường dẫn phẳng); thao tác Flow qua Dataverse/Flow RP CLI.
 
 ---
 
@@ -170,7 +171,7 @@ bug_path:
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/sharepoint_contracts_schema.md` | Schema `Contracts`, Storage `iOPS`/`iCDE`, OneDrive (`Slice P8.17`), 4 Site IDs, `W8-DLQ-MATCH-01` |
+| `references/sharepoint_contracts_schema.md` | `Contracts`, `iOPS`/`iCDE`, 4 Site IDs, `W8-DLQ-MATCH-01`, Zone 1 Viva `Domain Group`, OOXML & Tenant Settings |
 | `references/m365-3tier-list-formatting-and-adaptive-cards.md` | List/View/Form JSON Formatting (§2.3 DisplayName, CSOM `SetShowIn*Form`, `ClientValidationFormula`, `NewForm`), Adaptive Cards |
-| `references/powerapps-canvas-codeapps-and-power-automate.md` | Canvas (`.pa.yaml`/Delegation), Code Apps, Power Automate (`OpenApiConnection`), `40.000 PPR/24h` |
+| `references/powerapps-canvas-codeapps-and-power-automate.md` | Canvas (`.pa.yaml`/Delegation), Code Apps, Flow (`OpenApiConnection`, Dataverse/Flow RP CLI, Forms `body.value[0]`), `40k PPR` |
 | `references/m365-official-sources-and-capability-audit.md` | M365 Escalation Ladder (`T0→T4`), Allowlist Tier-1/Tier-2, Live Lookup Playbook (`learn.microsoft.com`, `context7`, `gh`), mẫu `### M365 Native Capability Receipt` |

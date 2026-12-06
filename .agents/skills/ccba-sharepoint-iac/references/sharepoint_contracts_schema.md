@@ -70,6 +70,9 @@ Mỗi List lưu thành tệp JSON trong `datamodel/sharepoint/lists/<domain>/<li
   - Zone 2 (`/sites/idop`, `812726c1-098f-4755-8cd1-65a5a9eb37f2`) — khóa `IDOP Members` `Read` (`1073741826`), đồng bộ `Employees.SystemRoles`, giữ sạch `Home.aspx` / `L10-Traction-Room.aspx` / `IDOP-Cockpit.aspx`
   - App Catalog (`/sites/appcatalog`) — gói `idop-cockpit-spfx.sppkg` (`ClientComponentManifest`, `@odata.nextLink`, SHA-256 `'Client Side Assets'`).
 - **Tự Phục Hồi SQLite DLQ (`W8-DLQ-MATCH-01`):** Bật `PRAGMA busy_timeout = 5000`; `_is_superseded_tvgs_dlq_row` chỉ xóa nợ DLQ khi thỏa đủ 5 cổng (`PUSH_SHAREPOINT` + `Projects`, `item_id in {sp_item_id, project_code}`, payload chứa `_TVGS_ACTION_SIGNATURE_KEYS`, lỗi mạng/HTTP `429/500/502/503/504`, `row_dt <= sync_dt`). Cấm `--dlq-replay` đè payload cũ.
+- **Viva Learning SharePoint Provider (`Zone 1`):** Cấp quyền `Read` trực tiếp cho Entra Security Group (`Domain Group`, ví dụ `CCBA_VCNLD_All`) trên thư viện nội dung (như `/CCBALearning`) thay vì trông chờ nhóm lồng nhau (ví dụ triển khai trên IDOP: `tools/deployment/sp_viva_learning_zone1_deployer.py`).
+- **SPO OOXML Property Promotion:** Khi upload `.docx`/`.pptx`, SharePoint tự đồng bộ thuộc tính OOXML có thể ghi đè metadata (`Title`, cột tùy biến); chuẩn hóa hoặc patch lại metadata sau upload (ví dụ `ValidateUpdateListItem`) và kiểm tra `0` drift.
+- **App Catalog & Tenant Settings (`2027` Enforcement):** Cấp quyền Entra App-Only `SharePointTenantSettings.ReadWrite.All` trên resource `Office 365 SharePoint Online` (`00000003-0000-0ff1-ce00-000000000000`) cho tác vụ tự động hóa App Catalog và thiết lập tenant.
 
 ## 3. Phân Hạng Drift Cấu Hình 3 Bậc & Ghi Cột Phức Hợp REST
 
