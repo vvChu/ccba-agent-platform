@@ -264,7 +264,8 @@ def verify_invariants(content: str, invariants: list[str] | None = None) -> list
     return [inv for inv in check_list if inv not in content]
 
 
-_ACTIVE_RULE_RE = re.compile(r"(?m)^\s*-\s+\*\*(RULE-\d+\.\d+)\b")
+_RULE_OPEN = r"(?:\*\*|`(?=[^`\n]+`))"
+_ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-\d+\.\d+)(?![0-9.])\b")
 _MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)\s]+)(\))")
 
 
@@ -510,7 +511,7 @@ def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) ->
     next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])
     dom_end = dom_m.end() + next_dom.start() if next_dom else len(norm_source)
     span = norm_source[dom_m.end() : dom_end]
-    rule_pat = re.compile(rf"(?m)^-\s+\*\*RULE-{domain}\.\d+(?![0-9.])\b[^\n]*")
+    rule_pat = re.compile(rf"(?m)^-\s+{_RULE_OPEN}RULE-{domain}\.\d+(?![0-9.])\b[^\n]*")
     last_m = None
     for m in rule_pat.finditer(span):
         last_m = m
@@ -544,9 +545,10 @@ def run_upsert_rule(
         print("[Error] Target session_learnings or --text-file not found.", file=sys.stderr)
         return 1
     raw_lines = text_file.read_text(encoding="utf-8").replace("\r\n", "\n").strip("\n").splitlines()
-    if not raw_lines or not re.match(rf"^-\s+\*\*{re.escape(rule_id)}(?![0-9.])\b", raw_lines[0]):
+    pat = rf"^-\s+{_RULE_OPEN}{re.escape(rule_id)}(?![0-9.])\b"
+    if not raw_lines or not re.match(pat, raw_lines[0]):
         print(
-            f"[Error] First line of --text-file must start with '- **{rule_id}'.", file=sys.stderr
+            f"[Error] First line must start with '- **{rule_id}'/'- `{rule_id}`'.", file=sys.stderr
         )
         return 1
     new_block = "\n".join(raw_lines)
@@ -559,7 +561,7 @@ def run_upsert_rule(
         )
         return 1
 
-    existing_m = re.search(rf"(?m)^-\s+\*\*{re.escape(rule_id)}(?![0-9.])\b[^\n]*", norm_source)
+    existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
     if existing_m is not None:
         block_end = _find_indented_block_end(norm_source, existing_m.end())
         updated_norm = norm_source[: existing_m.start()] + new_block + norm_source[block_end:]
