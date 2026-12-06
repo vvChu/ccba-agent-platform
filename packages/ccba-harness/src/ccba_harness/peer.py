@@ -55,11 +55,13 @@ from ._peer_telemetry import (
     _is_stale_prompt, extract_grok_session_telemetry, merge_overwritten_telemetry,
     resolve_verdict_model_flags,
 )
-from ._peer_watchdog import (
+from ._peer_profiles import (
     _VERDICT_ALIASES, AUDIT_BASE_SYSTEM_PROMPT, DEFAULT_FALLBACK_AUDITOR_MODEL,
     DEFAULT_GROK_SPEC, DEFAULT_PRIMARY_AUDITOR_MODEL, NO_TOOLS_DISALLOW_LIST, PROFILE_SPECS,
     READ_ONLY_DISALLOW_LIST, TIER_DEFAULT_MODELS, VERDICT_LATTICE_RANK, AgentIdentity,
     CostMode, EffortType, ModelTier, PeerExecutionProfile, RequestType, VerdictType,
+)
+from ._peer_watchdog import (
     _build_synthesis_opts, _poll_grok_process_with_watchdog, _recover_verdict_from_chat_history,
     _resolve_grok_profile_options, _resolve_target_models, _terminate_proc_tree,
     _unwrap_and_recover_stdout, _unwrap_grok_json_stdout, inspect_session_liveness,

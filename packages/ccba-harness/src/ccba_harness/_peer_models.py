@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ._peer_watchdog import (
+from ._peer_profiles import (
     _VERDICT_ALIASES,
     AgentIdentity,
     CostMode,

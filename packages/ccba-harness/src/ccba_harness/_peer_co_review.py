@@ -27,7 +27,7 @@ from ._peer_models import (
     parse_verdict_from_md,
     render_prompt_header,
 )
-from ._peer_watchdog import PROFILE_SPECS, VERDICT_LATTICE_RANK, VerdictType
+from ._peer_profiles import PROFILE_SPECS, VERDICT_LATTICE_RANK, VerdictType
 
 
 def _merge_profile_conditions(

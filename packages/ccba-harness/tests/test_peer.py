@@ -1501,18 +1501,23 @@ def test_bounded_tool_budget_and_explore_then_synthesize_recovery(tmp_path, monk
     from ccba_harness._peer_watchdog import (
         AUDIT_BASE_SYSTEM_PROMPT,
         BOUNDED_TOOL_BUDGET_PROMPT,
+        CODE_REVIEW_SYSTEM_PROMPT,
         SYNTHESIS_FALLBACK_PROMPT,
         is_max_turns_exhausted,
     )
     from ccba_harness.peer import PROFILE_SPECS, _spawn_and_poll_grok, invoke_grok_cli
 
-    for prof in ("audit_plan", "arch_audit", "deep_spec_audit", "code_review", "signoff_diff"):
+    for prof in ("audit_plan", "arch_audit", "deep_spec_audit", "signoff_diff"):
         sys_prompt = PROFILE_SPECS[prof].get("system_prompt")
         assert sys_prompt == AUDIT_BASE_SYSTEM_PROMPT
         assert BOUNDED_TOOL_BUDGET_PROMPT in sys_prompt
-    assert "All tools (including local read_file" in str(
-        PROFILE_SPECS["audit_direct"].get("system_prompt")
-    )
+    assert PROFILE_SPECS["code_review"].get("system_prompt") == CODE_REVIEW_SYSTEM_PROMPT
+    assert BOUNDED_TOOL_BUDGET_PROMPT in CODE_REVIEW_SYSTEM_PROMPT
+    assert "without another plan pass" not in CODE_REVIEW_SYSTEM_PROMPT
+    assert "ANY unfixed Class 1-3 defect" in CODE_REVIEW_SYSTEM_PROMPT
+    ad_prompt = str(PROFILE_SPECS["audit_direct"].get("system_prompt"))
+    assert "All tools (including local read_file" in ad_prompt
+    assert "ONLY for 4 real defect classes" in ad_prompt
 
     # Verify subprocess env isolation in _spawn_and_poll_grok (COND-08)
     captured_envs: list[dict[str, str]] = []
