@@ -163,11 +163,16 @@ def is_safe_or_template(val: str, key_hint: str = "") -> bool:
         sensitive_terms = ("password", "passwd", "pwd", "secret", "credential", "pin")
         return not any(term in key_lower for term in sensitive_terms)
     lower = stripped.lower()
+    unwrapped = (
+        stripped[1:-1].strip().lower()
+        if stripped.startswith("<") and stripped.endswith(">")
+        else lower
+    )
     if (
-        lower.startswith(("your_", "your-", "dummy", "sample", "example", "mock"))
-        or lower.endswith(("_placeholder", "-placeholder", "_here", "-here"))
-        or "change_me" in lower
-        or "placeholder" in lower
+        unwrapped.startswith(("your_", "your-", "dummy", "sample", "example", "mock"))
+        or unwrapped.endswith(("_placeholder", "-placeholder", "_here", "-here"))
+        or "change_me" in unwrapped
+        or "placeholder" in unwrapped
     ):
         return True
     # COND-MASKARA-TOKEN: Ignore explicit LLM token counter metrics and Python type annotations

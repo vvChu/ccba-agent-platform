@@ -6,6 +6,8 @@ import importlib
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -387,3 +389,41 @@ def test_tvpl_crawler_facade_propagates_cookie_vault(tmp_path: Path) -> None:
     crawler = TVPLCrawler(cookie_vault=custom_vault)
     assert isinstance(crawler.engine.provider, TVPLVIPDocProvider)
     assert crawler.engine.provider.cookie_vault is custom_vault
+
+
+def test_cdp_standalone_import_without_circular_error() -> None:
+    """Verify ccba_legal.cdp imports cleanly in isolation before ccba_legal.crawler."""
+    pkg_src = Path(__file__).resolve().parents[1] / "src"
+    harness_src = Path(__file__).resolve().parents[2] / "ccba-harness" / "src"
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pp_parts = [str(pkg_src), str(harness_src)] + ([existing_pp] if existing_pp else [])
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(pp_parts)}
+    proc = subprocess.run(
+        [sys.executable, "-c", "import ccba_legal.cdp as m; assert hasattr(m, 'ChromeCDP')"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_handle_login_escapes_quotes_and_backslashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify handle_login escapes quotes and backslashes via json.dumps."""
+    cdp = ChromeCDP(port=9222)
+    captured_js: list[str] = []
+
+    monkeypatch.setattr(
+        "ccba_legal.cdp.get_tvpl_credentials",
+        lambda: ('user"1', 'val\\with"quote'),
+    )
+    monkeypatch.setattr(
+        cdp,
+        "evaluate_js",
+        lambda expr: captured_js.append(expr) or "Inputs not found",
+    )
+
+    assert cdp.handle_login() is False
+    assert len(captured_js) == 1
+    assert json.dumps('user"1') in captured_js[0]
+    assert json.dumps('val\\with"quote') in captured_js[0]

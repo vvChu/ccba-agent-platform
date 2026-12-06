@@ -20,9 +20,9 @@ metadata:
 sync_commit: "646cf2d79b382ba8e33bb2540676c272bfc99435"
 covered_sha256:
   packages/ccba-maskara/src/ccba_maskara/__init__.py: "b91f469756a712b010193590ca7d524e318a8bafae181917014493b7370830ca"
-  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "5dcd85fcd4f5c9e1ab6a0d610706c6d82f5090d0cb04fe2ee9444fd5e59d1536"
+  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "90f161533b5a1d3908aad7bc0f7af296d66d303d748fafdbe44bfed3df964ee9"
   packages/ccba-maskara/src/ccba_maskara/_redactor.py: "1384313848736d9569cc69d1d7bc13cb47b2da0382b838151c54d53e34b3e895"
-  packages/ccba-maskara/src/ccba_maskara/_rules.py: "4afe8ba55d8ad0a1f2b6ad4e382637ed3cb788a17f8d3eb759aa101442d5e864"
+  packages/ccba-maskara/src/ccba_maskara/_rules.py: "24585f94ab88a1c9e0450bb8e0eb7f48a0b45c19a95ea10da02870d5fff6dc7b"
   packages/ccba-maskara/src/ccba_maskara/_locator.py: "e568f2801703a890835675541fa3cd5a5c2d128b6e528063b6c21f677992891f"
 verification_mode:
   - scaffold

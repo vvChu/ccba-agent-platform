@@ -264,3 +264,22 @@ def test_cli_scan_staged_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     # Staged dirty file should fail with 1 without tuple unpacking error
     assert run_cli(["scan", "--staged"]) == 1
+
+
+def test_env_secret_empty_newline_and_angle_placeholders(scanner: MaskaraScanner) -> None:
+    """Verify empty env assignments do not match next-line keys and <YOUR_*> placeholders pass."""
+    env_sample = "\n".join(
+        [
+            "TELEGRAM_BOT_TOKEN=",
+            "TELEGRAM_CHAT_ID=",
+            "GEMINI_API_KEY=",
+            "GROQ_API_KEY=",
+            "LITELLM_MASTER_KEY=<YOUR_LITELLM_MASTER_KEY>",
+        ]
+    )
+    assert scanner.scan_text(env_sample) == []
+
+    real_like = "API_" + "KEY=<real987654321secret"
+    assert len(scanner.scan_text(real_like)) >= 1
+    wrapped_real = "API_" + "KEY=<real987654321secret>"
+    assert len(scanner.scan_text(wrapped_real)) >= 1
