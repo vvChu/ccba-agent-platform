@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.11"
+  version: "1.3.12"
   author: "CCBA Hub"
 triggers:
 - release
@@ -49,7 +49,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
 2. **Cổng 0.2 — Thực thi Kiểm thử Toàn diện Slow Integration Tests:**
    - **Hub:** `python scripts/eval/run_isolated_tests.py --all --stress` (nếu chạy trong isolated `git worktree`, trỏ tới `.venv` của repo gốc qua `git rev-parse --path-format=absolute --git-common-dir`: `<main-repo>/.venv/bin/python scripts/eval/run_isolated_tests.py --all --stress`).
    - **Legal / Knowledge Corpus Spokes:** `python scripts/validate_legal_spoke.py`.
-   - **Software / Enterprise Governance Spokes** *(không giả định `scripts/validate_legal_spoke.py` hay `scripts/eval/*` tồn tại cục bộ)*: chạy harness đặc thù `python .agents/skills/verify-<spoke>/harness/runner.py` (nếu có), hoặc scoped `python -m pytest tests/ -q` (nếu có bộ test) kèm `python scripts/_guardrails/check_spoke_cleanliness.py`. Dừng ngay nếu bất kỳ cổng nào fail.
+   - **Software / Enterprise Governance Spokes** *(không giả định `scripts/validate_legal_spoke.py` hay `scripts/eval/*` tồn tại cục bộ)*: chạy harness đặc thù `python .agents/skills/verify-<spoke>/harness/runner.py` (nếu có), hoặc `python -m pytest tests/ -q` (thêm `--dist=loadfile` nếu `.github/workflows/ci.yml` dùng `pytest-xdist` để đồng nhất cô lập biến môi trường cấp module với CI, hoặc chạy scoped suites theo module chạm) kèm `python scripts/_guardrails/check_spoke_cleanliness.py`. Dừng ngay nếu bất kỳ cổng nào fail.
 
 3. **Cổng 0.3 — Post-Test Scoped Teardown Gate:**
    ```bash
@@ -57,7 +57,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
    ```
    Dừng khẩn cấp nếu exit code 1.
 
-**Tiêu chí hoàn thành:** Cổng 0.1 sạch 100%, 100% bài kiểm thử Cổng 0.2 pass (xác minh chạy bằng Python của `.venv` repo gốc khi ở trong `git worktree`), và Cổng 0.3 dọn dẹp buồng kín thành công.
+**Tiêu chí hoàn thành:** Cổng 0.1 sạch 100% (`exit 0`), 100% bài kiểm thử Cổng 0.2 pass (`exit 0`, xác minh chạy bằng Python của `.venv` repo gốc khi ở trong `git worktree` và khớp cờ `--dist=loadfile` của CI nếu có), và Cổng 0.3 dọn dẹp buồng kín thành công (`exit 0`).
 
 ---
 
