@@ -10,9 +10,9 @@
 - **RULE-1.13 [Ext]**:!=raw model/IP/const(CCBA_BRAIN_MIRROR_DIR,check_hardcoded_parameters.py;"Z:"+r"\..." spoke_leak);choose_model()->tier-ocr|fast|reasoning|local/embedding-default;_workspace_roots;detect_secrets_in_text(MCP,!=PII QCVN 10.x.y.z)+_scan_value(BaseModel/async,raise ValueError);redact_secrets_and_pii(XDG_STATE_HOME/ccba-mcp 0700/0600,PII_REGEX_PATTERNS,3d,# ccba:allow-raw-model,# ccba:allow-raw-ip,_parameter_cleanliness is_py=True+_LIVING_DOC_BANNED_TOKENS disjoint!=ocr/3.1-flash-lite/4-8,scan_spoke_cleanliness).
 - **RULE-1.14 [ADR62]**:assess_catalog_freshness ≠--apply stale;Kahn(spoke_bootstrap.py).
 - **RULE-1.18 [ADR66]**:bundle:_core|_software;scope:hub|spoke|universal;required_skills=.agents/skills/.
-- **RULE-1.20 [ADR61]**:posture:/seam_ids: frontmatter;≠ADR ∅file(sync_hub_adr_matrix.py).
-- **RULE-1.23 [ADR67]**:classify_pr_door+compute_cumulative_streak(K>=3/72h|>200L->ONE_WAY_DOOR,+walkthrough.md);validate_tradeoff_card(Core Invariant,Invalidation Condition,Git Hunk #L<a>-L<b><=30L);door-triage _evaluate_one_way_card(TRADEOFF_CARD_INVALID,4/1).
-- **RULE-1.24 [ADR46]**:15 ROLE_ID(IDOP-CCBA-WAY,ADR-0060);SSOT idop_bridge.py;≠ROLE_ID→System Prompt(ADR-0040).
+- **RULE-1.20 [ADR61]**:posture:/seam_ids:;!=ADR ∅file(sync_hub_adr_matrix.py).
+- **RULE-1.23 [ADR67]**:classify_pr_door+streak(K>=3/72h|>200L->ONE_WAY_DOOR,+walkthrough.md);validate_tradeoff_card(Core,Invalidation,Hunk#L<=30L);_evaluate_one_way_card(TRADEOFF_CARD_INVALID,4/1).
+- **RULE-1.24 [ADR46]**:15 ROLE_ID(IDOP-CCBA-WAY,ADR60);SSOT idop_bridge.py;!=ROLE_ID->SystemPrompt(ADR40).
 - **RULE-1.25 [24KB]**:Rules≤24KB;sync_layer2_rules rm LEGACY_MONOLITHIC_RULES(is_symlink()|exists()).
 - **RULE-1.26 [Trig]**:Không dùng...(<=180c,ADR-0040);description/triggers:(score_skill_match,STAY_OFF_ROUTING_MATRIX);Layer07;5đ /ccba-contribute-to-hub(TVPLCrawler+SHA-256);re-grad:univ(test_universal_skills_pr_routing_contract),!=dup triggers:,SKILL_DEPRECATION_ALIASES.
 
@@ -50,7 +50,7 @@
 ## Miền 5. Hạ Tầng
 - **RULE-5.1 [VIP]**:~/.gemini/antigravity/chrome_vip:9222;setDownloadBehavior /json/version.
 - **RULE-5.2 [Win]**:hooks.json {}+IsReadOnly=$true;integration>=60s.
-- **RULE-5.3 [TVPL]**:/,:,- ->space(quote_plus,!=IIS %2F).
+- **RULE-5.3 [TVPL]**:/,:,- ->space(quote_plus,!=IIS %2F);CookieVault(XDG,0600 Fernet,!=expires<=0);CF(is False!=None).
 - **RULE-5.8 [Think]**:enable_thinking:False/max_tokens floor;local-instruct|local-coder;G3/4 maxOutputTokens->256/2k/8k/16k/32k(!=minimal G4,pre+deploy,guard gemini,/v1/responses input).
 - **RULE-5.9 [vLLM]**:~/.cache/vllm Inductor;--reasoning-parser&--tool-call-parser.
 - **RULE-5.11 [GH]**:gh issue/pr view --json;PATCH gh api(!=gh pr edit);.allow_auto_merge;HTTPS wf->gh auth refresh -s workflow;CI->schedule(240->60s)/--watch;pull_request_template.md;gh project field-list;sanitize_review_diff --base origin/main --head HEAD --check(+tests/,!=sk-*|env>=8c->concat);ARM64;--dist=loadfile -n 4.
