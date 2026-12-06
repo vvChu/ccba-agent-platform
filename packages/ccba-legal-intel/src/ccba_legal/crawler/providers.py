@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from ccba_legal.cdp import ChromeCDP
 from ccba_legal.crawler.selectors import TVPLSelectors
 from ccba_legal.crawler.tier_downloader import trigger_download
 from ccba_legal.session import (
+    CookieVault,
     TVPLCrawlFailedException,
     get_tvpl_credentials,
     sleep_with_jitter,
@@ -167,35 +169,97 @@ def resolve_tvpl_url(cdp: ChromeCDP, query: str) -> str:
 class TVPLVIPDocProvider(LegalDocProvider):
     """Live VIP provider connecting via Chrome CDP to fetch metadata, full text, DOCX, and PDF."""
 
-    def __init__(self, port: int | None = None, output_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        port: int | None = None,
+        output_dir: Path | None = None,
+        cookie_vault: CookieVault | None = None,
+    ) -> None:
         self.port = port
         self.output_dir = output_dir or Path(".md/extracted_docs")
+        self.cookie_vault = cookie_vault or CookieVault()
 
-    def _ensure_logged_in(self, cdp: ChromeCDP) -> None:
-        """Check if logged in; if not, navigate to dangnhap.aspx and log in."""
-        try:
-            username, password = get_tvpl_credentials()
-        except OSError:
+    def _has_valid_cached_files(self, doc_dir: Path, slug: str, payload: dict[str, Any]) -> bool:
+        """Verify cached DOCX/PDF artifacts exist and backfill missing path keys."""
+        for key, exts in (("docx_path", (".docx", ".doc")), ("pdf_path", (".pdf",))):
+            val = payload.get(key)
+            if isinstance(val, str) and val and Path(val).exists() and Path(val).stat().st_size > 0:
+                continue
+            payload[key] = None
+            for ext in exts:
+                candidate = doc_dir / f"{slug}{ext}"
+                if candidate.exists() and candidate.stat().st_size > 0:
+                    payload[key] = str(candidate.resolve())
+                    break
+        return bool(payload.get("docx_path") or payload.get("pdf_path"))
+
+    def _try_load_cached_doc(self, doc_id_or_url: str) -> dict[str, Any] | None:
+        """Return cached document payload from local sidecar and files without opening CDP."""
+        candidates = [_derive_doc_slug(doc_id_or_url, "", doc_id_or_url)]
+        if doc_id_or_url.startswith(("http://", "https://")):
+            candidates.append(_derive_doc_slug("", "", doc_id_or_url))
+        for slug in dict.fromkeys(c for c in candidates if c):
+            doc_dir = self.output_dir / slug
+            sidecar = doc_dir / "metadata.json"
+            if not sidecar.exists():
+                continue
+            try:
+                raw: Any = json.loads(sidecar.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(raw, dict):
+                continue
+            payload: dict[str, Any] = dict(raw)
+            if self._has_valid_cached_files(doc_dir, slug, payload):
+                return payload
+        return None
+
+    def _save_doc_cache_sidecar(self, doc_out_dir: Path, payload: dict[str, Any]) -> None:
+        """Persist document metadata sidecar for future browserless cache hits."""
+        if not (payload.get("docx_path") or payload.get("pdf_path")):
             return
+        sidecar = doc_out_dir / "metadata.json"
+        try:
+            sidecar.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            print(f"[TVPLVIPDocProvider] Warning: Failed to write cache sidecar: {e}")
 
+    def _is_logged_in_user(self, cdp: ChromeCDP) -> str | None:
+        """Return current logged-in TVPL username from DOM or None."""
         user_query_js = TVPLSelectors.get_user_js_query()
         check_login_js = (
             f"(() => {{ let u = {user_query_js}; "
             "return (u && u.innerText.trim().length > 0) ? u.innerText.trim() : null; })()"
         )
         user = cdp.evaluate_js(check_login_js)
+        return str(user) if user else None
+
+    def _ensure_logged_in(self, cdp: ChromeCDP) -> None:
+        """Check if logged in; restore vault cookies or submit credentials via CDP."""
+        user = self._is_logged_in_user(cdp)
         if user:
             print(f"[TVPLVIPDocProvider] Already logged in as: {user}")
             return
-
-        print(f"[TVPLVIPDocProvider] Logging in as: {username[:3]}***...")
+        if self.cookie_vault.restore_cookies_to_cdp(cdp):
+            cdp.navigate("https://thuvienphapluat.vn")
+            cdp.wait_ready()
+            cdp.handle_cloudflare()
+            restored_user = self._is_logged_in_user(cdp)
+            if restored_user:
+                print(f"[TVPLVIPDocProvider] Restored VIP session from vault: {restored_user}")
+                return
+        try:
+            creds = get_tvpl_credentials()
+        except OSError:
+            return
+        print(f"[TVPLVIPDocProvider] Logging in as: {creds[0][:3]}***...")
         inputs_js = TVPLSelectors.get_login_inputs_js()
         login_js = f"""
         (() => {{
             {inputs_js}
             if (user && pass && login_btn) {{
-                user.value = "{username}";
-                pass.value = "{password}";
+                user.value = "{creds[0]}";
+                pass.value = "{creds[1]}";
                 user.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 user.dispatchEvent(new Event('change', {{ bubbles: true }}));
                 pass.dispatchEvent(new Event('input', {{ bubbles: true }}));
@@ -212,18 +276,54 @@ class TVPLVIPDocProvider(LegalDocProvider):
             cdp.wait_ready()
             cdp.handle_cloudflare()
             cdp.evaluate_js(login_js)
-
         sleep_with_jitter(2.5, 0.5, 1.5)
         cdp.wait_ready()
         cdp.handle_cloudflare()
-
-        confirm_js = TVPLSelectors.get_multi_session_confirm_js()
-        res_conf = cdp.evaluate_js(confirm_js)
+        res_conf = cdp.evaluate_js(TVPLSelectors.get_multi_session_confirm_js())
         print(f"[TVPLVIPDocProvider] Multi-session confirmation: {res_conf}")
         sleep_with_jitter(2.0, 0.5, 1.0)
 
+    def _build_doc_result(
+        self,
+        url: str,
+        slug: str,
+        title: str,
+        body_text: str,
+        links: list[dict[str, str]],
+        metadata: dict[str, Any],
+        download_res: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Assemble normalized document payload from parsed metadata and downloads."""
+        return {
+            "title": title,
+            "url": url,
+            "slug": slug,
+            "document_number": metadata.get("document_number") or "",
+            "type": metadata.get("type") or "",
+            "issued_by": metadata.get("issued_by", ""),
+            "signer": metadata.get("signer", ""),
+            "issued_date": metadata.get("issued_date", ""),
+            "effective_date": metadata.get("effective_date", ""),
+            "published_date": metadata.get("published_date", ""),
+            "status": metadata.get("status", "Còn hiệu lực"),
+            "relations": metadata.get("relations", {}),
+            "content": body_text,
+            "links": links,
+            "docx_path": download_res.get("docx_path"),
+            "pdf_path": download_res.get("pdf_path"),
+            "sha256": download_res.get("sha256"),
+            "pdf_sha256": download_res.get("pdf_sha256"),
+            "cong_bao_number": download_res.get("cong_bao_number"),
+            "cong_bao_date": download_res.get("cong_bao_date"),
+            "attachments": download_res.get("attachments", []),
+            "pdf_tier": download_res.get("pdf_tier"),
+        }
+
     def fetch_doc(self, doc_id_or_url: str) -> dict[str, Any]:
-        """Connect to Chrome via CDP, fetch document text, metadata, download DOCX and PDF."""
+        """Fetch document via local cache first, falling back to Chrome CDP."""
+        cached = self._try_load_cached_doc(doc_id_or_url)
+        if cached is not None:
+            return cached
         cdp = ChromeCDP(port=self.port)
         pages = cdp.get_pages()
         if not pages:
@@ -233,24 +333,22 @@ class TVPLVIPDocProvider(LegalDocProvider):
         ws_url = pages[0].get("webSocketDebuggerUrl")
         if not ws_url:
             raise TVPLCrawlFailedException("Failed to obtain WebSocket Debugger URL from Chrome.")
-
         cdp.connect_tab(ws_url)
         try:
             self._ensure_logged_in(cdp)
-            if not verify_tvpl_vip_status(cdp):
+            if verify_tvpl_vip_status(cdp):
+                self.cookie_vault.save_cookies_from_cdp(cdp)
+            else:
                 print("[TVPLVIPDocProvider] [WARNING] VIP Pro session is not active.")
-
-            # Resolve URL dynamically (Multi-tier resolution)
             url = resolve_tvpl_url(cdp, doc_id_or_url)
-
             metadata = get_tvpl_metadata(cdp, url)
             title, body_text, links = get_crawled_doc_data(cdp, url)
-            doc_number = metadata.get("document_number") or ""
-            doc_type = metadata.get("type") or ""
-            slug = _derive_doc_slug(doc_number, doc_type, url)
+            slug = _derive_doc_slug(
+                metadata.get("document_number") or "", metadata.get("type") or "", url
+            )
             doc_out_dir = self.output_dir / slug
             doc_out_dir.mkdir(parents=True, exist_ok=True)
-            download_res = trigger_download(
+            raw_download = trigger_download(
                 cdp,
                 download_dir=doc_out_dir,
                 slug_name=slug,
@@ -258,31 +356,13 @@ class TVPLVIPDocProvider(LegalDocProvider):
                 download_attachments=True,
                 doc_url=url,
             )
-
-            return {
-                "title": title,
-                "url": url,
-                "slug": slug,
-                "document_number": doc_number,
-                "type": doc_type,
-                "issued_by": metadata.get("issued_by", ""),
-                "signer": metadata.get("signer", ""),
-                "issued_date": metadata.get("issued_date", ""),
-                "effective_date": metadata.get("effective_date", ""),
-                "published_date": metadata.get("published_date", ""),
-                "status": metadata.get("status", "Còn hiệu lực"),
-                "relations": metadata.get("relations", {}),
-                "content": body_text,
-                "links": links,
-                "docx_path": download_res.get("docx_path"),
-                "pdf_path": download_res.get("pdf_path"),
-                "sha256": download_res.get("sha256"),
-                "pdf_sha256": download_res.get("pdf_sha256"),
-                "cong_bao_number": download_res.get("cong_bao_number"),
-                "cong_bao_date": download_res.get("cong_bao_date"),
-                "attachments": download_res.get("attachments", []),
-                "pdf_tier": download_res.get("pdf_tier"),
-            }
+            download_res = raw_download if isinstance(raw_download, dict) else {}
+            self.cookie_vault.save_cookies_from_cdp(cdp)
+            result = self._build_doc_result(
+                url, slug, title, body_text, links, metadata, download_res
+            )
+            self._save_doc_cache_sidecar(doc_out_dir, result)
+            return result
         finally:
             cdp.close()
 
