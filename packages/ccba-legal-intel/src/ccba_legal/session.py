@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import random
 import time
@@ -71,7 +72,36 @@ def _write_private_bytes(path: Path, data: bytes) -> None:
         os.chmod(tmp_path, 0o600)
     except OSError:
         pass
-    os.replace(tmp_path, path)
+    try:
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _sanitize_cdp_cookie(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize a stored cookie dict for CDP Network.setCookies."""
+    if "name" not in item or "value" not in item:
+        return None
+    has_domain = isinstance(item.get("domain"), str) and bool(item["domain"].strip())
+    has_url = isinstance(item.get("url"), str) and bool(item["url"].strip())
+    if not (has_domain or has_url):
+        return None
+    entry: dict[str, Any] = {}
+    for key in _CDP_COOKIE_FIELDS:
+        val = item.get(key)
+        if val is None:
+            continue
+        if key == "expires":
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            if not (math.isfinite(val) and val > 0):
+                continue
+        entry[key] = val
+    return entry
 
 
 def _derive_fernet_from_passphrase(passphrase: str, salt: bytes) -> Fernet:
@@ -246,12 +276,7 @@ class CookieVault:
         cookies = self.load_cookies()
         if not cookies:
             return False
-        sanitized: list[dict[str, Any]] = []
-        for item in cookies:
-            if "name" not in item or "value" not in item:
-                continue
-            entry = {k: item[k] for k in _CDP_COOKIE_FIELDS if k in item and item[k] is not None}
-            sanitized.append(entry)
+        sanitized = [c for item in cookies if (c := _sanitize_cdp_cookie(item)) is not None]
         if not sanitized:
             return False
         try:

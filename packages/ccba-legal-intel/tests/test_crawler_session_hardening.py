@@ -90,17 +90,32 @@ def test_cookie_vault_rejects_plaintext_and_checks_xdg_default(tmp_path: Path) -
 
 
 def test_cookie_vault_restore_cookies_to_cdp(tmp_path: Path) -> None:
-    """Verify restore_cookies_to_cdp sanitizes fields and sends Network.setCookies."""
+    """Verify restore_cookies_to_cdp drops invalid expires/scope and sends Network.setCookies."""
     vault = CookieVault(vault_path=tmp_path / "cookies.enc", key_path=tmp_path / "vault.key")
     vault.save_cookies(
         [
+            {
+                "name": "ASP.NET_SessionId",
+                "value": "sess_1",
+                "domain": ".thuvienphapluat.vn",
+                "path": "/",
+                "expires": -1,
+                "extraIgnored": "drop_me",
+            },
             {
                 "name": "VIPAuth",
                 "value": "tok_999",
                 "domain": ".thuvienphapluat.vn",
                 "path": "/",
-                "extraIgnored": "drop_me",
+                "expires": 1893456000.0,
             },
+            {
+                "name": "ZeroExp",
+                "value": "z_val",
+                "domain": ".thuvienphapluat.vn",
+                "expires": 0,
+            },
+            {"name": "OrphanCookie", "value": "orphan_val"},
             {"invalid": "missing_name_and_value"},
         ]
     )
@@ -111,11 +126,23 @@ def test_cookie_vault_restore_cookies_to_cdp(tmp_path: Path) -> None:
         {
             "cookies": [
                 {
+                    "name": "ASP.NET_SessionId",
+                    "value": "sess_1",
+                    "domain": ".thuvienphapluat.vn",
+                    "path": "/",
+                },
+                {
                     "name": "VIPAuth",
                     "value": "tok_999",
                     "domain": ".thuvienphapluat.vn",
                     "path": "/",
-                }
+                    "expires": 1893456000.0,
+                },
+                {
+                    "name": "ZeroExp",
+                    "value": "z_val",
+                    "domain": ".thuvienphapluat.vn",
+                },
             ]
         },
     )
@@ -155,10 +182,11 @@ def test_handle_cloudflare_headless_fails_fast_without_mouse_events(
 def test_handle_cloudflare_interactive_takeover_and_cooldown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify interactive takeover brings Chrome to front, deduplicates alerts, and resumes."""
+    """Verify takeover brings Chrome to front, only stamps cooldown on sent=True, and resumes."""
     monkeypatch.setenv("TVPL_CLOUDFLARE_WAIT", "5")
     cdp = ChromeCDP(port=9222)
     sent_methods: list[str] = []
+    send_results = [False, True, True]
     alerts: list[str] = []
     eval_calls = {"count": 0}
 
@@ -166,7 +194,11 @@ def test_handle_cloudflare_interactive_takeover_and_cooldown(
         if "window.location.href" in expr:
             return "https://thuvienphapluat.vn/doc.aspx"
         eval_calls["count"] += 1
-        return eval_calls["count"] in (1, 3)
+        return eval_calls["count"] in (1, 3, 5)
+
+    def fake_alert(self: Any, msg: str, **kwargs: Any) -> bool:
+        alerts.append(msg)
+        return send_results.pop(0)
 
     monkeypatch.setattr(cdp, "evaluate_js", fake_eval)
     monkeypatch.setattr(
@@ -174,17 +206,52 @@ def test_handle_cloudflare_interactive_takeover_and_cooldown(
     )
     monkeypatch.setattr(cdp, "wait_ready", lambda timeout_sec=15: None)
     monkeypatch.setattr("ccba_legal.cdp.sleep_with_jitter", lambda *args, **kwargs: 0.0)
-    monkeypatch.setattr(
-        "ccba_legal.cdp.TelegramAlertHandler.send_alert",
-        lambda self, msg, **kwargs: alerts.append(msg) or True,
-    )
+    monkeypatch.setattr("ccba_legal.cdp.TelegramAlertHandler.send_alert", fake_alert)
 
+    cdp.handle_cloudflare()
     cdp.handle_cloudflare()
     cdp.handle_cloudflare()
 
     assert "Input.dispatchMouseEvent" not in sent_methods
-    assert sent_methods.count("Page.bringToFront") == 2
-    assert len(alerts) == 1
+    assert sent_methods.count("Page.bringToFront") == 3
+    assert len(alerts) == 2
+
+
+def test_handle_cloudflare_indeterminate_none_and_invalid_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify None eval does not falsy-clear challenge and invalid wait env falls back safely."""
+    monkeypatch.setenv("CI", "1")
+    cdp = ChromeCDP(port=9222)
+    monkeypatch.setattr(
+        cdp,
+        "evaluate_js",
+        lambda expr: (
+            "https://thuvienphapluat.vn/doc.aspx" if "window.location.href" in expr else None
+        ),
+    )
+    monkeypatch.setattr(
+        "ccba_legal.cdp.TelegramAlertHandler.send_alert", lambda self, msg, **kwargs: False
+    )
+    with pytest.raises(ChromeCDPError, match="indeterminate"):
+        cdp.handle_cloudflare()
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setenv("TVPL_CLOUDFLARE_WAIT", "not-a-number")
+    seq = iter([True, None, False])
+    monkeypatch.setattr(
+        cdp,
+        "evaluate_js",
+        lambda expr: (
+            "https://thuvienphapluat.vn/doc.aspx" if "window.location.href" in expr else next(seq)
+        ),
+    )
+    monkeypatch.setattr(cdp, "send_command", lambda method, params=None: {})
+    monkeypatch.setattr(cdp, "wait_ready", lambda timeout_sec=15: None)
+    monkeypatch.setattr("ccba_legal.cdp.sleep_with_jitter", lambda *args, **kwargs: 0.0)
+
+    cdp.handle_cloudflare()
+    assert next(seq, "exhausted") == "exhausted"
 
 
 def test_provider_cache_first_skips_cdp_and_session_lifecycle(
@@ -225,8 +292,15 @@ def test_provider_cache_first_skips_cdp_and_session_lifecycle(
         cdp: Any, download_dir: Path, slug_name: str, **kwargs: Any
     ) -> dict[str, Any]:
         docx_file = download_dir / f"{slug_name}.docx"
+        pdf_file = download_dir / f"{slug_name}.pdf"
         docx_file.write_bytes(b"PK\x03\x04cached-docx")
-        return {"success": True, "docx_path": str(docx_file), "pdf_path": None, "attachments": []}
+        pdf_file.write_bytes(b"%PDF-1.4 cached-pdf")
+        return {
+            "success": True,
+            "docx_path": str(docx_file),
+            "pdf_path": str(pdf_file),
+            "attachments": [],
+        }
 
     monkeypatch.setattr(providers_module, "ChromeCDP", lambda port=None: mock_cdp)
     monkeypatch.setattr(providers_module, "verify_tvpl_vip_status", lambda cdp: True)
@@ -253,7 +327,9 @@ def test_provider_cache_first_skips_cdp_and_session_lifecycle(
     res1 = provider.fetch_doc("123/2024/ND-CP")
     assert res1["slug"] == "123_2024_nd_cp"
     assert vault.get_cookie_dict()["VIP"] == "fresh_val"
-    assert (out_dir / "123_2024_nd_cp" / "metadata.json").exists()
+    sidecar_path = out_dir / "123_2024_nd_cp" / "metadata.json"
+    assert sidecar_path.exists()
+    assert json.loads(sidecar_path.read_text(encoding="utf-8"))["cache_complete"] is True
 
     with patch.object(
         providers_module, "ChromeCDP", side_effect=AssertionError("CDP must not open on cache hit")
@@ -261,6 +337,48 @@ def test_provider_cache_first_skips_cdp_and_session_lifecycle(
         res2 = provider.fetch_doc("123/2024/ND-CP")
     assert res2["title"] == "ND 123"
     assert res2["docx_path"] == res1["docx_path"]
+    assert res2["pdf_path"] == res1["pdf_path"]
+
+
+def test_provider_cache_rejects_partial_and_url_alias(tmp_path: Path) -> None:
+    """Verify partial downloads do not freeze cache and URL lookups check exact URL match."""
+    vault = CookieVault(vault_path=tmp_path / "cookies.enc", key_path=tmp_path / "vault.key")
+    out_dir = tmp_path / "extracted"
+    provider = TVPLVIPDocProvider(port=9222, output_dir=out_dir, cookie_vault=vault)
+
+    partial_dir = out_dir / "123_2024_nd_cp"
+    partial_dir.mkdir(parents=True, exist_ok=True)
+    docx_only = partial_dir / "123_2024_nd_cp.docx"
+    docx_only.write_bytes(b"PK\x03\x04only-docx")
+    provider._save_doc_cache_sidecar(
+        partial_dir, {"slug": "123_2024_nd_cp", "docx_path": str(docx_only), "pdf_path": None}
+    )
+    assert not (partial_dir / "metadata.json").exists()
+    assert provider._try_load_cached_doc("123/2024/ND-CP") is None
+
+    alias_dir = out_dir / "nd_123"
+    alias_dir.mkdir(parents=True, exist_ok=True)
+    alias_docx = alias_dir / "nd_123.docx"
+    alias_pdf = alias_dir / "nd_123.pdf"
+    alias_docx.write_bytes(b"PK\x03\x04alias")
+    alias_pdf.write_bytes(b"%PDF-1.4 alias")
+    provider._save_doc_cache_sidecar(
+        alias_dir,
+        {
+            "slug": "nd_123",
+            "url": "https://thuvienphapluat.vn/van-ban/other/nd-123.aspx",
+            "docx_path": str(alias_docx),
+            "pdf_path": str(alias_pdf),
+        },
+    )
+    assert (
+        provider._try_load_cached_doc("https://thuvienphapluat.vn/van-ban/xay-dung/nd-123.aspx")
+        is None
+    )
+    assert (
+        provider._try_load_cached_doc("https://thuvienphapluat.vn/van-ban/other/nd-123.aspx")
+        is not None
+    )
 
 
 def test_tvpl_crawler_facade_propagates_cookie_vault(tmp_path: Path) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import time
@@ -39,14 +40,28 @@ def _notify_cloudflare_takeover(url: str, headless: bool) -> bool:
     now = time.time()
     if now - _LAST_CF_ALERT_TS < _CF_ALERT_COOLDOWN_SEC:
         return False
-    _LAST_CF_ALERT_TS = now
     mode_label = "headless/CI" if headless else "local Chrome CDP"
     msg = (
         f"[CCBA Legal Alert] Cloudflare/CAPTCHA challenge ({mode_label}).\n"
         f"URL: {url or 'unknown'}\n"
         "Action: Human verification required to continue crawling."
     )
-    return TelegramAlertHandler().send_alert(msg)
+    sent = TelegramAlertHandler().send_alert(msg)
+    if sent:
+        _LAST_CF_ALERT_TS = now
+    return sent
+
+
+def _parse_cloudflare_wait(default: float = 90.0) -> float:
+    """Parse TVPL_CLOUDFLARE_WAIT safely with fallback on invalid or non-positive values."""
+    raw = os.environ.get("TVPL_CLOUDFLARE_WAIT")
+    if raw is None or not raw.strip():
+        return default
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return default
+    return parsed if math.isfinite(parsed) and parsed > 0 else default
 
 
 class ChromeCDPError(Exception):
@@ -305,21 +320,23 @@ class ChromeCDP:
            document.querySelector("#challenge-stage") ||
            document.querySelector("input[name=cf-turnstile-response]"))
         """
-        if not self.evaluate_js(check_expr):
+        initial = self.evaluate_js(check_expr)
+        if initial is False:
             return
         current_url = str(self.evaluate_js("window.location.href") or "")
         headless = _check_is_headless()
         _notify_cloudflare_takeover(current_url, headless=headless)
         if headless:
+            reason = "detected" if initial is True else "indeterminate (eval timeout)"
             raise ChromeCDPError(
-                f"Cloudflare/CAPTCHA challenge detected in headless mode at {current_url}. "
+                f"Cloudflare/CAPTCHA challenge {reason} in headless mode at {current_url}. "
                 "Human takeover required."
             )
         try:
             self.send_command("Page.bringToFront", {})
         except (ChromeCDPError, OSError, RuntimeError):
             pass
-        max_wait = float(os.environ.get("TVPL_CLOUDFLARE_WAIT", 90.0))
+        max_wait = _parse_cloudflare_wait(90.0)
         print(
             f"[LegalIntel] Cloudflare requires human takeover at {current_url}. "
             f"Chrome brought to front (timeout: {max_wait:.0f}s)..."
@@ -332,7 +349,7 @@ class ChromeCDP:
                 )
             sleep_with_jitter(2.0, 0.5, 1.0)
             try:
-                if not self.evaluate_js(check_expr):
+                if self.evaluate_js(check_expr) is False:
                     break
             except ChromeCDPError:
                 continue

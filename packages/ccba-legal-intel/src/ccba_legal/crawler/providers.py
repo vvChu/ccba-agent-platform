@@ -180,7 +180,9 @@ class TVPLVIPDocProvider(LegalDocProvider):
         self.cookie_vault = cookie_vault or CookieVault()
 
     def _has_valid_cached_files(self, doc_dir: Path, slug: str, payload: dict[str, Any]) -> bool:
-        """Verify cached DOCX/PDF artifacts exist and backfill missing path keys."""
+        """Verify complete cache marker and both DOCX/PDF artifacts exist on disk."""
+        if payload.get("cache_complete") is not True:
+            return False
         for key, exts in (("docx_path", (".docx", ".doc")), ("pdf_path", (".pdf",))):
             val = payload.get(key)
             if isinstance(val, str) and val and Path(val).exists() and Path(val).stat().st_size > 0:
@@ -191,36 +193,45 @@ class TVPLVIPDocProvider(LegalDocProvider):
                 if candidate.exists() and candidate.stat().st_size > 0:
                     payload[key] = str(candidate.resolve())
                     break
-        return bool(payload.get("docx_path") or payload.get("pdf_path"))
+        return bool(payload.get("docx_path") and payload.get("pdf_path"))
 
     def _try_load_cached_doc(self, doc_id_or_url: str) -> dict[str, Any] | None:
         """Return cached document payload from local sidecar and files without opening CDP."""
-        candidates = [_derive_doc_slug(doc_id_or_url, "", doc_id_or_url)]
-        if doc_id_or_url.startswith(("http://", "https://")):
-            candidates.append(_derive_doc_slug("", "", doc_id_or_url))
-        for slug in dict.fromkeys(c for c in candidates if c):
-            doc_dir = self.output_dir / slug
-            sidecar = doc_dir / "metadata.json"
-            if not sidecar.exists():
-                continue
-            try:
-                raw: Any = json.loads(sidecar.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(raw, dict):
-                continue
-            payload: dict[str, Any] = dict(raw)
-            if self._has_valid_cached_files(doc_dir, slug, payload):
-                return payload
+        is_url = doc_id_or_url.startswith(("http://", "https://"))
+        slug = (
+            _derive_doc_slug("", "", doc_id_or_url)
+            if is_url
+            else _derive_doc_slug(doc_id_or_url, "", doc_id_or_url)
+        )
+        if not slug:
+            return None
+        doc_dir = self.output_dir / slug
+        sidecar = doc_dir / "metadata.json"
+        if not sidecar.exists():
+            return None
+        try:
+            raw: Any = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        payload: dict[str, Any] = dict(raw)
+        if is_url and payload.get("url") != doc_id_or_url:
+            return None
+        if self._has_valid_cached_files(doc_dir, slug, payload):
+            return payload
         return None
 
     def _save_doc_cache_sidecar(self, doc_out_dir: Path, payload: dict[str, Any]) -> None:
-        """Persist document metadata sidecar for future browserless cache hits."""
-        if not (payload.get("docx_path") or payload.get("pdf_path")):
+        """Persist document metadata sidecar only when both DOCX and PDF artifacts exist."""
+        if not (payload.get("docx_path") and payload.get("pdf_path")):
             return
         sidecar = doc_out_dir / "metadata.json"
+        sidecar_payload = {**payload, "cache_complete": True}
         try:
-            sidecar.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            sidecar.write_text(
+                json.dumps(sidecar_payload, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
         except OSError as e:
             print(f"[TVPLVIPDocProvider] Warning: Failed to write cache sidecar: {e}")
 
@@ -258,8 +269,8 @@ class TVPLVIPDocProvider(LegalDocProvider):
         (() => {{
             {inputs_js}
             if (user && pass && login_btn) {{
-                user.value = "{creds[0]}";
-                pass.value = "{creds[1]}";
+                user.value = {json.dumps(creds[0])};
+                pass.value = {json.dumps(creds[1])};
                 user.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 user.dispatchEvent(new Event('change', {{ bubbles: true }}));
                 pass.dispatchEvent(new Event('input', {{ bubbles: true }}));
