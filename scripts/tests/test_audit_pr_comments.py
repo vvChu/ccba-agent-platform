@@ -722,6 +722,28 @@ class TestAuditPRComments(unittest.TestCase):
         self.assertEqual(res_b["status"], "FETCH_ERROR")
         mock_run.assert_not_called()
 
+        # 6. Direct Python API get_current_pr_number & fetch_* must validate repo and PR number
+        for bad_repo in ("../evil", "owner/..", ""):
+            with (
+                self.subTest(bad_repo=bad_repo),
+                patch("sys.argv", ["audit_pr_comments.py"]),
+                self.assertRaises(ValueError),
+            ):
+                get_current_pr_number(repo=bad_repo)
+        with self.assertRaises(ValueError):
+            get_current_pr_number(repo="../evil", pr_number=123)
+        for bad_pr in (True, False, 0, -5):
+            with self.subTest(bad_pr=bad_pr), self.assertRaises(ValueError):
+                get_current_pr_number(pr_number=bad_pr)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            fetch_pr_overview(True)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            fetch_inline_comments(True)  # type: ignore[arg-type]
+        mock_run.assert_not_called()
+
+        self.assertEqual(get_current_pr_number(repo="vvChu/ccba-agent-platform", pr_number=42), 42)
+        mock_run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

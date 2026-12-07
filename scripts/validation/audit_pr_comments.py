@@ -66,6 +66,13 @@ def _parse_positive_int(raw: str, flag_name: str) -> int:
     return int(raw)
 
 
+def _validate_pr_number(pr_number: int) -> int:
+    """Validate a strictly positive non-bool integer PR number or raise ValueError."""
+    if isinstance(pr_number, bool) or not isinstance(pr_number, int) or pr_number <= 0:
+        raise ValueError(f"Invalid PR number {pr_number!r}: expected a positive integer.")
+    return pr_number
+
+
 def _validate_repo_slug(raw: str) -> str:
     """Validate GitHub owner/repo slug syntax or raise ValueError."""
     cleaned = raw.strip()
@@ -188,10 +195,11 @@ def _get_pr_number_via_rest(repo: str | None = None) -> int:
 
 def get_current_pr_number(repo: str | None = None, pr_number: int | None = None) -> int:
     """Get the active PR number from args/CLI or gh CLI (0 only when no PR exists locally)."""
+    validated_repo = _validate_repo_slug(repo) if repo is not None else None
     if pr_number is not None:
-        return pr_number
+        return _validate_pr_number(pr_number)
     pr_num, cli_repo, _ = parse_cli_options()
-    effective_repo = repo if repo is not None else cli_repo
+    effective_repo = validated_repo if validated_repo is not None else cli_repo
     if pr_num is not None:
         return pr_num
 
@@ -287,6 +295,7 @@ def _fetch_pr_overview_via_rest(pr_number: int, repo: str | None = None) -> dict
 
 def fetch_pr_overview(pr_number: int, repo: str | None = None) -> dict[str, Any]:
     """Fetch PR review requests, reviews, and top-level comments (fail-closed)."""
+    _validate_pr_number(pr_number)
     validated_repo = _validate_repo_slug(repo) if repo is not None else None
     cmd = ["gh", "pr", "view", str(pr_number)]
     if validated_repo:
@@ -311,6 +320,7 @@ def fetch_pr_overview(pr_number: int, repo: str | None = None) -> dict[str, Any]
 
 def fetch_inline_comments(pr_number: int, repo: str | None = None) -> list[dict[str, Any]]:
     """Fetch inline review comments for a Pull Request via GitHub API with pagination."""
+    _validate_pr_number(pr_number)
     validated_repo = _validate_repo_slug(repo) if repo is not None else None
     endpoint = (
         f"repos/{validated_repo}/pulls/{pr_number}/comments"
