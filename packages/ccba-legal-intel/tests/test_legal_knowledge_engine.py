@@ -624,3 +624,70 @@ def test_engine_short_boundaries_subpoints_and_underscore_section_anchors(tmp_pa
     assert sec_1_1 is not None
     assert "Nội dung mục 1.1." in sec_1_1["content"]
     assert "Nội dung mục 1.2." not in sec_1_1["content"]
+
+
+def test_engine_empty_section_and_fallback_anchor_immediately_before_heading(tmp_path: Path):
+    """Verify bodyless section headings and fallback Khoản lines do not swallow the next heading."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "02_qcvn" / "qcvn_empty_heading_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: qcvn_empty_heading_2026\n", encoding="utf-8")
+    (bundle / "qcvn_empty_heading_2026.md").write_text(
+        "### 1.1 Tiêu đề 1.1\n"
+        "### 1.2 Tiêu đề 1.2\n"
+        "Nội dung 1.2\n\n"
+        "#### 2.1 Tiêu đề bốn cấp\n"
+        "#### 2.2 Tiêu đề kế tiếp\n"
+        "Nội dung 2.2\n\n"
+        '<a id="muc-3-1"></a>\n'
+        "### 3.1 Mục có anchor\n"
+        "Nội dung 3.1\n"
+        "### 3.2 Mục sau\n"
+        "Nội dung 3.2\n\n"
+        "1. Nội dung khoản một ngắn\n"
+        "### Điều 2. Phạm vi\n"
+        "Nội dung điều 2\n\n"
+        '<a id="phu-luc-1"></a>\n'
+        "## Phụ lục 1. Danh mục\n"
+        "Nội dung phụ lục 1\n"
+        "## Phụ lục 2. Khác\n"
+        "Nội dung phụ lục 2\n",
+        encoding="utf-8",
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. Bodyless section heading '### 1.1' immediately followed by '### 1.2' must NOT swallow 1.2
+    sec_1_1 = engine.get_clause("qcvn_empty_heading_2026", "1.1")
+    assert sec_1_1 is not None
+    assert "### 1.1 Tiêu đề 1.1" in sec_1_1["content"]
+    assert "1.2 Tiêu đề 1.2" not in sec_1_1["content"]
+    assert "Nội dung 1.2" not in sec_1_1["content"]
+
+    # 2. H4 bodyless section heading '#### 2.1' must NOT swallow '#### 2.2'
+    sec_2_1 = engine.get_clause("qcvn_empty_heading_2026", "2.1")
+    assert sec_2_1 is not None
+    assert "#### 2.1 Tiêu đề bốn cấp" in sec_2_1["content"]
+    assert "2.2 Tiêu đề kế tiếp" not in sec_2_1["content"]
+
+    # 3. Anchored section 'muc-3-1' followed by its own '### 3.1' heading still captures its body
+    sec_3_1 = engine.get_clause("qcvn_empty_heading_2026", "3.1")
+    assert sec_3_1 is not None
+    assert "Nội dung 3.1" in sec_3_1["content"]
+    assert "Nội dung 3.2" not in sec_3_1["content"]
+
+    # 4. Fallback top-level Khoản immediately followed by a heading must NOT swallow that heading
+    k1 = engine.get_clause("qcvn_empty_heading_2026", "khoan-1")
+    assert k1 is not None
+    assert "Nội dung khoản một ngắn" in k1["content"]
+    assert "Điều 2" not in k1["content"]
+    assert "Nội dung điều 2" not in k1["content"]
+
+    # 5. Standalone generic anchor before its own heading still captures its heading and body
+    pl1 = engine.get_clause("qcvn_empty_heading_2026", "phu-luc-1")
+    assert pl1 is not None
+    assert "Nội dung phụ lục 1" in pl1["content"]
+    assert "Nội dung phụ lục 2" not in pl1["content"]

@@ -520,7 +520,7 @@ class LegalKnowledgeEngine:
 
         d_region = k_content[d_start:]
         first_line_end = d_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end > 0 else 5
+        min_offset = first_line_end + 1 if first_line_end >= 0 else len(d_region)
         d_stops = [
             re.compile(
                 r"<a\s+(?:id|name)=[\"'][^\"']*diem[-_](?!0*"
@@ -566,7 +566,7 @@ class LegalKnowledgeEngine:
                 re.IGNORECASE,
             ),
             re.compile(
-                r"(?m)^#{1,3}\s+(?!(?:"
+                r"(?m)^#{1,4}\s+(?!(?:"
                 + re.escape(sec_dotted)
                 + r"\b|"
                 + re.escape(sec_dotted + ".")
@@ -576,10 +576,7 @@ class LegalKnowledgeEngine:
         ]
         first_stop = len(search_region)
         first_line_end = search_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end > 0 else 10
-        lines = search_region.splitlines()
-        if len(lines) > 1 and lines[1].startswith("#"):
-            min_offset = len(lines[0]) + len(lines[1]) + 2
+        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
         for spat in stop_patterns:
             for sm in spat.finditer(search_region):
                 if min_offset <= sm.start() < first_stop:
@@ -590,6 +587,7 @@ class LegalKnowledgeEngine:
         self, md_text: str, canonical_id: str, m_khoan_top: re.Match[str] | None
     ) -> str | None:
         """Extracts top-level Khoản or generic anchor region."""
+        md_text = unicodedata.normalize("NFC", md_text)
         start_idx = self._find_anchor_pos(md_text, canonical_id)
         if start_idx == -1 and m_khoan_top:
             m = re.search(r"(?m)^\s*0*" + re.escape(m_khoan_top.group(1)) + r"\.\s+", md_text)
@@ -600,10 +598,16 @@ class LegalKnowledgeEngine:
 
         search_region = md_text[start_idx:]
         first_line_end = search_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end > 0 else 10
-        lines = search_region.splitlines()
-        if len(lines) > 1 and lines[1].startswith("#"):
-            min_offset = len(lines[0]) + len(lines[1]) + 2
+        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
+        if first_line_end >= 0 and not m_khoan_top:
+            first_line = search_region[:first_line_end].strip()
+            if re.fullmatch(
+                r"<a\s+(?:id|name)=[\"'][^\"']+[\"']\s*(?:/>|>\s*</a>|>)",
+                first_line,
+                re.IGNORECASE,
+            ) and search_region[min_offset:].startswith("#"):
+                second_line_end = search_region.find("\n", min_offset)
+                min_offset = second_line_end + 1 if second_line_end >= 0 else len(search_region)
         stop_patterns = [
             re.compile(r"<a\s+(?:id|name)=[\"'][^\"']+[\"']", re.IGNORECASE),
             re.compile(r"(?m)^#{1,4}\s+"),
