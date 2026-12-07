@@ -804,3 +804,52 @@ def test_upsert_rule_and_drop_guard_support_backtick_rule_format(
         "RULE-1.1"
     ]
     assert find_dropped_rules(content, content) == []
+
+
+def test_upsert_rule_rejects_unclosed_backtick_with_later_code_and_non_ascii_digits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject unclosed backtick even when inline code follows, reject non-ASCII digits, allow active prose mentioning [DEPRECATED]."""
+    target = tmp_path / "session_learnings.md"
+    target.write_text(
+        "# Spoke\n\n## 1. Domain One\n"
+        "- `RULE-1.1`: Base rule\n"
+        "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers in docs\n\n---\n",
+        encoding="utf-8",
+    )
+    tf = tmp_path / "rule.md"
+
+    def _run_upsert(rule_id: str, text: str) -> int:
+        tf.write_text(text, encoding="utf-8")
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "compact_session_learnings.py",
+                "--profile",
+                "generic-spoke",
+                "--file",
+                str(target),
+                "--upsert-rule",
+                rule_id,
+                "--text-file",
+                str(tf),
+            ],
+        )
+        return compact_main()
+
+    # 1. Unclosed backtick with another inline code span later on the same line MUST be rejected
+    assert _run_upsert("RULE-1.1", "- `RULE-1.1: Unclosed backtick touching `foo.py`\n") == 1
+
+    # 2. Non-ASCII Unicode digits in RULE-X.Y MUST be rejected
+    assert _run_upsert("RULE-١.٢", "- **RULE-١.٢**: Non-ASCII digits\n") == 1
+
+    # 3. Active rule mentioning [DEPRECATED] in its body text MUST still be upsertable
+    assert (
+        _run_upsert(
+            "RULE-1.10",
+            "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers cleanly\n",
+        )
+        == 0
+    )
+    assert "cleanly" in target.read_text(encoding="utf-8")

@@ -264,8 +264,8 @@ def verify_invariants(content: str, invariants: list[str] | None = None) -> list
     return [inv for inv in check_list if inv not in content]
 
 
-_RULE_OPEN = r"(?:\*\*|`(?=[^`\n]+`))"
-_ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-\d+\.\d+)(?![0-9.])\b")
+_RULE_OPEN = r"(?:\*\*|`(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]`\n]+\])?`))"
+_ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-[0-9]+\.[0-9]+)(?![0-9.])\b")
 _MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)\s]+)(\))")
 
 
@@ -511,7 +511,7 @@ def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) ->
     next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])
     dom_end = dom_m.end() + next_dom.start() if next_dom else len(norm_source)
     span = norm_source[dom_m.end() : dom_end]
-    rule_pat = re.compile(rf"(?m)^-\s+{_RULE_OPEN}RULE-{domain}\.\d+(?![0-9.])\b[^\n]*")
+    rule_pat = re.compile(rf"(?m)^-\s+{_RULE_OPEN}RULE-{domain}\.[0-9]+(?![0-9.])\b[^\n]*")
     last_m = None
     for m in rule_pat.finditer(span):
         last_m = m
@@ -538,7 +538,7 @@ def run_upsert_rule(
     allow_deprecated: bool = False,
 ) -> int:
     """Atomically upsert or insert a RULE-X.Y block with exact UTF-8 byte budget enforcement."""
-    if not re.fullmatch(r"RULE-\d+\.\d+", rule_id):
+    if not re.fullmatch(r"RULE-[0-9]+\.[0-9]+", rule_id):
         print(f"[Error] Invalid rule ID '{rule_id}' (expected RULE-X.Y).", file=sys.stderr)
         return 1
     if not file_path.is_file() or not text_file.is_file():
@@ -554,14 +554,13 @@ def run_upsert_rule(
     new_block = "\n".join(raw_lines)
     source_text, eol = _read_preserve_eol(file_path)
     norm_source = source_text.replace("\r\n", "\n")
-    if _is_rule_deprecated(rule_id, norm_source) and not allow_deprecated:
+    existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
+    if existing_m is None and _is_rule_deprecated(rule_id, norm_source) and not allow_deprecated:
         print(
             f"[Error] Refusing upsert for deprecated {rule_id} (pass --allow-deprecated-upsert).",
             file=sys.stderr,
         )
         return 1
-
-    existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
     if existing_m is not None:
         block_end = _find_indented_block_end(norm_source, existing_m.end())
         updated_norm = norm_source[: existing_m.start()] + new_block + norm_source[block_end:]
@@ -569,10 +568,11 @@ def run_upsert_rule(
         if domain is None or not (1 <= domain <= 6):
             print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
             return 1
-        updated_norm = _insert_new_rule_in_domain(norm_source, domain, new_block)
-        if updated_norm is None:
+        inserted = _insert_new_rule_in_domain(norm_source, domain, new_block)
+        if inserted is None:
             print(f"[Error] Heading {domain} not found in {file_path}.", file=sys.stderr)
             return 1
+        updated_norm = inserted
 
     final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
     max_bytes = int(round(max_size_kb * 1024))
