@@ -684,6 +684,32 @@ class TestAuditPRComments(unittest.TestCase):
         self.assertEqual(code_p, 2)
         self.assertEqual(res_p["status"], "PENDING")
 
+    @patch("scripts.validation.audit_pr_comments.run_command")
+    def test_ascii_digit_enforcement_and_repo_slug_traversal_rejection(self, mock_run):
+        """Reject Unicode superscript/non-ASCII digits in PR numbers and path-traversal repo slugs."""
+        # 1. Superscript '²' must raise structured ValueError (not raw int() literal error)
+        with self.assertRaisesRegex(ValueError, "expected a positive integer"):
+            parse_cli_options(["--pr", "²"])
+
+        # 2. Non-ASCII digits (Arabic-Indic '٢٤١') must be rejected
+        with self.assertRaisesRegex(ValueError, "expected a positive integer"):
+            parse_cli_options(["--pr", "٢٤١"])
+
+        # 3. gh pr view returning '²' or '٢' must raise RuntimeError (not ValueError or int)
+        for bad_gh_out in ("²", "٢"):
+            mock_run.return_value = bad_gh_out
+            with (
+                self.subTest(bad_gh_out=bad_gh_out),
+                patch("sys.argv", ["audit_pr_comments.py"]),
+                self.assertRaises(RuntimeError),
+            ):
+                get_current_pr_number()
+
+        # 4. Path traversal segments in --repo must be rejected fail-closed
+        for bad_slug in ("../evil", "owner/..", "./.", "owner/.", "../.."):
+            with self.subTest(bad_slug=bad_slug), self.assertRaises(ValueError):
+                parse_cli_options(["--repo", bad_slug])
+
 
 if __name__ == "__main__":
     unittest.main()

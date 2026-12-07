@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-_REPO_PATTERN = re.compile(r"^[\w.-]+/[\w.-]+$")
+_REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _REMOTE_SLUG_RE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+)$", re.IGNORECASE)
 _ACTIONABLE_CODERABBIT_RE = re.compile(r"actionable comments posted:\s*[1-9]\d*", re.IGNORECASE)
 _GRAPHQL_TRANSIENT_RE = re.compile(
@@ -61,7 +61,7 @@ def run_command(cmd: list[str]) -> str:
 
 def _parse_positive_int(raw: str, flag_name: str) -> int:
     """Parse a strictly positive integer CLI value or raise ValueError."""
-    if not raw.isdigit() or int(raw) <= 0:
+    if not (raw.isascii() and raw.isdigit()) or int(raw) <= 0:
         raise ValueError(f"Invalid {flag_name} value {raw!r}: expected a positive integer.")
     return int(raw)
 
@@ -69,7 +69,10 @@ def _parse_positive_int(raw: str, flag_name: str) -> int:
 def _validate_repo_slug(raw: str) -> str:
     """Validate GitHub owner/repo slug syntax or raise ValueError."""
     cleaned = raw.strip()
-    if not cleaned or cleaned.startswith("-") or not _REPO_PATTERN.fullmatch(cleaned):
+    if not cleaned or not _REPO_PATTERN.fullmatch(cleaned):
+        raise ValueError(f"Invalid --repo value {raw!r}: expected 'owner/repo'.")
+    owner, repo_name = cleaned.split("/", 1)
+    if owner in (".", "..") or repo_name in (".", "..") or owner.startswith("-"):
         raise ValueError(f"Invalid --repo value {raw!r}: expected 'owner/repo'.")
     return cleaned
 
@@ -204,7 +207,7 @@ def get_current_pr_number(repo: str | None = None, pr_number: int | None = None)
         if _is_graphql_transient_error(exc):
             return _get_pr_number_via_rest(effective_repo)
         raise
-    if out.isdigit() and int(out) > 0:
+    if out.isascii() and out.isdigit() and int(out) > 0:
         return int(out)
     raise RuntimeError(f"Unexpected gh pr view output: {out!r}")
 
