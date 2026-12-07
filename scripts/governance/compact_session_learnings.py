@@ -264,8 +264,9 @@ def verify_invariants(content: str, invariants: list[str] | None = None) -> list
     return [inv for inv in check_list if inv not in content]
 
 
-_RULE_OPEN = r"(?:\*\*|`(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]`\n]+\])?`))"
+_RULE_OPEN = r"(?:\*\*(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]*\n]+\])?\*\*)|`(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]`\n]+\])?`))"
 _ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-[0-9]+\.[0-9]+)(?![0-9.])\b")
+_DEP_MARKER = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
 _MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)\s]+)(\))")
 
 
@@ -292,13 +293,12 @@ def _rebase_archive_links(content: str, source_file: Path, archive_dir: Path) ->
     return _MD_LINK_RE.sub(_replace, content)
 
 
-def _is_rule_deprecated(rule: str, text: str) -> bool:
-    """Return True when rule is marked [DEPRECATED] or [OLD ...] on the same line."""
-    escaped = re.escape(rule)
-    token = rf"\b{escaped}(?![.\-\/][\w\d])\b"
-    marker = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
-    pattern = rf"(?m)(?:^|[^\n])*(?:{token}[^\n]*?{marker}|{marker}[^\n]*?{token})"
-    return bool(re.search(pattern, text, re.IGNORECASE))
+def _is_rule_deprecated(rule: str, text: str, line: str | None = None, pat: str = "") -> bool:
+    """Return True when rule is marked [DEPRECATED] or [OLD ...] in header or archive line."""
+    if line is not None:
+        return bool(re.match(rf"{pat}\s*(?:\*\*|`)?\s*:?\s*{_DEP_MARKER}", line, re.I))
+    t, m = rf"\b{re.escape(rule)}(?![.\-\/][\w\d])\b", _DEP_MARKER
+    return bool(re.search(rf"(?m)(?:^|[^\n])*(?:{t}[^\n]*?{m}|{m}[^\n]*?{t})", text, re.I))
 
 
 def find_dropped_rules(original_content: str, target_content: str) -> list[str]:
@@ -555,7 +555,8 @@ def run_upsert_rule(
     source_text, eol = _read_preserve_eol(file_path)
     norm_source = source_text.replace("\r\n", "\n")
     existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
-    if existing_m is None and _is_rule_deprecated(rule_id, norm_source) and not allow_deprecated:
+    hit = existing_m.group(0) if existing_m is not None else None
+    if not allow_deprecated and _is_rule_deprecated(rule_id, norm_source, hit, pat):
         print(
             f"[Error] Refusing upsert for deprecated {rule_id} (pass --allow-deprecated-upsert).",
             file=sys.stderr,
@@ -564,12 +565,11 @@ def run_upsert_rule(
     if existing_m is not None:
         block_end = _find_indented_block_end(norm_source, existing_m.end())
         updated_norm = norm_source[: existing_m.start()] + new_block + norm_source[block_end:]
+    elif domain is None or not (1 <= domain <= 6):
+        print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
+        return 1
     else:
-        if domain is None or not (1 <= domain <= 6):
-            print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
-            return 1
-        inserted = _insert_new_rule_in_domain(norm_source, domain, new_block)
-        if inserted is None:
+        if (inserted := _insert_new_rule_in_domain(norm_source, domain, new_block)) is None:
             print(f"[Error] Heading {domain} not found in {file_path}.", file=sys.stderr)
             return 1
         updated_norm = inserted

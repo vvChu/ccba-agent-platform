@@ -853,3 +853,18 @@ def test_upsert_rule_rejects_unclosed_backtick_with_later_code_and_non_ascii_dig
         == 0
     )
     assert "cleanly" in target.read_text(encoding="utf-8")
+
+    # 4. Unclosed bold '**' heading MUST be rejected symmetrically with unclosed backtick
+    assert _run_upsert("RULE-1.1", "- **RULE-1.1: Unclosed bold heading\n") == 1
+
+    # 5. In-place deprecated bullet rules MUST still be blocked unless --allow-deprecated-upsert
+    target.write_text(
+        "# Spoke\n\n## 1. Domain One\n"
+        "- **RULE-1.2 [DEPRECATED]**: Superseded by RULE-1.5\n"
+        "- `RULE-1.3`: [DEPRECATED] Old rule\n"
+        "- **RULE-1.4 [OLD M40]**: Archived rule\n\n---\n",
+        encoding="utf-8",
+    )
+    assert _run_upsert("RULE-1.2", "- **RULE-1.2**: Attempting silent overwrite\n") == 1
+    assert _run_upsert("RULE-1.3", "- `RULE-1.3`: Attempting silent overwrite\n") == 1
+    assert _run_upsert("RULE-1.4", "- **RULE-1.4**: Attempting silent overwrite\n") == 1
