@@ -135,3 +135,14 @@ class TestProvenanceEngine(unittest.TestCase):
             self.assertGreater(res["docx_paras"], 0)
             self.assertGreater(res["missing_count"], 0)
             self.assertFalse(res["pass"])
+
+    def test_compute_text_parity_nfd_slice_does_not_split_combining_marks(self) -> None:
+        from ccba_legal.provenance import compute_text_parity
+
+        sentence_nfc = (
+            "Nghị định này quy định chi tiết thi hành một số điều của Luật Xây dựng Việt Nam."
+        )
+        # Ensure clean_pdf >= 200 chars so compute_text_parity does not short-circuit
+        pdf_nfc = " ".join([sentence_nfc] * 4)
+        para_nfd = unicodedata.normalize("NFD", sentence_nfc)
+        self.assertEqual(compute_text_parity(pdf_nfc, [para_nfd]), 100.0)

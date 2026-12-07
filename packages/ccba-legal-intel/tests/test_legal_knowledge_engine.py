@@ -572,3 +572,55 @@ def test_engine_vietnamese_d_uppercase_nfd_and_slicing_boundaries(tmp_path: Path
 
     # 6. Non-existent article d999k1 must return None, NOT Điều 1 Khoản 1
     assert engine.get_clause("luat_edge_2026", "d999k1") is None
+
+
+def test_engine_short_boundaries_subpoints_and_underscore_section_anchors(tmp_path: Path):
+    """Verify short clauses/articles (<=10 chars), multi-char sub-points (d1)), and muc_ underscore anchors."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "01_vbpl" / "luat_short_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: luat_short_2026\n", encoding="utf-8")
+    (bundle / "luat_short_2026.md").write_text(
+        "# Điều 1\n"
+        "# Điều 2\n"
+        "1. Có.\n"
+        "2. Khoản hai chi tiết:\n"
+        "d) Nội dung điểm d.\n"
+        "d1) Nội dung điểm d1 bổ sung.\n"
+        "đ) Nội dung điểm đ.\n\n"
+        '<a id="muc_1_1"></a>\n'
+        "### 1.1 Mục thứ nhất\n"
+        "Nội dung mục 1.1.\n"
+        '<a id="muc_1_2"></a>\n'
+        "### 1.2 Mục thứ hai\n"
+        "Nội dung mục 1.2.\n",
+        encoding="utf-8",
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # Short article header '# Điều 1\n' (9 chars <= 10) must NOT swallow '# Điều 2'
+    art1 = engine.get_clause("luat_short_2026", "d1")
+    assert art1 is not None
+    assert "Điều 2" not in art1["content"]
+
+    # Short clause '1. Có.\n' (7 chars <= 10) must NOT swallow '2. Khoản hai'
+    k1 = engine.get_clause("luat_short_2026", "d2k1")
+    assert k1 is not None
+    assert "Có." in k1["content"]
+    assert "Khoản hai" not in k1["content"]
+
+    # Point d) must stop before amended sub-point d1)
+    pt_d = engine.get_clause("luat_short_2026", "d2k2d")
+    assert pt_d is not None
+    assert "Nội dung điểm d." in pt_d["content"]
+    assert "điểm d1" not in pt_d["content"]
+
+    # Underscore section anchor muc_1_1 must stop at muc_1_2
+    sec_1_1 = engine.get_clause("luat_short_2026", "muc-1-1")
+    assert sec_1_1 is not None
+    assert "Nội dung mục 1.1." in sec_1_1["content"]
+    assert "Nội dung mục 1.2." not in sec_1_1["content"]

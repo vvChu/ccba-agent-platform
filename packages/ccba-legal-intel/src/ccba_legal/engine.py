@@ -436,9 +436,11 @@ class LegalKnowledgeEngine:
             ),
         ]
         first_stop = len(search_region)
+        first_line_end = search_region.find("\n")
+        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
         for spat in stop_patterns:
             for sm in spat.finditer(search_region):
-                if 10 < sm.start() < first_stop:
+                if min_offset <= sm.start() < first_stop:
                     first_stop = sm.start()
         return search_region[:first_stop].strip()
 
@@ -487,9 +489,11 @@ class LegalKnowledgeEngine:
             ),
         ]
         first_k_stop = len(k_region)
+        first_line_end = k_region.find("\n")
+        min_offset = first_line_end + 1 if first_line_end >= 0 else len(k_region)
         for spat in k_stops:
             for sm in spat.finditer(k_region):
-                if 10 < sm.start() < first_k_stop:
+                if min_offset <= sm.start() < first_k_stop:
                     first_k_stop = sm.start()
         return k_region[:first_k_stop].strip()
 
@@ -525,7 +529,7 @@ class LegalKnowledgeEngine:
                 re.IGNORECASE,
             ),
             re.compile(
-                r"(?m)^\s*(?!0*" + re.escape(diem_id) + r"\b)[a-zđ0-9]\)\s+",
+                r"(?m)^\s*(?!0*" + re.escape(diem_id) + r"\b)(?:[a-zđ][0-9]*|[0-9]+)\)\s+",
                 re.IGNORECASE,
             ),
         ]
@@ -538,7 +542,9 @@ class LegalKnowledgeEngine:
 
     def _slice_section_region(self, md_text: str, sec_id: str) -> str | None:
         """Extracts a numbered technical standard section (muc-1, muc-1-1)."""
+        md_text = unicodedata.normalize("NFC", md_text)
         sec_dotted = sec_id.replace("-", ".")
+        sec_alt = sec_id.replace("-", "_")
         sec_start = self._find_anchor_pos(md_text, f"muc-{sec_id}")
         if sec_start == -1:
             m = re.search(r"(?m)^#{1,4}\s+" + re.escape(sec_dotted) + r"\b.*$", md_text)
@@ -550,11 +556,13 @@ class LegalKnowledgeEngine:
         search_region = md_text[sec_start:]
         stop_patterns = [
             re.compile(
-                r"<a\s+(?:id|name)=[\"']muc-(?!(?:"
+                r"<a\s+(?:id|name)=[\"']muc[-_](?!(?:"
                 + re.escape(sec_id)
                 + r"\b|"
                 + re.escape(sec_id + "-")
-                + r"))[^\"']*[\"']",
+                + r"|"
+                + re.escape(sec_alt)
+                + r"(?:_|\b)))[^\"']*[\"']",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -562,7 +570,7 @@ class LegalKnowledgeEngine:
                 + re.escape(sec_dotted)
                 + r"\b|"
                 + re.escape(sec_dotted + ".")
-                + r"))\d+(?:\.\d+)*\b"
+                + r"))[0-9]+(?:\.[0-9]+)*\b"
             ),
             re.compile(r"(?m)^#{1,3}\s+(?:Chương|Phần|Phụ lục)\b", re.IGNORECASE),
         ]

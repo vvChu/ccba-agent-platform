@@ -210,9 +210,10 @@ def compute_text_parity(pdf_text: str, docx_paras: list[str]) -> float:
 
     matched, total = 0, 0
     for p in docx_paras:
-        if len(p) >= 40:
+        p_nfc = unicodedata.normalize("NFC", p)
+        if len(p_nfc) >= 40:
             total += 1
-            if normalize_text(p[:50]) in clean_pdf:
+            if normalize_text(p_nfc[:50]) in clean_pdf:
                 matched += 1
     return (matched / total * 100.0) if total else 100.0
 
