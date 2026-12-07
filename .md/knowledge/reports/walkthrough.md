@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Adversarial Edge-Case Audit 5 Core Seams (`PR #1021`–`#1025`)
-## `fix(legal-intel,ccba-ai,mdconverter,governance,validation)`: Vá 5 Core Seams (Unicode/NFC/Slicing, Concurrency/Monotonic Cooldown, CWE-22/Multiprocessing Cache, Upsert/Deprecation Regex & API Slug/ASCII Guards)
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khép Đề Xuất Tiến Hóa #2 Tất Định (`PR #1028` & `PR #1029`)
+## `fix(ccba-ai,legal-intel,validation)`: Tái Kiểm `CircuitBreaker` Trong Retry Loop, Sắp Xếp Tất Định `find_bundle_assets` & Chuẩn Hóa `.git` Case-Insensitive
+
+> **Pull Requests Đã Hợp Nhất (`2026-12-08`):**
+> - [#1028](https://github.com/vvChu/ccba-agent-platform/pull/1028) (`24d9f25f`, `--merge` theo `RULE-2.21` cho `verify-ccba-ai/SKILL.md`, `sync_commit` `84aadc9d`, branch `fix/ccba-ai-retry-circuit-breaker-recheck` @ `ffe9d0b3` đã xóa)
+> - [#1029](https://github.com/vvChu/ccba-agent-platform/pull/1029) (`95e2054f`, `--squash`, branch `fix/deterministic-glob-sort-and-remote-git-suffix` @ `f8b7cfee` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` Đề xuất tiến hóa #2 (3/3 câu hỏi Frontier chốt Fast-Path); `door-triage` (`ONE_WAY_DOOR` do streak, `Tradeoff Card` hợp lệ) Exit `0`; `audit_pr_comments.py` Exit `0` trên cả `2/2` PR (`CodeRabbit SKIPPED`)
+>
+> **Trạng thái kiểm chứng:** ✅ **2/2 PRs MERGED (`#1028` `--merge` & `#1029` `--squash`), `sync_commit` (`84aadc9d`) reachable (`git cat-file -e` Exit `0`), `run_verify_ai.py` (`6/6`) PASS, `verify-patch --preset skill` (`4/4`) PASS, TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `668 passed, 1 skipped` cả trước và sau merge), `8/8` GitHub Actions CI PASS x2 (`Py 3.10/3.11/3.12`), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1028` & `#1029`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. `CircuitBreaker` Retry Recheck (`#1028`)** | [`client.py`](../../../packages/ccba-ai/src/ccba_ai/client.py#L32-L86), [`test_client.py`](../../../packages/ccba-ai/tests/test_client.py), [`test_async_client.py`](../../../packages/ccba-ai/tests/test_async_client.py), [`verify-ccba-ai/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/SKILL.md#L27) | Tái kiểm `circuit_breaker.check_allowed()` ngay trước `sleep(delay)` và trước các lần retry tiếp theo trong `_retry_sync` / `_retry_async`; probe `HALF_OPEN` fail hoặc `CLOSED -> OPEN` giữa vòng retry lập tức ném `CircuitBreakerOpenError` kích hoạt `TieredFallbackRouter`; đồng bộ LF `covered_sha256` (`8ac15adf...`). | `ccba-ai` (`220` tests), `run_verify_ai.py` (`6/6`), `verify-patch` (`4/4`) & `8/8` CI PASS |
+| **2. Inode-Invariant Glob & `.git` Case-Insensitive (`#1029`)** | [`provenance.py`](../../../packages/ccba-legal-intel/src/ccba_legal/provenance.py#L96-L124), [`audit_pr_comments.py`](../../../scripts/validation/audit_pr_comments.py#L156), [`test_provenance.py`](../../../packages/ccba-legal-intel/tests/test_provenance.py), [`test_audit_pr_comments.py`](../../../scripts/tests/test_audit_pr_comments.py) | Bọc `sorted(..., key=lambda p: p.name)` cho toàn bộ 5 lệnh `Path.glob("*.pdf")` / `Path.glob("*.docx")` trong `find_bundle_assets` giữ nguyên thứ tự thư mục; đổi `cleaned.lower().endswith(".git")` ở `_parse_github_repo_from_remote` xử lý `.GIT`/`.Git`. | `test_provenance.py` + `test_audit_pr_comments.py`, `verify-patch` (`4/4` x2) & `8/8` CI PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Adversarial Edge-Case Audit 5 Core Seams (`PR #1021`–`#1025`)
+### `fix(legal-intel,ccba-ai,mdconverter,governance,validation)`: Vá 5 Core Seams (Unicode/NFC/Slicing, Concurrency/Monotonic Cooldown, CWE-22/Multiprocessing Cache, Upsert/Deprecation Regex & API Slug/ASCII Guards)
 
 > **Pull Requests Đã Hợp Nhất (`2026-12-07`):**
 > - [#1021](https://github.com/vvChu/ccba-agent-platform/pull/1021) (`3cdf3587`, `--squash`, branch `fix/legal-intel-vietnamese-unicode-slicing` @ `78d8b76d` đã xóa)
