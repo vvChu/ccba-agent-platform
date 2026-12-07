@@ -25,7 +25,7 @@
 - **RULE-2.9 [Env]**:conftest.py -env Hub/Legal;E2E CCBA_SKIP_GIT_PULL=1+SHA-256 spoke_registry.yaml;is_ephemeral_spoke_path+is_protected_hub_root !=/tmp spoke wt-hub-*.
 - **RULE-2.20 [AST]**:fn<=50L,main<=40L,mod<=800L(0 # ccba:quarantine,0/7={});_LAZY_EXPORTS ast.Assign+_probe_lazy_export_symbol(skip 3P!=MONOREPO_ROOT_MODULES);min/3<25ms;parse_markdown_frontmatter;2-Edit+MutProof;test_statechart_anti_lie(--> fail-closed,in_note,declared_outside,3-door bug_path,<=20e)+BFS(visited);SAFE_STRINGS(references/*.md);!=2>/dev/null;ccba-design/sharepoint-iac;facade:mock+.clear()/.update().
 - **RULE-2.21 [Hrn]**:scripts/tests/__init__.py->tests/;20 verify-ccba-*(--type lib|skill,0HTTP;stage<git checkout --;pkg/.agents/skills/)&run_harness_evals.py --all(--ci-matrix,-n auto --dist=loadfile,PYTEST_XDIST_WORKER,-tests/spoke/),covered_sha256(LF)+sync_commit main(check_harness_git_provenance,covered_paths pre/2c+--merge,dogfood);SKILL_CONTRACT_TEST_PATHS(11->skill|ci+evals+.agents/AGENTS.md+dedupe;git top+-c pyproject.toml+--self-heal,Hub fail-closed,Spoke stderr,mut<1.5.1/tok);wiki/index.md;cli/_envelope.py(--semantic-exit-codes 0|1|2|4|124);7x coord;$CCBA_HUB_PATH.
-- **RULE-2.22 [Mem]**:compact_session_learnings.py --upsert-rule(10240B)/--append-entry(history|log);--compact(find_dropped_rules)!=RULE-\d+\.\d+(--allow-rule-drop-ids),_rebase_archive_links;.md/knowledge/index.md.
+- **RULE-2.22 [Mem]**:compact_session_learnings.py --upsert-rule(10240B,tags+hdrDEP)/--append-entry(history|log);--compact(find_dropped_rules)!=RULE-X.Y(--allow-rule-drop-ids),_rebase_archive_links;.md/knowledge/index.md.
 
 ## Miền 3. Pháp Lý
 - **RULE-3.1 [07/26]**:135/2025/QH15,217/2026/NĐ-CP,207/2026/NĐ-CP,206/2026/NĐ-CP(!=175/24,15/21,06/21).
@@ -38,7 +38,7 @@
 - **RULE-4.1 [Entry]**:Issue->/ccba-new-feature #<id>(!=/ccba-implement).
 - **RULE-4.2 [Slash]**:catalog.yaml(command:/...);ALLOWED_HOST_COMMANDS(/plan|/teamwork|/swarm);references/*.md!=/;!=/<word> backtick(SLASH_CMD_RE);!=sub-list 1./Step(-(1));Mode Dispatch->L3.
 - **RULE-4.3 [Exit]**:Tách cờ(--compare,--port,--improve,--copy-raw);MODES.md.
-- **RULE-4.4 [AI PR]**:audit_pr_comments.py --repo(2p+raw_decode);Copilot(Changes recommended/COMMENTED);CodeRabbit(Actionable comments posted:[1-9]\d* pre-wt/cmd-ack;NO_AI_REVIEW [WARN] 0/--require-review 3;<10*->@coderabbitai review 1/h).
+- **RULE-4.4 [AI PR]**:audit_pr_comments.py --repo(2p+raw_decode,isascii+API);Copilot(Changes recommended/COMMENTED);CodeRabbit(Actionable comments posted:[1-9]\d* pre-wt/cmd-ack;NO_AI_REVIEW [WARN] 0/--require-review 3;<10*->@coderabbitai review 1/h).
 - **RULE-4.8 [Triage]**:AI advisory,!=auto-merge(door-triage);update_arch_stats.py(L1).
 - **RULE-4.16 [2P]**:P1(APPROVE_PLAN)->P2(APPROVE);ccba-grilling B0;canary_verdict;spread>abs(delta)->inconclusive;0-headroom:frozen hunks+count_skill_tokens_lf(str) pre-P1.
 - **RULE-4.17 [3W]**:RO+AUDIT_BASE_SYSTEM_PROMPT(max_turns=8,--no-tools patch_fast/audit_direct);COND-XX(ADOPT_AS_IS/ADOPT_ADAPTED/REBUT_WITH_EVIDENCE+file:line);test_cli_contract_parity.py.
