@@ -98,8 +98,12 @@ def find_bundle_assets(root_dir: Path, bundle_dir: Path) -> tuple[Path | None, P
             bundle_dir / f"{slug}.pdf",
             bundle_dir / "sources" / f"{slug}.pdf",
         ]
-        + list(bundle_dir.glob("*.pdf"))
-        + list((bundle_dir / "sources").glob("*.pdf") if (bundle_dir / "sources").exists() else [])
+        + sorted(bundle_dir.glob("*.pdf"), key=lambda p: p.name)
+        + (
+            sorted((bundle_dir / "sources").glob("*.pdf"), key=lambda p: p.name)
+            if (bundle_dir / "sources").exists()
+            else []
+        )
     )
     for p in pdf_candidates:
         if p.exists() and p.is_file():
@@ -109,9 +113,17 @@ def find_bundle_assets(root_dir: Path, bundle_dir: Path) -> tuple[Path | None, P
     # Search DOCX locations
     extracted_dir = root_dir / ".md" / "extracted_docs" / slug
     docx_candidates = (
-        (list(extracted_dir.glob("*.docx")) if extracted_dir.exists() else [])
-        + list(bundle_dir.glob("*.docx"))
-        + list((bundle_dir / "sources").glob("*.docx") if (bundle_dir / "sources").exists() else [])
+        (
+            sorted(extracted_dir.glob("*.docx"), key=lambda p: p.name)
+            if extracted_dir.exists()
+            else []
+        )
+        + sorted(bundle_dir.glob("*.docx"), key=lambda p: p.name)
+        + (
+            sorted((bundle_dir / "sources").glob("*.docx"), key=lambda p: p.name)
+            if (bundle_dir / "sources").exists()
+            else []
+        )
     )
     for d in docx_candidates:
         if d.exists() and d.is_file():

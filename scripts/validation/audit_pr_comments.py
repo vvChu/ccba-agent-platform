@@ -153,7 +153,7 @@ def _is_graphql_transient_error(exc: Exception) -> bool:
 def _parse_github_repo_from_remote(remote_url: str) -> str:
     """Extract and validate GitHub 'owner/repo' slug from an HTTPS or SSH remote URL."""
     cleaned = remote_url.strip().rstrip("/")
-    if cleaned.endswith(".git"):
+    if cleaned.lower().endswith(".git"):
         cleaned = cleaned[:-4]
     match = _REMOTE_SLUG_RE.search(cleaned)
     if not match:

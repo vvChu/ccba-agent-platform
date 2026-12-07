@@ -559,9 +559,12 @@ class TestAuditPRComments(unittest.TestCase):
         """Extract owner/repo from HTTPS/SSH GitHub remotes and fail closed on invalid URLs."""
         valid = [
             "https://github.com/vvChu/ccba-agent-platform.git",
+            "https://github.com/vvChu/ccba-agent-platform.GIT",
+            "https://github.com/vvChu/ccba-agent-platform.GIT/",
             "https://github.com/vvChu/ccba-agent-platform",
             "https://github.com/vvChu/ccba-agent-platform/",
             "git@github.com:vvChu/ccba-agent-platform.git",
+            "git@github.com:vvChu/ccba-agent-platform.Git",
             "ssh://git@github.com/vvChu/ccba-agent-platform.git",
         ]
         for url in valid:

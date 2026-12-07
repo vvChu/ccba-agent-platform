@@ -146,3 +146,48 @@ class TestProvenanceEngine(unittest.TestCase):
         pdf_nfc = " ".join([sentence_nfc] * 4)
         para_nfd = unicodedata.normalize("NFD", sentence_nfc)
         self.assertEqual(compute_text_parity(pdf_nfc, [para_nfd]), 100.0)
+
+    def test_find_bundle_assets_sorts_glob_candidates_deterministically(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ccba_legal.provenance import find_bundle_assets
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root_dir = Path(tmpdir)
+            slug = "doc-x"
+            bundle_dir = root_dir / "bundles" / slug
+            sources_dir = bundle_dir / "sources"
+            extracted_dir = root_dir / ".md" / "extracted_docs" / slug
+            sources_dir.mkdir(parents=True)
+            extracted_dir.mkdir(parents=True)
+
+            (bundle_dir / "z.pdf").write_bytes(b"%PDF-1.4")
+            (bundle_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+            (extracted_dir / "z.docx").write_bytes(b"PK")
+            (extracted_dir / "a.docx").write_bytes(b"PK")
+
+            orig_glob = Path.glob
+
+            def reversed_glob(self_path: Path, pattern: str):  # type: ignore[no-untyped-def]
+                return iter(sorted(orig_glob(self_path, pattern), reverse=True))
+
+            with patch.object(Path, "glob", reversed_glob):
+                pdf_p, docx_p = find_bundle_assets(root_dir, bundle_dir)
+                self.assertEqual(pdf_p, bundle_dir / "a.pdf")
+                self.assertEqual(docx_p, extracted_dir / "a.docx")
+
+                # Remove primary-dir assets so fallback to sources/ is also verified sorted
+                (bundle_dir / "a.pdf").unlink()
+                (bundle_dir / "z.pdf").unlink()
+                (extracted_dir / "a.docx").unlink()
+                (extracted_dir / "z.docx").unlink()
+                (sources_dir / "z.pdf").write_bytes(b"%PDF-1.4")
+                (sources_dir / "a.pdf").write_bytes(b"%PDF-1.4")
+                (sources_dir / "z.docx").write_bytes(b"PK")
+                (sources_dir / "a.docx").write_bytes(b"PK")
+
+                pdf_fb, docx_fb = find_bundle_assets(root_dir, bundle_dir)
+                self.assertEqual(pdf_fb, sources_dir / "a.pdf")
+                self.assertEqual(docx_fb, sources_dir / "a.docx")
