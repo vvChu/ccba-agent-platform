@@ -287,15 +287,16 @@ def _fetch_pr_overview_via_rest(pr_number: int, repo: str | None = None) -> dict
 
 def fetch_pr_overview(pr_number: int, repo: str | None = None) -> dict[str, Any]:
     """Fetch PR review requests, reviews, and top-level comments (fail-closed)."""
+    validated_repo = _validate_repo_slug(repo) if repo is not None else None
     cmd = ["gh", "pr", "view", str(pr_number)]
-    if repo:
-        cmd.extend(["--repo", repo])
+    if validated_repo:
+        cmd.extend(["--repo", validated_repo])
     cmd.extend(["--json", "reviewRequests,reviews,comments,state,title,number"])
     try:
         raw = run_command(cmd)
     except RuntimeError as exc:
         if _is_graphql_transient_error(exc):
-            return _fetch_pr_overview_via_rest(pr_number, repo=repo)
+            return _fetch_pr_overview_via_rest(pr_number, repo=validated_repo)
         raise
     if not raw:
         raise RuntimeError("Empty JSON response from gh pr view")
@@ -310,9 +311,10 @@ def fetch_pr_overview(pr_number: int, repo: str | None = None) -> dict[str, Any]
 
 def fetch_inline_comments(pr_number: int, repo: str | None = None) -> list[dict[str, Any]]:
     """Fetch inline review comments for a Pull Request via GitHub API with pagination."""
+    validated_repo = _validate_repo_slug(repo) if repo is not None else None
     endpoint = (
-        f"repos/{repo}/pulls/{pr_number}/comments"
-        if repo
+        f"repos/{validated_repo}/pulls/{pr_number}/comments"
+        if validated_repo
         else f"repos/:owner/:repo/pulls/{pr_number}/comments"
     )
     raw = run_command(["gh", "api", "--paginate", endpoint])
@@ -543,10 +545,11 @@ def audit_pull_request(
         (exit_code, summary_dict) where 0=CLEAN or advisory NO_AI_REVIEW,
         1=CHANGES_RECOMMENDED/FETCH_ERROR, 2=PENDING, 3=NO_AI_REVIEW with --require-review.
     """
-    if pr_number <= 0:
+    if isinstance(pr_number, bool) or not isinstance(pr_number, int) or pr_number <= 0:
         return 1, {"status": "FETCH_ERROR", "message": f"Invalid PR number: {pr_number}"}
     try:
-        overview, inline_comments = _fetch_pr_audit_inputs(pr_number, repo=repo)
+        safe_repo = _validate_repo_slug(repo) if repo is not None else None
+        overview, inline_comments = _fetch_pr_audit_inputs(pr_number, repo=safe_repo)
     except (RuntimeError, ValueError) as exc:
         return 1, {"status": "FETCH_ERROR", "message": str(exc)}
 

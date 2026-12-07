@@ -710,6 +710,18 @@ class TestAuditPRComments(unittest.TestCase):
             with self.subTest(bad_slug=bad_slug), self.assertRaises(ValueError):
                 parse_cli_options(["--repo", bad_slug])
 
+        # 5. Direct Python API audit_pull_request must also fail-closed on traversal repo & bool PR
+        mock_run.reset_mock()
+        code, res = audit_pull_request(123, repo="../evil")
+        self.assertEqual(code, 1)
+        self.assertEqual(res["status"], "FETCH_ERROR")
+        mock_run.assert_not_called()
+
+        code_b, res_b = audit_pull_request(True)  # type: ignore[arg-type]
+        self.assertEqual(code_b, 1)
+        self.assertEqual(res_b["status"], "FETCH_ERROR")
+        mock_run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
