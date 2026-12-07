@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -24,44 +25,50 @@ from ccba_legal.registry import (
 )
 
 SAFE_IDENTIFIER_PATTERN = re.compile(r"^[a-zA-Z0-9_\-]+$")
-SAFE_CLAUSE_PATTERN = re.compile(r"^[a-zA-Z0-9_\-.]+$")
+SAFE_CLAUSE_PATTERN = re.compile(r"^[a-zA-Z0-9_\-.đĐ]+$")
+SAFE_CANONICAL_CLAUSE_PATTERN = re.compile(r"^[a-zA-Z0-9_\-đĐ]+$")
+
+
+def _normalize_article_num(art: str) -> str:
+    """Strip leading ASCII zeros from an article number while preserving optional suffix (e.g. 016đ -> 16đ)."""
+    return re.sub(r"^0+(?=[0-9])", "", art)
 
 
 def canonicalize_clause_id(clause_id: str) -> str:
-    """Canonicalize clause aliases (d1, d15k2, d6k2a, 1.1, muc-1-1) to gold standard anchor format."""
-    cid = clause_id.strip().lower()
+    """Canonicalize clause aliases (d1, d15k2, d6k2a, d16đ, 1.1, muc-1-1) to gold standard anchor format."""
+    cid = unicodedata.normalize("NFC", clause_id).strip().lower()
     for pat in (
-        r"^d(\d+[a-z]?)[-_]?k(\d+)[-_]?(?:d|diem[-_]?)?([a-z0-9]+)$",
-        r"^dieu[-_](\d+[a-z]?)[-_]khoan[-_](\d+)[-_]diem[-_]([a-z0-9]+)$",
+        r"^d([0-9]+[a-zđ]?)[-_]?k([0-9]+)[-_]?(?:d|diem[-_]?)?([a-zđ0-9]+)$",
+        r"^dieu[-_]([0-9]+[a-zđ]?)[-_]khoan[-_]([0-9]+)[-_]diem[-_]([a-zđ0-9]+)$",
     ):
         m_dkd = re.match(pat, cid)
         if m_dkd:
-            art = m_dkd.group(1)
-            art_norm = str(int(art)) if art.isdigit() else art
+            art_norm = _normalize_article_num(m_dkd.group(1))
             return f"dieu-{art_norm}-khoan-{int(m_dkd.group(2))}-diem-{m_dkd.group(3)}"
 
-    for pat in (r"^d(\d+[a-z]?)[-_]?k(\d+)$", r"^dieu[-_](\d+[a-z]?)[-_]khoan[-_](\d+)$"):
+    for pat in (
+        r"^d([0-9]+[a-zđ]?)[-_]?k([0-9]+)$",
+        r"^dieu[-_]([0-9]+[a-zđ]?)[-_]khoan[-_]([0-9]+)$",
+    ):
         m_dk = re.match(pat, cid)
         if m_dk:
-            art = m_dk.group(1)
-            art_norm = str(int(art)) if art.isdigit() else art
+            art_norm = _normalize_article_num(m_dk.group(1))
             return f"dieu-{art_norm}-khoan-{int(m_dk.group(2))}"
 
-    for pat in (r"^d(\d+[a-z]?)$", r"^dieu[-_](\d+[a-z]?)$"):
+    for pat in (r"^d([0-9]+[a-zđ]?)$", r"^dieu[-_]([0-9]+[a-zđ]?)$"):
         m_d = re.match(pat, cid)
         if m_d:
-            art = m_d.group(1)
-            art_norm = str(int(art)) if art.isdigit() else art
+            art_norm = _normalize_article_num(m_d.group(1))
             return f"dieu-{art_norm}"
 
-    m_k = re.match(r"^k(\d+)$", cid)
+    m_k = re.match(r"^k([0-9]+)$", cid)
     if m_k:
         return f"khoan-{int(m_k.group(1))}"
 
-    m_muc = re.match(r"^(?:m|muc[-_]?)?(\d+(?:[.\-_]\d+)*)$", cid)
+    m_muc = re.match(r"^(?:m|muc[-_]?)?([0-9]+(?:[.\-_][0-9]+)*)$", cid)
     if m_muc:
         sec_parts = re.split(r"[.\-_]", m_muc.group(1))
-        return f"muc-{'-'.join(str(int(p)) if p.isdigit() else p for p in sec_parts)}"
+        return f"muc-{'-'.join(str(int(p)) if (p.isascii() and p.isdigit()) else p for p in sec_parts)}"
 
     return cid.replace("_", "-")
 
@@ -356,11 +363,14 @@ class LegalKnowledgeEngine:
             except Exception:
                 pass
 
-        md_files = [
-            p
-            for p in bundle_dir.glob("*.md")
-            if p.name not in {"index.md", "log.md", "dead_ends.md", "README.md"}
-        ]
+        md_files = sorted(
+            (
+                p
+                for p in bundle_dir.glob("*.md")
+                if p.name not in {"index.md", "log.md", "dead_ends.md", "README.md"}
+            ),
+            key=lambda p: p.name,
+        )
         main_md_path: Path | None = None
         md_text = ""
         if md_files:
@@ -370,6 +380,7 @@ class LegalKnowledgeEngine:
                 md_text = main_md_path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 md_text = main_md_path.read_text(encoding="utf-8-sig")
+            md_text = unicodedata.normalize("NFC", md_text)
 
         cache_entry: dict[str, Any] = {
             "bundle_dir": bundle_dir,
@@ -396,9 +407,14 @@ class LegalKnowledgeEngine:
 
     def _slice_article_region(self, md_text: str, art_num: str) -> str | None:
         """Extracts full article text (Điều X) up to the next article or structural heading."""
+        md_text = unicodedata.normalize("NFC", md_text)
         art_start = self._find_anchor_pos(md_text, f"dieu-{art_num}")
         if art_start == -1:
-            m = re.search(r"(?m)^#{1,3}\s+Điều\s+0*" + re.escape(art_num) + r"\b.*$", md_text)
+            m = re.search(
+                r"(?m)^#{1,3}\s+Điều\s+0*" + re.escape(art_num) + r"\b.*$",
+                md_text,
+                re.IGNORECASE,
+            )
             if m:
                 art_start = m.start()
         if art_start == -1:
@@ -415,7 +431,8 @@ class LegalKnowledgeEngine:
             re.compile(
                 r"(?m)^#{1,3}\s+(?:Điều\s+(?!0*"
                 + re.escape(art_num)
-                + r"\b)|Chương|Mục|Phần|PHỤ LỤC|Phụ lục)"
+                + r"\b)|Chương|Mục|Phần|Phụ lục)",
+                re.IGNORECASE,
             ),
         ]
         first_stop = len(search_region)
@@ -427,16 +444,23 @@ class LegalKnowledgeEngine:
 
     def _slice_clause_in_article(self, md_text: str, art_num: str, khoan_num: str) -> str | None:
         """Extracts a specific clause (Khoản Y) scoped within Article X."""
-        art_text = self._slice_article_region(md_text, art_num) or md_text
-        k_start = self._find_anchor_pos(art_text, f"dieu-{art_num}-khoan-{khoan_num}")
-        if k_start == -1:
-            k_start = self._find_anchor_pos(art_text, f"khoan-{khoan_num}")
-        if k_start == -1:
-            m = re.search(r"(?m)^\s*0*" + re.escape(khoan_num) + r"\.\s+", art_text)
-            if m:
-                k_start = m.start()
-        if k_start == -1:
-            return None
+        md_text = unicodedata.normalize("NFC", md_text)
+        art_text = self._slice_article_region(md_text, art_num)
+        if art_text is None:
+            k_start = self._find_anchor_pos(md_text, f"dieu-{art_num}-khoan-{khoan_num}")
+            if k_start == -1:
+                return None
+            art_text = md_text
+        else:
+            k_start = self._find_anchor_pos(art_text, f"dieu-{art_num}-khoan-{khoan_num}")
+            if k_start == -1:
+                k_start = self._find_anchor_pos(art_text, f"khoan-{khoan_num}")
+            if k_start == -1:
+                m = re.search(r"(?m)^\s*0*" + re.escape(khoan_num) + r"\.\s+", art_text)
+                if m:
+                    k_start = m.start()
+            if k_start == -1:
+                return None
 
         k_region = art_text[k_start:]
         k_stops = [
@@ -445,10 +469,10 @@ class LegalKnowledgeEngine:
                 + re.escape(art_num)
                 + r"[-_])?khoan[-_](?!0*"
                 + re.escape(khoan_num)
-                + r"\b)[^\"']*[\"']",
+                + r"(?:[-_]diem|_|\b))[^\"']*[\"']",
                 re.IGNORECASE,
             ),
-            re.compile(r"(?m)^\s*(?!0*" + re.escape(khoan_num) + r"\b)\d+\.\s+"),
+            re.compile(r"(?m)^\s*(?!0*" + re.escape(khoan_num) + r"\b)[0-9]+\.\s+"),
             re.compile(
                 r"<a\s+(?:id|name)=[\"']dieu[-_](?!0*"
                 + re.escape(art_num)
@@ -458,7 +482,8 @@ class LegalKnowledgeEngine:
             re.compile(
                 r"(?m)^#{1,3}\s+(?:Điều\s+(?!0*"
                 + re.escape(art_num)
-                + r"\b)|Chương|Mục|Phần|PHỤ LỤC|Phụ lục)"
+                + r"\b)|Chương|Mục|Phần|Phụ lục)",
+                re.IGNORECASE,
             ),
         ]
         first_k_stop = len(k_region)
@@ -475,7 +500,7 @@ class LegalKnowledgeEngine:
         clause_dict = self.get_clause(doc_id, f"dieu-{art_num}-khoan-{khoan_num}")
         if not clause_dict or not clause_dict.get("content"):
             return None
-        k_content = str(clause_dict["content"])
+        k_content = unicodedata.normalize("NFC", str(clause_dict["content"]))
 
         d_start = self._find_anchor_pos(
             k_content, f"dieu-{art_num}-khoan-{khoan_num}-diem-{diem_id}"
@@ -483,7 +508,7 @@ class LegalKnowledgeEngine:
         if d_start == -1:
             d_start = self._find_anchor_pos(k_content, f"diem-{diem_id}")
         if d_start == -1:
-            m = re.search(r"(?m)^\s*" + re.escape(diem_id) + r"\)\s+", k_content)
+            m = re.search(r"(?m)^\s*" + re.escape(diem_id) + r"\)\s+", k_content, re.IGNORECASE)
             if m:
                 d_start = m.start()
         if d_start == -1:
@@ -499,7 +524,10 @@ class LegalKnowledgeEngine:
                 + r"\b)[^\"']*[\"']",
                 re.IGNORECASE,
             ),
-            re.compile(r"(?m)^\s*(?!0*" + re.escape(diem_id) + r"\b)[a-z0-9]\)\s+"),
+            re.compile(
+                r"(?m)^\s*(?!0*" + re.escape(diem_id) + r"\b)[a-zđ0-9]\)\s+",
+                re.IGNORECASE,
+            ),
         ]
         first_d_stop = len(d_region)
         for spat in d_stops:
@@ -536,7 +564,7 @@ class LegalKnowledgeEngine:
                 + re.escape(sec_dotted + ".")
                 + r"))\d+(?:\.\d+)*\b"
             ),
-            re.compile(r"(?m)^#{1,3}\s+(?:Chương|Phần|PHỤ LỤC|Phụ lục)\b"),
+            re.compile(r"(?m)^#{1,3}\s+(?:Chương|Phần|Phụ lục)\b", re.IGNORECASE),
         ]
         first_stop = len(search_region)
         first_line_end = search_region.find("\n")
@@ -580,28 +608,31 @@ class LegalKnowledgeEngine:
         return search_region[:first_stop].strip()
 
     def _dispatch_clause_slice(self, doc_id: str, md_text: str, canonical_id: str) -> str | None:
-        if m_art := re.match(r"^dieu-(\d+[a-z]?)$", canonical_id):
+        if m_art := re.match(r"^dieu-([0-9]+[a-zđ]?)$", canonical_id):
             return self._slice_article_region(md_text, m_art.group(1))
-        if m_clause := re.match(r"^dieu-(\d+[a-z]?)-khoan-(\d+)$", canonical_id):
+        if m_clause := re.match(r"^dieu-([0-9]+[a-zđ]?)-khoan-([0-9]+)$", canonical_id):
             return self._slice_clause_in_article(md_text, m_clause.group(1), m_clause.group(2))
-        if m_point := re.match(r"^dieu-(\d+[a-z]?)-khoan-(\d+)-diem-([a-z0-9]+)$", canonical_id):
+        if m_point := re.match(
+            r"^dieu-([0-9]+[a-zđ]?)-khoan-([0-9]+)-diem-([a-zđ0-9]+)$", canonical_id
+        ):
             return self._slice_point_in_clause(
                 doc_id, m_point.group(1), m_point.group(2), m_point.group(3)
             )
-        if m_sec := re.match(r"^muc-(\d+(?:-\d+)*)$", canonical_id):
+        if m_sec := re.match(r"^muc-([0-9]+(?:-[0-9]+)*)$", canonical_id):
             return self._slice_section_region(md_text, m_sec.group(1))
         return self._slice_fallback_anchor(
-            md_text, canonical_id, re.match(r"^khoan-(\d+)$", canonical_id)
+            md_text, canonical_id, re.match(r"^khoan-([0-9]+)$", canonical_id)
         )
 
     def get_clause(self, doc_id: str, clause_id: str) -> dict[str, Any] | None:
         """Extract clause, article, point, or section Markdown from OKF bundle using tier-aware slicing."""
         if not SAFE_IDENTIFIER_PATTERN.match(doc_id) or ".." in doc_id:
             raise ValueError(f"Path traversal detected in doc_id: '{doc_id}'")
-        if not SAFE_CLAUSE_PATTERN.match(clause_id) or ".." in clause_id:
+        norm_clause_id = unicodedata.normalize("NFC", clause_id)
+        if not SAFE_CLAUSE_PATTERN.match(norm_clause_id) or ".." in norm_clause_id:
             raise ValueError(f"Path traversal detected in clause_id: '{clause_id}'")
-        canonical_id = canonicalize_clause_id(clause_id)
-        if not SAFE_IDENTIFIER_PATTERN.match(canonical_id):
+        canonical_id = canonicalize_clause_id(norm_clause_id)
+        if not SAFE_CANONICAL_CLAUSE_PATTERN.match(canonical_id):
             raise ValueError(f"Path traversal detected in canonical clause_id: '{canonical_id}'")
 
         bundle_dir = self.find_bundle_dir(doc_id)
@@ -620,8 +651,7 @@ class LegalKnowledgeEngine:
             (
                 c.get("title", "")
                 for c in bundle_data.get("clauses", [])
-                if c.get("clause_id") in (canonical_id, c.get("anchor"))
-                or c.get("anchor") == canonical_id
+                if canonical_id in (c.get("clause_id"), c.get("anchor"))
             ),
             "",
         )

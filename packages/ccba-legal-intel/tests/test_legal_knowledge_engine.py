@@ -471,3 +471,104 @@ def test_query_default_exclude_expired(temp_knowledge_setup):
     )
     doc_ids_all = [r["id"] for r in results_all]
     assert "Luat-Xay-dung-2014" in doc_ids_all
+
+
+def test_canonicalize_vietnamese_d_ascii_digits_and_leading_zeros():
+    """Verify Vietnamese đ articles/points, leading zeros on alphanumeric articles, and ASCII digits."""
+    assert canonicalize_clause_id("d16đ") == "dieu-16đ"
+    assert canonicalize_clause_id("dieu-16đ") == "dieu-16đ"
+    assert canonicalize_clause_id("d016a") == "dieu-16a"
+    assert canonicalize_clause_id("d016đ") == "dieu-16đ"
+    assert canonicalize_clause_id("d6k2đ") == "dieu-6-khoan-2-diem-đ"
+    assert canonicalize_clause_id("d6k2dđ") == "dieu-6-khoan-2-diem-đ"
+    assert canonicalize_clause_id("dieu-6-khoan-2-diem-đ") == "dieu-6-khoan-2-diem-đ"
+    # Non-ASCII Unicode digits must NOT be parsed as ASCII clause/section numbers
+    assert canonicalize_clause_id("d٢") != "dieu-2"
+    assert canonicalize_clause_id("1.٢") != "muc-1-2"
+
+
+def test_engine_vietnamese_d_uppercase_nfd_and_slicing_boundaries(tmp_path: Path):
+    """Verify Điều 16đ, Điểm d vs đ, NFD/ALL-CAPS headings, clauses.json title, and missing article."""
+    import json
+    import unicodedata
+
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "01_vbpl" / "luat_edge_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: luat_edge_2026\n", encoding="utf-8")
+    (bundle / "clauses.json").write_text(
+        json.dumps(
+            [
+                {"clause_id": "dieu-1", "anchor": "dieu-1", "title": "Điều 1. Phạm vi"},
+                {
+                    "clause_id": "dieu-16đ",
+                    "anchor": "dieu-16đ",
+                    "title": "Điều 16đ. Quy định bổ sung",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    md_nfc = (
+        "## CHƯƠNG I. QUY ĐỊNH CHUNG\n\n"
+        "### ĐIỀU 1. PHẠM VI ĐIỀU CHỈNH\n"
+        "1. Khoản một Điều một.\n\n"
+        "## CHƯƠNG II. QUY ĐỊNH CỤ THỂ\n\n"
+        "### ĐIỀU 16đ. QUY ĐỊNH BỔ SUNG\n"
+        '<a id="dieu_16đ_khoan_1"></a>\n'
+        "1. Nội dung khoản 1 Điều 16đ:\n"
+        '<a id="dieu_16đ_khoan_1_diem_d"></a>\n'
+        "d) Nội dung điểm d.\n"
+        '<a id="dieu_16đ_khoan_1_diem_đ"></a>\n'
+        "đ) Nội dung điểm đ.\n"
+        '<a id="dieu_16đ_khoan_1_diem_e"></a>\n'
+        "e) Nội dung điểm e.\n"
+        "2. Nội dung khoản 2 Điều 16đ.\n"
+    )
+    # Write as NFD to prove NFC normalization on read
+    (bundle / "luat_edge_2026.md").write_text(
+        unicodedata.normalize("NFD", md_nfc), encoding="utf-8"
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. All-caps + NFD heading stops before CHƯƠNG II
+    c1 = engine.get_clause("luat_edge_2026", "d1")
+    assert c1 is not None
+    assert "Khoản một Điều một" in c1["content"]
+    assert "CHƯƠNG II" not in c1["content"]
+    assert "16đ" not in c1["content"]
+
+    # 2. Điều 16đ with clauses.json title must NOT return Điều 1's title
+    c16d = engine.get_clause("luat_edge_2026", "d16đ")
+    assert c16d is not None
+    assert c16d["clause_id"] == "dieu-16đ"
+    assert c16d["title"] == "Điều 16đ. Quy định bổ sung"
+
+    # 3. Underscore anchor dieu_16đ_khoan_1 must NOT prematurely stop at dieu_16đ_khoan_1_diem_d
+    k1 = engine.get_clause("luat_edge_2026", "d16đk1")
+    assert k1 is not None
+    assert "Nội dung điểm d." in k1["content"]
+    assert "Nội dung điểm đ." in k1["content"]
+    assert "Nội dung khoản 2" not in k1["content"]
+
+    # 4. Điểm d must STOP before điểm đ (not swallow đ)
+    pt_d = engine.get_clause("luat_edge_2026", "d16đk1d")
+    assert pt_d is not None
+    assert "Nội dung điểm d." in pt_d["content"]
+    assert "Nội dung điểm đ." not in pt_d["content"]
+
+    # 5. Điểm đ must be retrievable directly and stop before điểm e
+    pt_dd = engine.get_clause("luat_edge_2026", "d16đk1đ")
+    assert pt_dd is not None
+    assert pt_dd["clause_id"] == "dieu-16đ-khoan-1-diem-đ"
+    assert "Nội dung điểm đ." in pt_dd["content"]
+    assert "Nội dung điểm e." not in pt_dd["content"]
+
+    # 6. Non-existent article d999k1 must return None, NOT Điều 1 Khoản 1
+    assert engine.get_clause("luat_edge_2026", "d999k1") is None
