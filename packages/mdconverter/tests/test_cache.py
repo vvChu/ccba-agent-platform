@@ -282,3 +282,73 @@ class TestConversionCache:
 
         assert cache.get(src) == "# Legacy Content"
         assert cache.stats()["entries"] == 1
+
+    def test_index_cache_key_path_traversal_and_corrupt_utf8_handled_safely(
+        self, tmp_path: Path
+    ) -> None:
+        """Malicious cache_key in index.json must NOT read/unlink outside cache_dir; bad UTF-8 must not crash."""
+        import json
+
+        outside_md = tmp_path / "outside.md"
+        outside_md.write_text("# TOP SECRET OUTSIDE", encoding="utf-8")
+
+        cache_dir = tmp_path / ".cache"
+        cache = ConversionCache(cache_dir=cache_dir)
+        src = tmp_path / "doc.pdf"
+        src.write_bytes(b"doc-payload")
+        f_hash = cache.get_file_hash(src)
+
+        cache.index_path.write_text(
+            json.dumps({str(src.resolve()): {"hash": f_hash, "cache_key": "../outside"}}),
+            encoding="utf-8",
+        )
+
+        # CWE-22: get() must NOT read outside.md; invalidate() and clear() must NOT unlink outside.md
+        assert cache.get(src) is None
+        cache.invalidate(src)
+        assert outside_md.exists(), "invalidate() deleted a file outside cache_dir!"
+
+        cache.index_path.write_text(
+            json.dumps({str(src.resolve()): {"hash": f_hash, "cache_key": "../outside"}}),
+            encoding="utf-8",
+        )
+        cache.clear()
+        assert outside_md.exists(), "clear() deleted a file outside cache_dir!"
+
+        # Corrupt non-UTF8 cache file must treat get() as miss and allow set() to overwrite cleanly
+        cache.set(src, "# Valid", "tool")
+        cache_file = cache_dir / f"{cache._get_cache_key(src)}.md"
+        cache_file.write_bytes(b"\xff\xfe\x80\x81")
+        assert cache.get(src) is None
+        cache.set(src, "# Recovered", "tool")
+        assert cache.get(src) == "# Recovered"
+
+    def test_multiprocessing_concurrent_writes_preserve_all_entries(self, tmp_path: Path) -> None:
+        """Real multi-process writers sharing cache_dir must serialize via FileMutexLock without losing entries."""
+        import multiprocessing
+
+        cache_dir = tmp_path / ".mp_cache"
+        files = []
+        for idx in range(4):
+            f = tmp_path / f"doc_{idx}.pdf"
+            f.write_bytes(f"mp-payload-{idx}".encode())
+            files.append((str(cache_dir), str(f), f"# MP Doc {idx}"))
+
+        ctx = multiprocessing.get_context("spawn")
+        procs = [ctx.Process(target=_mp_cache_writer, args=args) for args in files]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(timeout=15)
+            assert p.exitcode == 0
+
+        verifier = ConversionCache(cache_dir=cache_dir)
+        assert verifier.stats()["entries"] == 4
+        for _, f_str, expected in files:
+            assert verifier.get(Path(f_str)) == expected
+
+
+def _mp_cache_writer(cache_dir_str: str, file_str: str, markdown: str) -> None:
+    """Top-level multiprocessing worker for ConversionCache concurrency test."""
+    cache = ConversionCache(cache_dir=Path(cache_dir_str))
+    cache.set(Path(file_str), markdown, "mp-worker")

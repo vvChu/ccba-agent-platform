@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -116,6 +117,15 @@ class ConversionCache:
         key = str(source_path.resolve())
         return hashlib.sha256(key.encode()).hexdigest()[:32]
 
+    def _resolve_safe_cache_file(self, raw_key: Any) -> Path | None:
+        """Return cache_dir/<raw_key>.md only if raw_key is a safe basename inside cache_dir."""
+        if not isinstance(raw_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", raw_key):
+            return None
+        candidate = (self.cache_dir / f"{raw_key}.md").resolve()
+        if candidate.parent != self.cache_dir.resolve():
+            return None
+        return candidate
+
     def get_file_hash(self, file_path: Path) -> str:
         """Generate SHA256 hash of file content using streaming.
 
@@ -164,13 +174,14 @@ class ConversionCache:
                         or entry.get("hash")
                         or self._get_cache_key(source_path)
                     )
-                    cache_file = self.cache_dir / f"{cache_key}.md"
-                    try:
-                        content = cache_file.read_text(encoding="utf-8")
-                        self._hits += 1
-                        return content
-                    except OSError:
-                        pass  # Cache file missing or unreadable (preserves stale index)
+                    cache_file = self._resolve_safe_cache_file(cache_key)
+                    if cache_file is not None:
+                        try:
+                            content = cache_file.read_text(encoding="utf-8")
+                            self._hits += 1
+                            return content
+                        except (OSError, UnicodeDecodeError):
+                            pass  # Cache file missing, unreadable, or corrupt (preserves stale index)
 
             self._misses += 1
             return None
@@ -199,7 +210,7 @@ class ConversionCache:
             try:
                 if cache_file.is_file():
                     prev_content = cache_file.read_text(encoding="utf-8")
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 prev_content = None
 
             if not self._write_cache_markdown(cache_file, content):
@@ -218,7 +229,10 @@ class ConversionCache:
                 else:
                     self._index[key] = prev_entry
                 if prev_content is None:
-                    cache_file.unlink(missing_ok=True)
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 else:
                     self._write_cache_markdown(cache_file, prev_content)
 
@@ -239,11 +253,12 @@ class ConversionCache:
                 entry = self._index.pop(key)
                 # Use cache_key if available, fall back to hash for old entries
                 cache_key = entry.get("cache_key", entry.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    cache_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 self._save_index()
                 return True
 
@@ -262,11 +277,12 @@ class ConversionCache:
             # Remove all cache files
             for entry in self._index.values():
                 cache_key = entry.get("cache_key", entry.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    cache_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
             # Clear index
             self._index = {}
@@ -285,11 +301,12 @@ class ConversionCache:
             total_size = 0
             for e in self._index.values():
                 cache_key = e.get("cache_key", e.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    total_size += cache_file.stat().st_size
-                except OSError:
-                    pass  # File may have been deleted
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        total_size += cache_file.stat().st_size
+                    except OSError:
+                        pass  # File may have been deleted
 
             total_lookups = self._hits + self._misses
             hit_ratio = self._hits / total_lookups if total_lookups > 0 else 0.0
