@@ -264,7 +264,10 @@ def verify_invariants(content: str, invariants: list[str] | None = None) -> list
     return [inv for inv in check_list if inv not in content]
 
 
-_RULE_OPEN = r"(?:\*\*(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]*\n]+\])?\*\*)|`(?=RULE-[0-9]+\.[0-9]+(?:\s*\[[^\]`\n]+\])?`))"
+_BOLD_TAGS, _TICK_TAGS = r"(?:\s*\[[^\]*\n]+\])*", r"(?:\s*\[[^\]`\n]+\])*"
+_RULE_OPEN = (
+    rf"(?:\*\*(?=RULE-[0-9]+\.[0-9]+{_BOLD_TAGS}\*\*)|`(?=RULE-[0-9]+\.[0-9]+{_TICK_TAGS}`))"
+)
 _ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-[0-9]+\.[0-9]+)(?![0-9.])\b")
 _DEP_MARKER = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
 _MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)\s]+)(\))")
@@ -297,7 +300,8 @@ def _is_rule_deprecated(rule: str, text: str, line: str | None = None, pat: str 
     """Return True when rule is marked [DEPRECATED] or [OLD ...] in header or archive line."""
     t, m = rf"\b{re.escape(rule)}(?![.\-\/][\w\d])\b", _DEP_MARKER
     if line is not None:
-        return bool(re.match(rf"{pat}(?:\s*\[[^\]*`\n]+\])?\s*(?:\*\*|`)?\s*:?\s*{m}", line, re.I))
+        hdr = re.match(rf"{pat}({_BOLD_TAGS}\*\*|{_TICK_TAGS}`)\s*:?\s*({m})?", line, re.I)
+        return bool(hdr and (hdr.group(2) or re.search(m, hdr.group(1), re.I)))
     return bool(re.search(rf"(?m)(?:^|[^\n])*(?:{t}[^\n]*?{m}|{m}[^\n]*?{t})", text, re.I))
 
 
@@ -762,19 +766,16 @@ def main() -> int:
 
     args = _build_arg_parser().parse_args()
     target_file, target_archive, target_template, target_invariants = _resolve_profile_targets(args)
-    if (
-        mut_rc := _dispatch_mutation_modes(args, target_file, target_archive, target_invariants)
-    ) is not None:
+    mut_rc = _dispatch_mutation_modes(args, target_file, target_archive, target_invariants)
+    if mut_rc is not None:
         return mut_rc
 
     budget = args.max_size_kb if args.max_size_kb is not None else DEFAULT_MAX_SIZE_KB
     if args.check:
-        max_lines = (
-            args.max_lines
-            if args.max_lines is not None
-            else (DEFAULT_SPOKE_MAX_LINES if args.profile == "generic-spoke" else None)
-        )
-        return run_check(target_file, budget, target_invariants, max_lines=max_lines)
+        ml = args.max_lines
+        if ml is None and args.profile == "generic-spoke":
+            ml = DEFAULT_SPOKE_MAX_LINES
+        return run_check(target_file, budget, target_invariants, max_lines=ml)
     if args.compact:
         if args.profile == "generic-spoke":
             print(
@@ -783,14 +784,9 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        allowed_ids = [r for r in str(args.allow_rule_drop_ids).split(",") if r.strip()]
+        allowed = [r for r in str(args.allow_rule_drop_ids).split(",") if r.strip()]
         return run_compact(
-            target_file,
-            target_archive,
-            budget,
-            target_template,
-            target_invariants,
-            allowed_rule_drops=allowed_ids,
+            target_file, target_archive, budget, target_template, target_invariants, allowed
         )
     run_stats(target_file, budget)
     return 0
