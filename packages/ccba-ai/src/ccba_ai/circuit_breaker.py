@@ -70,13 +70,15 @@ class CircuitBreaker:
     @property
     def last_state_change(self) -> float:
         """Wall-clock timestamp of the most recent state transition."""
-        return self._last_state_change
+        with self._lock:
+            return self._last_state_change
 
     @last_state_change.setter
     def last_state_change(self, value: float) -> None:
         """Update wall-clock timestamp and align monotonic baseline for external adjustments."""
-        self._last_state_change = value
-        self._state_changed_mono = time.monotonic() - (time.time() - value)
+        with self._lock:
+            self._last_state_change = value
+            self._state_changed_mono = time.monotonic() - (time.time() - value)
 
     def _allow_request_locked(self, now_mono: float, now_wall: float) -> bool:
         """Evaluate and transition breaker state while holding self._lock."""

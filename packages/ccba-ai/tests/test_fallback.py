@@ -471,6 +471,25 @@ def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -
         assert cfg is not None
         assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
 
+    with patch.dict(
+        "os.environ",
+        {"OLLAMA_URL": "HTTP://127.0.0.1:11434/v1/", "OLLAMA_MODEL": "   "},
+        clear=False,
+    ):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "HTTP://127.0.0.1:11434/v1"
+        assert cfg["default_model"] == "qwen2.5-coder:7b"
+
+    with patch.dict(
+        "os.environ",
+        {"GEMINI_API_KEY": "gk-test", "GEMINI_BASE_URL": "  "},
+        clear=False,
+    ):
+        cfg2 = router.get_tier2_config()
+        assert cfg2 is not None
+        assert cfg2["endpoint"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
+
 
 def test_client_cache_respects_rotated_secret_key() -> None:
     """Verify rotating API secret returns a fresh client instead of reusing revoked key."""

@@ -189,10 +189,9 @@ class TieredFallbackRouter:
         if g_val:
             cfg: dict[str, str] = {}
             cfg["provider"] = "gemini"
-            cfg["endpoint"] = os.environ.get(
-                "GEMINI_BASE_URL",
-                "https://generativelanguage.googleapis.com/v1beta/openai/",
-            )
+            cfg["endpoint"] = (
+                os.environ.get("GEMINI_BASE_URL") or ""
+            ).strip() or "https://generativelanguage.googleapis.com/v1beta/openai/"
             cfg["secret"] = g_val
             cfg["default_model"] = "gemini-2.5-flash"
             return cfg
@@ -202,7 +201,9 @@ class TieredFallbackRouter:
         if groq_val:
             cfg = {}
             cfg["provider"] = "groq"
-            cfg["endpoint"] = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+            cfg["endpoint"] = (
+                os.environ.get("GROQ_BASE_URL") or ""
+            ).strip() or "https://api.groq.com/openai/v1"
             cfg["secret"] = groq_val
             cfg["default_model"] = "llama-3.3-70b-versatile"
             return cfg
@@ -212,7 +213,9 @@ class TieredFallbackRouter:
         if o_val and not o_val.startswith("mock") and o_val != "fake":
             cfg = {}
             cfg["provider"] = "openai"
-            cfg["endpoint"] = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
+            cfg["endpoint"] = (
+                os.environ.get("OPENAI_BASE_URL") or ""
+            ).strip() or "https://api.openai.com/v1"
             cfg["secret"] = o_val
             cfg["default_model"] = "gpt-4o-mini"
             return cfg
@@ -250,7 +253,7 @@ class TieredFallbackRouter:
         if not raw_url:
             ollama_url = "http://127.0.0.1:11434/v1"
         else:
-            if not raw_url.startswith(("http://", "https://")):
+            if not raw_url.lower().startswith(("http://", "https://")):
                 raw_url = f"http://{raw_url}"
             stripped = raw_url.rstrip("/")
             ollama_url = stripped if stripped.endswith("/v1") else f"{stripped}/v1"
@@ -259,18 +262,18 @@ class TieredFallbackRouter:
         cfg["provider"] = "ollama"
         cfg["endpoint"] = ollama_url
         cfg["secret"] = "ollama"
-        cfg["default_model"] = os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
+        cfg["default_model"] = (os.environ.get("OLLAMA_MODEL") or "").strip() or "qwen2.5-coder:7b"
         return cfg
 
     @staticmethod
     def _build_client_cache_key(
         tier: TierType, timeout: float, provider_cfg: dict[str, str] | None
     ) -> str:
-        """Build client cache key incorporating endpoint, timeout, and hashed secret."""
+        """Build client cache key incorporating endpoint, timeout, and hashed credential."""
         endpoint = provider_cfg.get("endpoint", "") if provider_cfg else ""
-        secret = provider_cfg.get("secret", "") if provider_cfg else ""
-        secret_fp = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16] if secret else ""
-        return f"{tier.value}_{endpoint}_{timeout}_{secret_fp}"
+        val = provider_cfg.get("secret", "") if provider_cfg else ""
+        fp = hashlib.sha256(val.encode("utf-8")).hexdigest()[:16] if val else ""
+        return f"{tier.value}_{endpoint}_{timeout}_{fp}"
 
     def get_sync_client(
         self, tier: TierType, timeout: float = 30.0, provider_cfg: dict[str, str] | None = None
@@ -282,9 +285,10 @@ class TieredFallbackRouter:
         cache_key = self._build_client_cache_key(tier, timeout, provider_cfg)
         with self._client_lock:
             if cache_key not in self._sync_clients and provider_cfg:
+                val = provider_cfg["secret"]
                 self._sync_clients[cache_key] = OpenAI(
                     base_url=provider_cfg["endpoint"],
-                    api_key=provider_cfg["secret"],
+                    api_key=val,
                     timeout=timeout,
                 )
             return self._sync_clients.get(cache_key)
@@ -299,9 +303,10 @@ class TieredFallbackRouter:
         cache_key = self._build_client_cache_key(tier, timeout, provider_cfg)
         with self._client_lock:
             if cache_key not in self._async_clients and provider_cfg:
+                val = provider_cfg["secret"]
                 self._async_clients[cache_key] = AsyncOpenAI(
                     base_url=provider_cfg["endpoint"],
-                    api_key=provider_cfg["secret"],
+                    api_key=val,
                     timeout=timeout,
                 )
             return self._async_clients.get(cache_key)

@@ -20,8 +20,8 @@ metadata:
 sync_commit: "84aadc9d618d976aba688d8a2df050909241e205"
 covered_sha256:
   packages/ccba-ai/src/ccba_ai/__init__.py: "c40f2edf7e9cc35ce55d01a31d6583a52fe269ca9def4b655d911da1bb99d09a"
-  packages/ccba-ai/src/ccba_ai/circuit_breaker.py: "e1230947394ca7fe0062e53bff62e3e7e258298484734cef91f938dbf3876547"
-  packages/ccba-ai/src/ccba_ai/fallback.py: "488acbe1dd457059468b6f9c52ba721be1dd0300714a5d0f70701bc350c303eb"
+  packages/ccba-ai/src/ccba_ai/circuit_breaker.py: "4fc49f34c9b564597c09c8efbd52efc5904d7ed20717a9618e04b8523001c88e"
+  packages/ccba-ai/src/ccba_ai/fallback.py: "dcca273ed8368efe1e3de7bab06ab1c6209b39a3254796df7982a387e4e02724"
   packages/ccba-ai/src/ccba_ai/routing.py: "7be886faf1c71b27fae3db0ffed9f18efd41462a1d0e0b850e44b41671d3daa6"
   packages/ccba-ai/src/ccba_ai/client.py: "5790930bc2328351892c920ebabaacc7d965eb89c1ce678a83d4607cd1d9b2a3"
   .agents/skills/ccba-ai-gateway-sdk/SKILL.md: "99f4a7629b00640df673ade87b3e9fc6e32336d69684bd8a8186efc7031a3759"
