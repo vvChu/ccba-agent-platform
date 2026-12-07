@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from openai import APIConnectionError
 
-from ccba_ai.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError
+from ccba_ai.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError, CircuitState
 from ccba_ai.client import AIClient
 from ccba_ai.fallback import TieredFallbackRouter
 
@@ -460,3 +460,100 @@ class TestAIClientRetry:
             with pytest.raises(CircuitBreakerOpenError):
                 client.chat("should fast fail")
             mock_create.assert_not_called()
+
+    def test_chat_half_open_probe_failure_does_not_retry_through_open_breaker(self) -> None:
+        """HALF_OPEN probe failure must trip OPEN and stop retrying before sleep."""
+        import time
+
+        cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0.02)
+        cb.record_failure()
+        assert cb.state == CircuitState.OPEN
+        time.sleep(0.03)
+
+        router = TieredFallbackRouter(enable_fallback=False, mock_mode=False)
+        client = AIClient(
+            base_url="http://fake:1/v1",
+            api_key="fake",
+            max_retries=2,
+            retry_delay=0.01,
+            circuit_breaker=cb,
+            fallback_router=router,
+            mock_mode=False,
+        )
+
+        with (
+            patch.object(
+                client._client.chat.completions,
+                "create",
+                side_effect=APIConnectionError(request=MagicMock()),
+            ) as mock_create,
+            patch("ccba_ai.client.time.sleep") as mock_sleep,
+        ):
+            with pytest.raises(CircuitBreakerOpenError):
+                client.chat("half-open probe")
+            assert mock_create.call_count == 1
+            mock_sleep.assert_not_called()
+            assert cb.state == CircuitState.OPEN
+
+    def test_chat_retry_stops_immediately_when_closed_breaker_trips_open_and_triggers_fallback(
+        self,
+    ) -> None:
+        """Tripping CLOSED -> OPEN mid-retry stops sleeping and triggers TieredFallbackRouter."""
+        cb_no_fb = CircuitBreaker(failure_threshold=2, recovery_timeout=60.0)
+        cb_no_fb.record_failure()
+        router_no_fb = TieredFallbackRouter(enable_fallback=False, mock_mode=False)
+        client_no_fb = AIClient(
+            base_url="http://fake:1/v1",
+            api_key="fake",
+            max_retries=2,
+            retry_delay=0.01,
+            circuit_breaker=cb_no_fb,
+            fallback_router=router_no_fb,
+            mock_mode=False,
+        )
+
+        with (
+            patch.object(
+                client_no_fb._client.chat.completions,
+                "create",
+                side_effect=APIConnectionError(request=MagicMock()),
+            ) as mock_create,
+            patch("ccba_ai.client.time.sleep") as mock_sleep,
+        ):
+            with pytest.raises(CircuitBreakerOpenError):
+                client_no_fb.chat("trip mid-retry no fallback")
+            assert mock_create.call_count == 1
+            mock_sleep.assert_not_called()
+            assert cb_no_fb.state == CircuitState.OPEN
+
+        cb_fb = CircuitBreaker(failure_threshold=2, recovery_timeout=60.0)
+        cb_fb.record_failure()
+        router_fb = TieredFallbackRouter(
+            enable_fallback=True, enable_mock_fallback=True, mock_mode=False
+        )
+        client_fb = AIClient(
+            base_url="http://fake:1/v1",
+            api_key="fake",
+            max_retries=2,
+            retry_delay=0.01,
+            circuit_breaker=cb_fb,
+            fallback_router=router_fb,
+            mock_mode=False,
+        )
+
+        with (
+            patch.object(router_fb, "get_tier2_config", return_value=None),
+            patch.object(router_fb, "_get_agy_provider", return_value=None),
+            patch.object(router_fb, "_get_copilot_provider", return_value=None),
+            patch.object(router_fb, "get_tier4_ollama_config", return_value=None),
+            patch.object(
+                client_fb._client.chat.completions,
+                "create",
+                side_effect=APIConnectionError(request=MagicMock()),
+            ) as mock_create_fb,
+            patch("ccba_ai.client.time.sleep") as mock_sleep_fb,
+        ):
+            reply = client_fb.chat("trip mid-retry with fallback")
+            assert "[MOCK:" in reply
+            assert mock_create_fb.call_count == 1
+            mock_sleep_fb.assert_not_called()

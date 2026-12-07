@@ -41,6 +41,8 @@ def _retry_sync(
 
     delay = initial_delay
     for attempt in range(max_retries + 1):
+        if attempt > 0 and circuit_breaker is not None:
+            circuit_breaker.check_allowed()
         try:
             result = fn()
             if circuit_breaker is not None:
@@ -51,6 +53,8 @@ def _retry_sync(
                 if circuit_breaker is not None:
                     circuit_breaker.record_failure(e)
             if attempt < max_retries and _is_retryable_exception(e):
+                if circuit_breaker is not None:
+                    circuit_breaker.check_allowed()
                 time.sleep(delay)
                 delay *= backoff_factor
             else:
@@ -69,6 +73,8 @@ async def _retry_async(
 
     delay = initial_delay
     for attempt in range(max_retries + 1):
+        if attempt > 0 and circuit_breaker is not None:
+            circuit_breaker.check_allowed()
         try:
             result = await coro_fn()
             if circuit_breaker is not None:
@@ -79,6 +85,8 @@ async def _retry_async(
                 if circuit_breaker is not None:
                     circuit_breaker.record_failure(e)
             if attempt < max_retries and _is_retryable_exception(e):
+                if circuit_breaker is not None:
+                    circuit_breaker.check_allowed()
                 await asyncio.sleep(delay)
                 delay *= backoff_factor
             else:
