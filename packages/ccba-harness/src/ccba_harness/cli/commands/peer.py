@@ -395,6 +395,11 @@ def run_peer_dispatch_cli(args_list: Sequence[str] | None = None) -> int:
         default=None,
         help="Root directory for workspace (default: git rev-parse --show-toplevel).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Bypass duplicate-dispatch receipt cache and force a fresh peer run.",
+    )
 
     args = parser.parse_args(args_list)
     from ccba_harness._peer_sync import resolve_peer_cli_paths

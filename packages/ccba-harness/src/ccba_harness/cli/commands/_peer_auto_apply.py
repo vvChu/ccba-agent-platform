@@ -228,6 +228,7 @@ def execute_peer_dispatch_cli(
         fork_session=args.fork_session,
         output_file=output_path,
         workspace_root=eff_root,
+        force=bool(getattr(args, "force", False) or getattr(args, "auto_apply", False)),
     )
     if not ok:
         print("[FAIL] Peer dispatch failed or returned invalid verdict.", file=sys.stderr)

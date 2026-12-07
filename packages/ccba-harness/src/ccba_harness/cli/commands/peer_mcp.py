@@ -65,6 +65,12 @@ _DISPATCH_SPECS: tuple[FlagSpec, ...] = (
         "str",
         "Workspace root directory (sets grok cwd and resolves relative paths).",
     ),
+    (
+        "force",
+        "--force",
+        "bool",
+        "Bypass duplicate-dispatch receipt cache and force a fresh peer run.",
+    ),
 )
 
 _CO_REVIEW_SPECS: tuple[FlagSpec, ...] = (

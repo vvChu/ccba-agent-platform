@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-07`  
 > **Baseline:** `main @ 9a7e638d` (sau `PR #1018` trên Hub)  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/catalog/compile_catalog.py --in prompt,markdown --out verdict,markdown --json` $\rightarrow$ `status: "NO_MATCH"`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ tái sử dụng trực tiếp `ccba_harness.peer` (`peer_dispatch.v1`) và [`scripts/spoke/sync_spoke.py`](../../../scripts/spoke/sync_spoke.py)  
-> **Trạng thái:** `IMPLEMENTED & VERIFIED (IN_PR)`  
+> **Trạng thái:** `COMPLETED (PR #1019 d29e4531 + Spokes #85, #266, 54a475d)`  
 > **Báo cáo Peer Audit (`claude-opus-5-5-high [FALLBACK]` — `grok-4.7` đang cooldown `429`):**
 > - **Pre-Impl Plan Pass 1 (`audit_plan`):** `c564e47c-1da7-4a88-abd9-287966572413` (`` `.md/peer_exchange/grok_review_peer_code_review_blocking_and_spoke_sync_plan.md` ``) · Verdict: **`REVISE_PLAN`**, Risk Score: **`3`**, Blocking: **`1`** (`COND-01`), Advisory: **`4`** (`COND-02`..`COND-05`) · `363,181` tokens, `112.23s`, `$0.7998`
 > - **Pre-Impl Plan Pass 2 (`signoff_diff`, `--fork-session`):** `3dad8c79-5aa3-4a76-a8c2-718a432e9215` (`` `.md/peer_exchange/grok_review_peer_code_review_blocking_and_spoke_sync_plan_signoff.md` ``) · Verdict: **`APPROVE_PLAN`**, Risk Score: **`2`**, Blocking: **`0`**, Advisory: **`4`** (`COND-06`..`COND-09`) · `255,975` tokens, `72.12s`, `$0.6372`
