@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-08`  
 > **Baseline:** `main @ 57f94db7` (sau `PR #1030` trên Hub)  
 > **Biên lai ADR-0061:** `.venv/bin/ccba-platform find-seam --in prompt,markdown --out verdict,markdown --json` $\rightarrow$ `status: "NO_MATCH"`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ mở rộng trực tiếp `ccba_harness.peer` (`peer_dispatch.v1`), `0` thay đổi `peer.__all__`  
-> **Trạng thái:** `IMPLEMENTED & VERIFIED (IN_PR)`  
+> **Trạng thái:** `COMPLETED (PR #1031, main @ f677bf59)`  
 > **Báo cáo Peer Audit (`claude-opus-5-5-high [FALLBACK]` — `grok-4.7` live canary chạm `429 subscription:free-usage-exhausted`, `646,278/600,000` tokens):**
 > - **Pre-Impl Plan Pass 1 (`audit_plan`):** `72b2c050-4862-4ff2-9e18-62781cd4733e` (`` `.md/peer_exchange/grok_review_peer_dedup_refusal_rubric_plan.md` ``) · Verdict: **`REVISE_PLAN`**, Risk Score: **`3`**, Blocking: **`2`** (`C1`, `C2`), Advisory: **`6`** (`C3`–`C8`) · `349,768` tokens, `151.32s`, `\$0.9030`
 > - **Pre-Impl Plan Pass 2 (`signoff_diff`, `--fork-session`):** `6c9df717-57d6-46c7-8485-d629f647af31` (`` `.md/peer_exchange/grok_review_peer_dedup_refusal_rubric_plan_signoff.md` ``) · Verdict: **`APPROVE_WITH_CONDITIONS`**, Risk Score: **`2`**, Blocking: **`0`**, Advisory: **`6`** (`S1`–`S6`) · `178,659` tokens, `93.16s`, `\$0.6424`
