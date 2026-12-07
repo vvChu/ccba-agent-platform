@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -41,6 +42,7 @@ class ConversionCache:
         self.index_path = self.cache_dir / "index.json"
         self.lock_path = self.cache_dir / ".index.lock"
         self._lock = threading.RLock()
+        self._lock_depth: int = 0
         with self._acquire_lock():
             self._index: dict[str, dict[str, Any]] = self._load_index()
         self._hits: int = 0
@@ -51,27 +53,30 @@ class ConversionCache:
         """Acquire thread-level RLock and cross-process FileMutexLock when available."""
         with self._lock:
             mutex: Any = None
-            try:
-                from ccba_harness import FileMutexLock
-
-                candidate = FileMutexLock(self.lock_path, timeout=5.0, retry_interval=0.02)
-                candidate.acquire()
-                mutex = candidate
-            except (ImportError, OSError, TimeoutError) as exc:
-                logger.debug("Using thread-lock fallback for %s: %s", self.lock_path, exc)
+            if self._lock_depth == 0:
+                try:
+                    from ccba_harness import FileMutexLock
+                except ImportError as exc:
+                    logger.debug("Using thread-lock fallback for %s: %s", self.lock_path, exc)
+                else:
+                    candidate = FileMutexLock(self.lock_path, timeout=5.0, retry_interval=0.02)
+                    candidate.acquire()
+                    mutex = candidate
+            self._lock_depth += 1
             try:
                 yield
             finally:
+                self._lock_depth -= 1
                 if mutex is not None:
                     mutex.release()
 
     def _load_index(self) -> dict[str, dict[str, Any]]:
-        """Load cache index from disk."""
+        """Load cache index from disk, discarding malformed non-dict entries."""
         try:
-            data: dict[str, dict[str, Any]] = json.loads(
-                self.index_path.read_text(encoding="utf-8")
-            )
-            return data if isinstance(data, dict) else {}
+            data = json.loads(self.index_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return {}
+            return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)}
         except (json.JSONDecodeError, OSError, FileNotFoundError):
             return {}
 
@@ -91,9 +96,9 @@ class ConversionCache:
             logger.warning("Failed to save cache artifact %s: %s", target_path, exc)
             return False
 
-    def _save_index(self) -> None:
+    def _save_index(self) -> bool:
         """Save cache index to disk with atomic write for safety."""
-        self._atomic_write_text(
+        return self._atomic_write_text(
             self.index_path,
             json.dumps(self._index, ensure_ascii=False),
             suffix=".tmp",
@@ -111,6 +116,15 @@ class ConversionCache:
         """
         key = str(source_path.resolve())
         return hashlib.sha256(key.encode()).hexdigest()[:32]
+
+    def _resolve_safe_cache_file(self, raw_key: Any) -> Path | None:
+        """Return cache_dir/<raw_key>.md only if raw_key is a safe basename inside cache_dir."""
+        if not isinstance(raw_key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", raw_key):
+            return None
+        candidate = (self.cache_dir / f"{raw_key}.md").resolve()
+        if candidate.parent != self.cache_dir.resolve():
+            return None
+        return candidate
 
     def get_file_hash(self, file_path: Path) -> str:
         """Generate SHA256 hash of file content using streaming.
@@ -150,21 +164,24 @@ class ConversionCache:
         key = str(source_path.resolve())
 
         with self._acquire_lock():
-            if key not in self._index or self._index[key].get("hash") != file_hash:
-                self._index.update(self._load_index())
+            self._index = self._load_index()
 
             if key in self._index:
                 entry = self._index[key]
                 if entry.get("hash") == file_hash:
-                    # Use source-path-based cache key (not content hash)
-                    cache_key = self._get_cache_key(source_path)
-                    cache_file = self.cache_dir / f"{cache_key}.md"
-                    try:
-                        content = cache_file.read_text(encoding="utf-8")
-                        self._hits += 1
-                        return content
-                    except OSError:
-                        pass  # Cache file missing or unreadable (preserves stale index)
+                    cache_key = (
+                        entry.get("cache_key")
+                        or entry.get("hash")
+                        or self._get_cache_key(source_path)
+                    )
+                    cache_file = self._resolve_safe_cache_file(cache_key)
+                    if cache_file is not None:
+                        try:
+                            content = cache_file.read_text(encoding="utf-8")
+                            self._hits += 1
+                            return content
+                        except (OSError, UnicodeDecodeError):
+                            pass  # Cache file missing, unreadable, or corrupt (preserves stale index)
 
             self._misses += 1
             return None
@@ -187,7 +204,15 @@ class ConversionCache:
         cache_file = self.cache_dir / f"{cache_key}.md"
 
         with self._acquire_lock():
-            self._index.update(self._load_index())
+            self._index = self._load_index()
+            prev_entry = self._index.get(key)
+            prev_content: str | None = None
+            try:
+                if cache_file.is_file():
+                    prev_content = cache_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                prev_content = None
+
             if not self._write_cache_markdown(cache_file, content):
                 return  # Can't write cache file, skip
 
@@ -198,7 +223,18 @@ class ConversionCache:
                 "tool_used": tool_used,
                 "cached_at": datetime.now().isoformat(),
             }
-            self._save_index()
+            if not self._save_index():
+                if prev_entry is None:
+                    self._index.pop(key, None)
+                else:
+                    self._index[key] = prev_entry
+                if prev_content is None:
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                else:
+                    self._write_cache_markdown(cache_file, prev_content)
 
     def invalidate(self, source_path: Path) -> bool:
         """Remove cached result for a file.
@@ -212,16 +248,17 @@ class ConversionCache:
         key = str(source_path.resolve())
 
         with self._acquire_lock():
-            self._index.update(self._load_index())
+            self._index = self._load_index()
             if key in self._index:
                 entry = self._index.pop(key)
                 # Use cache_key if available, fall back to hash for old entries
                 cache_key = entry.get("cache_key", entry.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    cache_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 self._save_index()
                 return True
 
@@ -234,17 +271,18 @@ class ConversionCache:
             Number of entries cleared.
         """
         with self._acquire_lock():
-            self._index.update(self._load_index())
+            self._index = self._load_index()
             count = len(self._index)
 
             # Remove all cache files
             for entry in self._index.values():
                 cache_key = entry.get("cache_key", entry.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    cache_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
             # Clear index
             self._index = {}
@@ -259,15 +297,16 @@ class ConversionCache:
             Dictionary with cache stats including hit/miss ratio.
         """
         with self._acquire_lock():
-            self._index.update(self._load_index())
+            self._index = self._load_index()
             total_size = 0
             for e in self._index.values():
                 cache_key = e.get("cache_key", e.get("hash", ""))
-                cache_file = self.cache_dir / f"{cache_key}.md"
-                try:
-                    total_size += cache_file.stat().st_size
-                except OSError:
-                    pass  # File may have been deleted
+                cache_file = self._resolve_safe_cache_file(cache_key)
+                if cache_file is not None:
+                    try:
+                        total_size += cache_file.stat().st_size
+                    except OSError:
+                        pass  # File may have been deleted
 
             total_lookups = self._hits + self._misses
             hit_ratio = self._hits / total_lookups if total_lookups > 0 else 0.0

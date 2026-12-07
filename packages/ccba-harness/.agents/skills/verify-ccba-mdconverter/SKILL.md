@@ -22,7 +22,7 @@ covered_sha256:
   packages/mdconverter/src/mdconverter/__init__.py: "295ffe0863fc932c0533de5584bca21de5f58d966ee476e2b1fd53432dad8e55"
   packages/mdconverter/src/mdconverter/core/pipeline.py: "255479766ed61b6961869a73d3471d9bd02c241908de862a1aff1297f1d9a553"
   packages/mdconverter/src/mdconverter/core/registry.py: "5dac1677fd3c8562670265c83f2150236d922391cb969513840bf0e7c12ad934"
-  packages/mdconverter/src/mdconverter/core/cache.py: "a012589430d84086dad31105f97384f2046d252d049a738b66b7287183b7e37c"
+  packages/mdconverter/src/mdconverter/core/cache.py: "a0063f4d670b4cfd898fe5c40096b885a9996c1a58a916f85f507b6762c39de1"
   packages/mdconverter/src/mdconverter/core/exceptions.py: "12ead9c54c3cb88b35e13008182f6890eccf109198a854ad0b898058c5cc8333"
 verification_mode:
   - scaffold
