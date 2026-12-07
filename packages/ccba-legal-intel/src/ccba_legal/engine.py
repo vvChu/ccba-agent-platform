@@ -547,7 +547,7 @@ class LegalKnowledgeEngine:
         sec_alt = sec_id.replace("-", "_")
         sec_start = self._find_anchor_pos(md_text, f"muc-{sec_id}")
         if sec_start == -1:
-            m = re.search(r"(?m)^#{1,4}\s+" + re.escape(sec_dotted) + r"\b.*$", md_text)
+            m = re.search(r"(?m)^#{1,4}\s+" + re.escape(sec_dotted) + r"(?!\.[0-9])\b.*$", md_text)
             if m:
                 sec_start = m.start()
         if sec_start == -1:
@@ -612,6 +612,10 @@ class LegalKnowledgeEngine:
             re.compile(r"<a\s+(?:id|name)=[\"'][^\"']+[\"']", re.IGNORECASE),
             re.compile(r"(?m)^#{1,4}\s+"),
         ]
+        if m_khoan_top:
+            stop_patterns.append(
+                re.compile(r"(?m)^\s*(?!0*" + re.escape(m_khoan_top.group(1)) + r"\b)[0-9]+\.\s+")
+            )
         first_stop = len(search_region)
         for spat in stop_patterns:
             for sm in spat.finditer(search_region):

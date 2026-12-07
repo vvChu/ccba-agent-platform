@@ -691,3 +691,68 @@ def test_engine_empty_section_and_fallback_anchor_immediately_before_heading(tmp
     assert pl1 is not None
     assert "Nội dung phụ lục 1" in pl1["content"]
     assert "Nội dung phụ lục 2" not in pl1["content"]
+
+
+def test_engine_top_level_khoan_sibling_stop_section_exact_match_and_crlf(tmp_path: Path):
+    """Verify fallback Khoản stops at sibling Khoản, section lookup does not match child heading, and CRLF anchors work."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "02_qcvn" / "qcvn_boundary_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: qcvn_boundary_2026\n", encoding="utf-8")
+    content = (
+        "### 1.1 Tiểu mục không có mục cha\r\n"
+        "Nội dung 1.1.\r\n"
+        "### 1.2 Tiểu mục kế tiếp\r\n"
+        "Nội dung 1.2.\r\n\r\n"
+        "## 4. Mục cha hợp lệ\r\n"
+        "Nội dung mục 4.\r\n"
+        "### 4.1 Mục con thuộc mục 4\r\n"
+        "Nội dung 4.1.\r\n"
+        "## 5. Mục kế tiếp\r\n"
+        "Nội dung mục 5.\r\n\r\n"
+        "1. Khoản một độc lập.\r\n"
+        "2. Khoản hai độc lập.\r\n\r\n"
+        '<a id="khoan-3"></a>\r\n'
+        "3. Khoản ba có anchor.\r\n"
+        "4. Khoản bốn không anchor.\r\n\r\n"
+        '<a id="phu-luc-crlf"></a>\r\n'
+        "## Phụ lục CRLF\r\n"
+        "Nội dung phụ lục CRLF.\r\n"
+        "## Phụ lục kế tiếp\r\n"
+        "Nội dung khác.\r\n"
+    )
+    with (bundle / "qcvn_boundary_2026.md").open("w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. Missing parent section 'muc-1' must NOT falsely match child heading '### 1.1'
+    assert engine.get_clause("qcvn_boundary_2026", "muc-1") is None
+
+    # 2. Existing parent section 'muc-4' ('## 4. ...') still matches and keeps child '### 4.1'
+    sec_4 = engine.get_clause("qcvn_boundary_2026", "muc-4")
+    assert sec_4 is not None
+    assert "Nội dung mục 4." in sec_4["content"]
+    assert "Nội dung 4.1." in sec_4["content"]
+    assert "Nội dung mục 5." not in sec_4["content"]
+
+    # 3. Top-level Khoản 'k1' must stop before sibling '2.'
+    k1 = engine.get_clause("qcvn_boundary_2026", "k1")
+    assert k1 is not None
+    assert "Khoản một độc lập." in k1["content"]
+    assert "Khoản hai độc lập." not in k1["content"]
+
+    # 4. Anchored top-level Khoản 'khoan-3' must keep '3.' and stop before sibling '4.'
+    k3 = engine.get_clause("qcvn_boundary_2026", "khoan-3")
+    assert k3 is not None
+    assert "Khoản ba có anchor." in k3["content"]
+    assert "Khoản bốn không anchor." not in k3["content"]
+
+    # 5. CRLF standalone anchor before its own heading captures heading + body and stops at next heading
+    pl = engine.get_clause("qcvn_boundary_2026", "phu-luc-crlf")
+    assert pl is not None
+    assert "Nội dung phụ lục CRLF." in pl["content"]
+    assert "Nội dung khác." not in pl["content"]
