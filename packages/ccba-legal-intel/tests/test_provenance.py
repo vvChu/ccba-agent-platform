@@ -74,3 +74,75 @@ class TestProvenanceEngine(unittest.TestCase):
             normalize_text(unicodedata.normalize("NFD", sample)),
             normalize_text(unicodedata.normalize("NFC", sample)),
         )
+
+    def test_structure_alignment_nfd_uppercase_alphanumeric_and_no_prose_fp(self) -> None:
+        pdf_nfc = (
+            "CHƯƠNG I. QUY ĐỊNH CHUNG\n"
+            "Chương mới quy định chi tiết không phải tiêu đề chương.\n"
+            "ĐIỀU 1. PHẠM VI ĐIỀU CHỈNH\n"
+            "ĐIỀU 16a. BỔ SUNG QUY ĐỊNH\n"
+            "ĐIỀU 16đ. QUY ĐỊNH CHUYỂN TIẾP\n"
+            "Phụ lục chi tiết kèm theo không phải tiêu đề phụ lục.\n"
+            "PHỤ LỤC I. DANH MỤC\n"
+        )
+        pdf_nfd = unicodedata.normalize("NFD", pdf_nfc)
+        docx_paras = [
+            unicodedata.normalize("NFD", p)
+            for p in (
+                "Chương I. Quy định chung",
+                "Điều 1. Phạm vi điều chỉnh",
+                "Điều 16a. Bổ sung quy định",
+                "Điều 16đ. Quy định chuyển tiếp",
+                "Phụ lục I. Danh mục",
+            )
+        ]
+        res = check_structure_alignment(pdf_nfd, docx_paras)
+        self.assertEqual(res["docx_dieu_count"], 3)
+        self.assertEqual(res["pdf_dieu_count"], 3)
+        self.assertEqual(res["missing_in_docx"], [])
+        self.assertEqual(res["missing_in_pdf"], [])
+        self.assertEqual(res["chapters_pdf"], ["I"])
+        self.assertEqual(res["chapters_docx"], ["I"])
+        self.assertEqual(res["appendices_pdf"], ["I"])
+        self.assertEqual(res["appendices_docx"], ["I"])
+
+    def test_verify_bundle_docx_vs_markdown_nfd_toc_exit_not_bypassed(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from docx import Document
+
+        from ccba_legal.provenance import verify_bundle_docx_vs_markdown
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bundle = Path(tmpdir) / "bundle_nfd"
+            (bundle / "sources").mkdir(parents=True)
+            doc = Document()
+            doc.add_paragraph("TABLE OF CONTENTS")
+            doc.add_paragraph(unicodedata.normalize("NFD", "Điều 1. Phạm vi điều chỉnh"))
+            doc.add_paragraph(
+                unicodedata.normalize(
+                    "NFD",
+                    "Nghị định này quy định chi tiết thi hành một số điều của Luật Xây dựng.",
+                )
+            )
+            doc.save(str(bundle / "sources" / "sample.docx"))
+            # Markdown is intentionally empty/mismatched; Gate 11 MUST detect missing NFD paragraphs!
+            (bundle / "bundle_nfd.md").write_text("# Nội dung hoàn toàn khác\n", encoding="utf-8")
+
+            res = verify_bundle_docx_vs_markdown(bundle)
+            self.assertEqual(res["status"], "success")
+            self.assertGreater(res["docx_paras"], 0)
+            self.assertGreater(res["missing_count"], 0)
+            self.assertFalse(res["pass"])
+
+    def test_compute_text_parity_nfd_slice_does_not_split_combining_marks(self) -> None:
+        from ccba_legal.provenance import compute_text_parity
+
+        sentence_nfc = (
+            "Nghị định này quy định chi tiết thi hành một số điều của Luật Xây dựng Việt Nam."
+        )
+        # Ensure clean_pdf >= 200 chars so compute_text_parity does not short-circuit
+        pdf_nfc = " ".join([sentence_nfc] * 4)
+        para_nfd = unicodedata.normalize("NFD", sentence_nfc)
+        self.assertEqual(compute_text_parity(pdf_nfc, [para_nfd]), 100.0)

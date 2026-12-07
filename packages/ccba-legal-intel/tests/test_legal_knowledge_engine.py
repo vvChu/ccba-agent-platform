@@ -471,3 +471,288 @@ def test_query_default_exclude_expired(temp_knowledge_setup):
     )
     doc_ids_all = [r["id"] for r in results_all]
     assert "Luat-Xay-dung-2014" in doc_ids_all
+
+
+def test_canonicalize_vietnamese_d_ascii_digits_and_leading_zeros():
+    """Verify Vietnamese đ articles/points, leading zeros on alphanumeric articles, and ASCII digits."""
+    assert canonicalize_clause_id("d16đ") == "dieu-16đ"
+    assert canonicalize_clause_id("dieu-16đ") == "dieu-16đ"
+    assert canonicalize_clause_id("d016a") == "dieu-16a"
+    assert canonicalize_clause_id("d016đ") == "dieu-16đ"
+    assert canonicalize_clause_id("d6k2đ") == "dieu-6-khoan-2-diem-đ"
+    assert canonicalize_clause_id("d6k2dđ") == "dieu-6-khoan-2-diem-đ"
+    assert canonicalize_clause_id("dieu-6-khoan-2-diem-đ") == "dieu-6-khoan-2-diem-đ"
+    # Non-ASCII Unicode digits must NOT be parsed as ASCII clause/section numbers
+    assert canonicalize_clause_id("d٢") != "dieu-2"
+    assert canonicalize_clause_id("1.٢") != "muc-1-2"
+
+
+def test_engine_vietnamese_d_uppercase_nfd_and_slicing_boundaries(tmp_path: Path):
+    """Verify Điều 16đ, Điểm d vs đ, NFD/ALL-CAPS headings, clauses.json title, and missing article."""
+    import json
+    import unicodedata
+
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "01_vbpl" / "luat_edge_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: luat_edge_2026\n", encoding="utf-8")
+    (bundle / "clauses.json").write_text(
+        json.dumps(
+            [
+                {"clause_id": "dieu-1", "anchor": "dieu-1", "title": "Điều 1. Phạm vi"},
+                {
+                    "clause_id": "dieu-16đ",
+                    "anchor": "dieu-16đ",
+                    "title": "Điều 16đ. Quy định bổ sung",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    md_nfc = (
+        "## CHƯƠNG I. QUY ĐỊNH CHUNG\n\n"
+        "### ĐIỀU 1. PHẠM VI ĐIỀU CHỈNH\n"
+        "1. Khoản một Điều một.\n\n"
+        "## CHƯƠNG II. QUY ĐỊNH CỤ THỂ\n\n"
+        "### ĐIỀU 16đ. QUY ĐỊNH BỔ SUNG\n"
+        '<a id="dieu_16đ_khoan_1"></a>\n'
+        "1. Nội dung khoản 1 Điều 16đ:\n"
+        '<a id="dieu_16đ_khoan_1_diem_d"></a>\n'
+        "d) Nội dung điểm d.\n"
+        '<a id="dieu_16đ_khoan_1_diem_đ"></a>\n'
+        "đ) Nội dung điểm đ.\n"
+        '<a id="dieu_16đ_khoan_1_diem_e"></a>\n'
+        "e) Nội dung điểm e.\n"
+        "2. Nội dung khoản 2 Điều 16đ.\n"
+    )
+    # Write as NFD to prove NFC normalization on read
+    (bundle / "luat_edge_2026.md").write_text(
+        unicodedata.normalize("NFD", md_nfc), encoding="utf-8"
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. All-caps + NFD heading stops before CHƯƠNG II
+    c1 = engine.get_clause("luat_edge_2026", "d1")
+    assert c1 is not None
+    assert "Khoản một Điều một" in c1["content"]
+    assert "CHƯƠNG II" not in c1["content"]
+    assert "16đ" not in c1["content"]
+
+    # 2. Điều 16đ with clauses.json title must NOT return Điều 1's title
+    c16d = engine.get_clause("luat_edge_2026", "d16đ")
+    assert c16d is not None
+    assert c16d["clause_id"] == "dieu-16đ"
+    assert c16d["title"] == "Điều 16đ. Quy định bổ sung"
+
+    # 3. Underscore anchor dieu_16đ_khoan_1 must NOT prematurely stop at dieu_16đ_khoan_1_diem_d
+    k1 = engine.get_clause("luat_edge_2026", "d16đk1")
+    assert k1 is not None
+    assert "Nội dung điểm d." in k1["content"]
+    assert "Nội dung điểm đ." in k1["content"]
+    assert "Nội dung khoản 2" not in k1["content"]
+
+    # 4. Điểm d must STOP before điểm đ (not swallow đ)
+    pt_d = engine.get_clause("luat_edge_2026", "d16đk1d")
+    assert pt_d is not None
+    assert "Nội dung điểm d." in pt_d["content"]
+    assert "Nội dung điểm đ." not in pt_d["content"]
+
+    # 5. Điểm đ must be retrievable directly and stop before điểm e
+    pt_dd = engine.get_clause("luat_edge_2026", "d16đk1đ")
+    assert pt_dd is not None
+    assert pt_dd["clause_id"] == "dieu-16đ-khoan-1-diem-đ"
+    assert "Nội dung điểm đ." in pt_dd["content"]
+    assert "Nội dung điểm e." not in pt_dd["content"]
+
+    # 6. Non-existent article d999k1 must return None, NOT Điều 1 Khoản 1
+    assert engine.get_clause("luat_edge_2026", "d999k1") is None
+
+
+def test_engine_short_boundaries_subpoints_and_underscore_section_anchors(tmp_path: Path):
+    """Verify short clauses/articles (<=10 chars), multi-char sub-points (d1)), and muc_ underscore anchors."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "01_vbpl" / "luat_short_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: luat_short_2026\n", encoding="utf-8")
+    (bundle / "luat_short_2026.md").write_text(
+        "# Điều 1\n"
+        "# Điều 2\n"
+        "1. Có.\n"
+        "2. Khoản hai chi tiết:\n"
+        "d) Nội dung điểm d.\n"
+        "d1) Nội dung điểm d1 bổ sung.\n"
+        "đ) Nội dung điểm đ.\n\n"
+        '<a id="muc_1_1"></a>\n'
+        "### 1.1 Mục thứ nhất\n"
+        "Nội dung mục 1.1.\n"
+        '<a id="muc_1_2"></a>\n'
+        "### 1.2 Mục thứ hai\n"
+        "Nội dung mục 1.2.\n",
+        encoding="utf-8",
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # Short article header '# Điều 1\n' (9 chars <= 10) must NOT swallow '# Điều 2'
+    art1 = engine.get_clause("luat_short_2026", "d1")
+    assert art1 is not None
+    assert "Điều 2" not in art1["content"]
+
+    # Short clause '1. Có.\n' (7 chars <= 10) must NOT swallow '2. Khoản hai'
+    k1 = engine.get_clause("luat_short_2026", "d2k1")
+    assert k1 is not None
+    assert "Có." in k1["content"]
+    assert "Khoản hai" not in k1["content"]
+
+    # Point d) must stop before amended sub-point d1)
+    pt_d = engine.get_clause("luat_short_2026", "d2k2d")
+    assert pt_d is not None
+    assert "Nội dung điểm d." in pt_d["content"]
+    assert "điểm d1" not in pt_d["content"]
+
+    # Underscore section anchor muc_1_1 must stop at muc_1_2
+    sec_1_1 = engine.get_clause("luat_short_2026", "muc-1-1")
+    assert sec_1_1 is not None
+    assert "Nội dung mục 1.1." in sec_1_1["content"]
+    assert "Nội dung mục 1.2." not in sec_1_1["content"]
+
+
+def test_engine_empty_section_and_fallback_anchor_immediately_before_heading(tmp_path: Path):
+    """Verify bodyless section headings and fallback Khoản lines do not swallow the next heading."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "02_qcvn" / "qcvn_empty_heading_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: qcvn_empty_heading_2026\n", encoding="utf-8")
+    (bundle / "qcvn_empty_heading_2026.md").write_text(
+        "### 1.1 Tiêu đề 1.1\n"
+        "### 1.2 Tiêu đề 1.2\n"
+        "Nội dung 1.2\n\n"
+        "#### 2.1 Tiêu đề bốn cấp\n"
+        "#### 2.2 Tiêu đề kế tiếp\n"
+        "Nội dung 2.2\n\n"
+        '<a id="muc-3-1"></a>\n'
+        "### 3.1 Mục có anchor\n"
+        "Nội dung 3.1\n"
+        "### 3.2 Mục sau\n"
+        "Nội dung 3.2\n\n"
+        "1. Nội dung khoản một ngắn\n"
+        "### Điều 2. Phạm vi\n"
+        "Nội dung điều 2\n\n"
+        '<a id="phu-luc-1"></a>\n'
+        "## Phụ lục 1. Danh mục\n"
+        "Nội dung phụ lục 1\n"
+        "## Phụ lục 2. Khác\n"
+        "Nội dung phụ lục 2\n",
+        encoding="utf-8",
+    )
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. Bodyless section heading '### 1.1' immediately followed by '### 1.2' must NOT swallow 1.2
+    sec_1_1 = engine.get_clause("qcvn_empty_heading_2026", "1.1")
+    assert sec_1_1 is not None
+    assert "### 1.1 Tiêu đề 1.1" in sec_1_1["content"]
+    assert "1.2 Tiêu đề 1.2" not in sec_1_1["content"]
+    assert "Nội dung 1.2" not in sec_1_1["content"]
+
+    # 2. H4 bodyless section heading '#### 2.1' must NOT swallow '#### 2.2'
+    sec_2_1 = engine.get_clause("qcvn_empty_heading_2026", "2.1")
+    assert sec_2_1 is not None
+    assert "#### 2.1 Tiêu đề bốn cấp" in sec_2_1["content"]
+    assert "2.2 Tiêu đề kế tiếp" not in sec_2_1["content"]
+
+    # 3. Anchored section 'muc-3-1' followed by its own '### 3.1' heading still captures its body
+    sec_3_1 = engine.get_clause("qcvn_empty_heading_2026", "3.1")
+    assert sec_3_1 is not None
+    assert "Nội dung 3.1" in sec_3_1["content"]
+    assert "Nội dung 3.2" not in sec_3_1["content"]
+
+    # 4. Fallback top-level Khoản immediately followed by a heading must NOT swallow that heading
+    k1 = engine.get_clause("qcvn_empty_heading_2026", "khoan-1")
+    assert k1 is not None
+    assert "Nội dung khoản một ngắn" in k1["content"]
+    assert "Điều 2" not in k1["content"]
+    assert "Nội dung điều 2" not in k1["content"]
+
+    # 5. Standalone generic anchor before its own heading still captures its heading and body
+    pl1 = engine.get_clause("qcvn_empty_heading_2026", "phu-luc-1")
+    assert pl1 is not None
+    assert "Nội dung phụ lục 1" in pl1["content"]
+    assert "Nội dung phụ lục 2" not in pl1["content"]
+
+
+def test_engine_top_level_khoan_sibling_stop_section_exact_match_and_crlf(tmp_path: Path):
+    """Verify fallback Khoản stops at sibling Khoản, section lookup does not match child heading, and CRLF anchors work."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "02_qcvn" / "qcvn_boundary_2026"
+    bundle.mkdir(parents=True)
+    reg_path = tmp_path / ".md" / "data" / "legal_registry.yaml"
+    reg_path.parent.mkdir(parents=True)
+    reg_path.write_text("metadata: {version: '2.4'}\nlaws: []\n", encoding="utf-8")
+    (bundle / "metadata.yaml").write_text("id: qcvn_boundary_2026\n", encoding="utf-8")
+    content = (
+        "### 1.1 Tiểu mục không có mục cha\r\n"
+        "Nội dung 1.1.\r\n"
+        "### 1.2 Tiểu mục kế tiếp\r\n"
+        "Nội dung 1.2.\r\n\r\n"
+        "## 4. Mục cha hợp lệ\r\n"
+        "Nội dung mục 4.\r\n"
+        "### 4.1 Mục con thuộc mục 4\r\n"
+        "Nội dung 4.1.\r\n"
+        "## 5. Mục kế tiếp\r\n"
+        "Nội dung mục 5.\r\n\r\n"
+        "1. Khoản một độc lập.\r\n"
+        "2. Khoản hai độc lập.\r\n\r\n"
+        '<a id="khoan-3"></a>\r\n'
+        "3. Khoản ba có anchor.\r\n"
+        "4. Khoản bốn không anchor.\r\n\r\n"
+        '<a id="phu-luc-crlf"></a>\r\n'
+        "## Phụ lục CRLF\r\n"
+        "Nội dung phụ lục CRLF.\r\n"
+        "## Phụ lục kế tiếp\r\n"
+        "Nội dung khác.\r\n"
+    )
+    with (bundle / "qcvn_boundary_2026.md").open("w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
+
+    engine = LegalKnowledgeEngine(registry_path=reg_path, corpus_dir=corpus)
+
+    # 1. Missing parent section 'muc-1' must NOT falsely match child heading '### 1.1'
+    assert engine.get_clause("qcvn_boundary_2026", "muc-1") is None
+
+    # 2. Existing parent section 'muc-4' ('## 4. ...') still matches and keeps child '### 4.1'
+    sec_4 = engine.get_clause("qcvn_boundary_2026", "muc-4")
+    assert sec_4 is not None
+    assert "Nội dung mục 4." in sec_4["content"]
+    assert "Nội dung 4.1." in sec_4["content"]
+    assert "Nội dung mục 5." not in sec_4["content"]
+
+    # 3. Top-level Khoản 'k1' must stop before sibling '2.'
+    k1 = engine.get_clause("qcvn_boundary_2026", "k1")
+    assert k1 is not None
+    assert "Khoản một độc lập." in k1["content"]
+    assert "Khoản hai độc lập." not in k1["content"]
+
+    # 4. Anchored top-level Khoản 'khoan-3' must keep '3.' and stop before sibling '4.'
+    k3 = engine.get_clause("qcvn_boundary_2026", "khoan-3")
+    assert k3 is not None
+    assert "Khoản ba có anchor." in k3["content"]
+    assert "Khoản bốn không anchor." not in k3["content"]
+
+    # 5. CRLF standalone anchor before its own heading captures heading + body and stops at next heading
+    pl = engine.get_clause("qcvn_boundary_2026", "phu-luc-crlf")
+    assert pl is not None
+    assert "Nội dung phụ lục CRLF." in pl["content"]
+    assert "Nội dung khác." not in pl["content"]

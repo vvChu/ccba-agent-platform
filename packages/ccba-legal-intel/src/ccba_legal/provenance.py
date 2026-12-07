@@ -138,27 +138,62 @@ def extract_pdf_data(pdf_path: Path) -> tuple[int, str]:
     return pages, text
 
 
+def _parse_article_id(raw: str) -> int | str | None:
+    """Parse ASCII article token (e.g. '1', '16a', '16đ') to int for plain numbers or lowercase str."""
+    m = re.fullmatch(r"([0-9]+)([a-zđ]?)", raw.strip().lower())
+    if not m:
+        return None
+    num = int(m.group(1))
+    suffix = m.group(2)
+    return f"{num}{suffix}" if suffix else num
+
+
+def _article_sort_key(item: int | str) -> tuple[int, str]:
+    """Deterministic natural sort key for mixed int/str article identifiers."""
+    if isinstance(item, int):
+        return (item, "")
+    m = re.match(r"^([0-9]+)(.*)$", item)
+    return (int(m.group(1)), m.group(2)) if m else (0, item)
+
+
 def check_structure_alignment(pdf_text: str, docx_paras: list[str]) -> dict[str, Any]:
     """Extracts articles/chapters from PDF & DOCX and calculates match parity."""
-    dieu_pattern = re.compile(r"^Điều\s+(\d+)\b", re.IGNORECASE)
-    docx_dieu_set = {int(m.group(1)) for p in docx_paras if (m := dieu_pattern.match(p))}
+    pdf_nfc = unicodedata.normalize("NFC", pdf_text)
+    docx_nfc = [unicodedata.normalize("NFC", p) for p in docx_paras]
 
-    pdf_dieu_matches = re.findall(r"(?:^|\n)\s*Điều\s+(\d+)\.\s*[A-ZÀ-Ỹ]", pdf_text)
-    pdf_dieu_set = {int(x) for x in pdf_dieu_matches if 1 <= int(x) <= 300}
+    dieu_pattern = re.compile(r"^Điều\s+([0-9]+[a-zđ]?)\b", re.IGNORECASE)
+    docx_dieu_set: set[int | str] = set()
+    for p in docx_nfc:
+        if m := dieu_pattern.match(p):
+            parsed = _parse_article_id(m.group(1))
+            if parsed is not None:
+                docx_dieu_set.add(parsed)
 
-    chapter_pattern = re.compile(r"(?:^|\n)\s*Chương\s+([IVXLCDM0-9]+)", re.IGNORECASE)
-    pdf_chapters = sorted(set(re.findall(chapter_pattern, pdf_text)))
-    docx_chapters = sorted(set(re.findall(chapter_pattern, "\n".join(docx_paras))))
+    pdf_dieu_matches = re.findall(
+        r"(?:^|\n)\s*Điều\s+([0-9]+[a-zđ]?)\.\s*[A-ZÀ-Ỹa-zà-ỹđĐ]", pdf_nfc, re.IGNORECASE
+    )
+    pdf_dieu_set: set[int | str] = set()
+    for raw_art in pdf_dieu_matches:
+        parsed = _parse_article_id(raw_art)
+        if parsed is None:
+            continue
+        num_val = parsed if isinstance(parsed, int) else _article_sort_key(parsed)[0]
+        if 1 <= num_val <= 300:
+            pdf_dieu_set.add(parsed)
 
-    pl_pattern = re.compile(r"(?:^|\n)\s*Phụ lục\s+([IVXLCDM0-9]+)", re.IGNORECASE)
-    pdf_pls = sorted(set(re.findall(pl_pattern, pdf_text)))
-    docx_pls = sorted(set(re.findall(pl_pattern, "\n".join(docx_paras))))
+    chapter_pattern = re.compile(r"(?:^|\n)\s*Chương\s+([IVXLCDM0-9]+)\b", re.IGNORECASE)
+    pdf_chapters = sorted({c.upper() for c in re.findall(chapter_pattern, pdf_nfc)})
+    docx_chapters = sorted({c.upper() for c in re.findall(chapter_pattern, "\n".join(docx_nfc))})
+
+    pl_pattern = re.compile(r"(?:^|\n)\s*Phụ lục\s+([IVXLCDM0-9]+)\b", re.IGNORECASE)
+    pdf_pls = sorted({p.upper() for p in re.findall(pl_pattern, pdf_nfc)})
+    docx_pls = sorted({p.upper() for p in re.findall(pl_pattern, "\n".join(docx_nfc))})
 
     return {
         "docx_dieu_count": len(docx_dieu_set),
         "pdf_dieu_count": len(pdf_dieu_set),
-        "missing_in_docx": sorted(pdf_dieu_set - docx_dieu_set),
-        "missing_in_pdf": sorted(docx_dieu_set - pdf_dieu_set),
+        "missing_in_docx": sorted(pdf_dieu_set - docx_dieu_set, key=_article_sort_key),
+        "missing_in_pdf": sorted(docx_dieu_set - pdf_dieu_set, key=_article_sort_key),
         "chapters_pdf": pdf_chapters,
         "chapters_docx": docx_chapters,
         "appendices_pdf": pdf_pls,
@@ -175,9 +210,10 @@ def compute_text_parity(pdf_text: str, docx_paras: list[str]) -> float:
 
     matched, total = 0, 0
     for p in docx_paras:
-        if len(p) >= 40:
+        p_nfc = unicodedata.normalize("NFC", p)
+        if len(p_nfc) >= 40:
             total += 1
-            if normalize_text(p[:50]) in clean_pdf:
+            if normalize_text(p_nfc[:50]) in clean_pdf:
                 matched += 1
     return (matched / total * 100.0) if total else 100.0
 
@@ -323,7 +359,7 @@ def compute_docx_to_markdown_parity(docx_paras: list[str], combined_md: str) -> 
 def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
     """Gate 11 Deep Seam: Verify 100% Verbatim Normative Parity between DOCX and Markdown bundle."""
     sources_dir = bundle_dir / "sources"
-    docx_files = list(sources_dir.glob("*.docx")) if sources_dir.exists() else []
+    docx_files = sorted(sources_dir.glob("*.docx")) if sources_dir.exists() else []
     if not docx_files:
         return {"status": "skipped", "message": "No DOCX asset found in sources/"}
 
@@ -332,7 +368,9 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
     except Exception as e:
         return {"status": "error", "error": f"Failed to parse DOCX: {e}"}
 
-    docx_paras_raw = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    docx_paras_raw = [
+        unicodedata.normalize("NFC", p.text.strip()) for p in doc.paragraphs if p.text.strip()
+    ]
     if not docx_paras_raw:
         return {"status": "skipped", "message": "DOCX has no non-empty paragraphs"}
 
@@ -388,7 +426,7 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
                     "VĂN BẢN QUY PHẠM PHÁP LUẬT",
                 )
                 or p_upper.startswith("CHƯƠNG ")
-                or re.match(r"^ĐIỀU\s+\d+", p_upper)
+                or re.match(r"^ĐIỀU\s+[0-9]+[A-ZĐ]?\b", p_upper)
             ):
                 is_end = True
             if is_end:
@@ -397,7 +435,7 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
             docx_paras.append(p_text)
 
     md_texts: list[str] = []
-    for md_f in bundle_dir.rglob("*.md"):
+    for md_f in sorted(bundle_dir.rglob("*.md")):
         if "sources" not in md_f.parts:
             try:
                 md_texts.append(md_f.read_text(encoding="utf-8"))
@@ -406,7 +444,7 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
 
     tables_dir = bundle_dir / "tables"
     if tables_dir.exists():
-        for csv_f in tables_dir.rglob("*.csv"):
+        for csv_f in sorted(tables_dir.rglob("*.csv")):
             try:
                 md_texts.append(csv_f.read_text(encoding="utf-8"))
             except Exception:
