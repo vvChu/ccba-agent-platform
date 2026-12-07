@@ -804,3 +804,180 @@ def test_upsert_rule_and_drop_guard_support_backtick_rule_format(
         "RULE-1.1"
     ]
     assert find_dropped_rules(content, content) == []
+
+
+def test_upsert_rule_rejects_unclosed_backtick_with_later_code_and_non_ascii_digits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject unclosed backtick even when inline code follows, reject non-ASCII digits, allow active prose mentioning [DEPRECATED]."""
+    target = tmp_path / "session_learnings.md"
+    target.write_text(
+        "# Spoke\n\n## 1. Domain One\n"
+        "- `RULE-1.1`: Base rule\n"
+        "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers in docs\n\n---\n",
+        encoding="utf-8",
+    )
+    tf = tmp_path / "rule.md"
+
+    def _run_upsert(rule_id: str, text: str) -> int:
+        tf.write_text(text, encoding="utf-8")
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "compact_session_learnings.py",
+                "--profile",
+                "generic-spoke",
+                "--file",
+                str(target),
+                "--upsert-rule",
+                rule_id,
+                "--text-file",
+                str(tf),
+            ],
+        )
+        return compact_main()
+
+    # 1. Unclosed backtick with another inline code span later on the same line MUST be rejected
+    assert _run_upsert("RULE-1.1", "- `RULE-1.1: Unclosed backtick touching `foo.py`\n") == 1
+
+    # 2. Non-ASCII Unicode digits in RULE-X.Y MUST be rejected
+    assert _run_upsert("RULE-١.٢", "- **RULE-١.٢**: Non-ASCII digits\n") == 1
+
+    # 3. Active rule mentioning [DEPRECATED] in its body text MUST still be upsertable
+    assert (
+        _run_upsert(
+            "RULE-1.10",
+            "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers cleanly\n",
+        )
+        == 0
+    )
+    assert "cleanly" in target.read_text(encoding="utf-8")
+
+    # 4. Unclosed bold '**' heading MUST be rejected symmetrically with unclosed backtick
+    assert _run_upsert("RULE-1.1", "- **RULE-1.1: Unclosed bold heading\n") == 1
+
+    # 5. In-place deprecated bullet rules MUST still be blocked unless --allow-deprecated-upsert
+    target.write_text(
+        "# Spoke\n\n## 1. Domain One\n"
+        "- **RULE-1.2 [DEPRECATED]**: Superseded by RULE-1.5\n"
+        "- `RULE-1.3`: [DEPRECATED] Old rule\n"
+        "- **RULE-1.4 [OLD M40]**: Archived rule\n\n---\n",
+        encoding="utf-8",
+    )
+    assert _run_upsert("RULE-1.2", "- **RULE-1.2**: Attempting silent overwrite\n") == 1
+    assert _run_upsert("RULE-1.3", "- `RULE-1.3`: Attempting silent overwrite\n") == 1
+    assert _run_upsert("RULE-1.4", "- **RULE-1.4**: Attempting silent overwrite\n") == 1
+
+
+def test_upsert_rule_blocks_tagged_deprecated_rules_after_colon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Block silent overwrite of tagged rules marked [DEPRECATED]/[OLD ...] after the colon."""
+    target = tmp_path / "session_learnings.md"
+    initial = (
+        "# Spoke\n\n## 1. Domain One\n"
+        "- **RULE-1.7 [ADR57]**: [DEPRECATED] Replaced by RULE-1.9\n"
+        "- **RULE-1.8 [ADR 0057]**:[DEPRECATED] Compact colon marker\n"
+        "- `RULE-1.9 [ADR57]`: [OLD M40] Archived\n"
+        "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers in docs\n\n---\n"
+    )
+    target.write_text(initial, encoding="utf-8")
+    tf = tmp_path / "rule.md"
+
+    def _run(rule_id: str, text: str, *, allow_deprecated: bool = False) -> int:
+        tf.write_text(text, encoding="utf-8")
+        argv = [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            rule_id,
+            "--text-file",
+            str(tf),
+        ]
+        if allow_deprecated:
+            argv.append("--allow-deprecated-upsert")
+        monkeypatch.setattr(sys, "argv", argv)
+        return compact_main()
+
+    assert _run("RULE-1.7", "- **RULE-1.7 [ADR57]**: Silent overwrite\n") == 1
+    assert _run("RULE-1.8", "- **RULE-1.8 [ADR 0057]**: Silent overwrite\n") == 1
+    assert _run("RULE-1.9", "- `RULE-1.9 [ADR57]`: Silent overwrite\n") == 1
+    assert target.read_text(encoding="utf-8") == initial
+
+    # Explicit override still allows intentional update
+    assert (
+        _run("RULE-1.7", "- **RULE-1.7 [ADR57]**: Intentionally revived\n", allow_deprecated=True)
+        == 0
+    )
+    assert "Intentionally revived" in target.read_text(encoding="utf-8")
+
+    # Active tagged rule mentioning [DEPRECATED] later in prose remains upsertable
+    assert _run("RULE-1.10", "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] cleanly\n") == 0
+
+
+def test_upsert_rule_handles_backtick_in_bold_tag_and_multi_tag_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Block deprecated bold rules with inline code in tag and preserve multi-tag active/deprecated rules."""
+    target = tmp_path / "session_learnings.md"
+    initial = (
+        "# Spoke\n\n## 1. Domain One\n"
+        "- **RULE-6.1 [Danh Xưng & `LEGACY_NATURAL_KEY_ALIASES`]**: [DEPRECATED] Replaced by RULE-6.3\n"
+        "- **RULE-1.11 [ADR57] [2026]**: [DEPRECATED] Multi-tag post-colon deprecated\n"
+        "- **RULE-1.12 [ADR57] [DEPRECATED]**: Multi-tag inline deprecated\n"
+        "- **RULE-1.13 [ADR57] [Hardened]**: Active multi-tag rule mentioning [DEPRECATED] in prose\n\n---\n"
+    )
+    target.write_text(initial, encoding="utf-8")
+    tf = tmp_path / "rule.md"
+
+    def _run(
+        rule_id: str, text: str, *, allow_deprecated: bool = False, domain: str | None = None
+    ) -> int:
+        tf.write_text(text, encoding="utf-8")
+        argv = [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            rule_id,
+            "--text-file",
+            str(tf),
+        ]
+        if domain is not None:
+            argv.extend(["--domain", domain])
+        if allow_deprecated:
+            argv.append("--allow-deprecated-upsert")
+        monkeypatch.setattr(sys, "argv", argv)
+        return compact_main()
+
+    # 1. Bold tag containing inline backticks (real template format) marked deprecated MUST be blocked
+    assert (
+        _run("RULE-6.1", "- **RULE-6.1 [Danh Xưng & `LEGACY_NATURAL_KEY_ALIASES`]**: Silent\n") == 1
+    )
+    assert _run("RULE-1.11", "- **RULE-1.11 [ADR57]**: Silent\n") == 1
+    assert _run("RULE-1.12", "- **RULE-1.12 [ADR57]**: Silent\n") == 1
+    assert target.read_text(encoding="utf-8") == initial
+
+    # 2. Multi-tag active rule MUST be tracked by find_dropped_rules and remain upsertable
+    assert "RULE-1.13" in find_dropped_rules(initial, "# Spoke\n")
+    assert _run("RULE-1.13", "- **RULE-1.13 [ADR57] [Hardened]**: Updated cleanly\n") == 0
+
+    # 3. Overriding a multi-tag deprecated rule with --allow-deprecated-upsert MUST replace in-place (no duplicate)
+    assert (
+        _run(
+            "RULE-1.11",
+            "- **RULE-1.11 [ADR57]**: Revived cleanly\n",
+            allow_deprecated=True,
+            domain="1",
+        )
+        == 0
+    )
+    updated = target.read_text(encoding="utf-8")
+    assert updated.count("RULE-1.11") == 1
+    assert "Revived cleanly" in updated

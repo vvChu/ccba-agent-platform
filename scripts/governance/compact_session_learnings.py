@@ -264,8 +264,12 @@ def verify_invariants(content: str, invariants: list[str] | None = None) -> list
     return [inv for inv in check_list if inv not in content]
 
 
-_RULE_OPEN = r"(?:\*\*|`(?=[^`\n]+`))"
-_ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-\d+\.\d+)(?![0-9.])\b")
+_BOLD_TAGS, _TICK_TAGS = r"(?:\s*\[[^\]*\n]+\])*", r"(?:\s*\[[^\]`\n]+\])*"
+_RULE_OPEN = (
+    rf"(?:\*\*(?=RULE-[0-9]+\.[0-9]+{_BOLD_TAGS}\*\*)|`(?=RULE-[0-9]+\.[0-9]+{_TICK_TAGS}`))"
+)
+_ACTIVE_RULE_RE = re.compile(rf"(?m)^\s*-\s+{_RULE_OPEN}(RULE-[0-9]+\.[0-9]+)(?![0-9.])\b")
+_DEP_MARKER = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
 _MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)\s]+)(\))")
 
 
@@ -292,13 +296,13 @@ def _rebase_archive_links(content: str, source_file: Path, archive_dir: Path) ->
     return _MD_LINK_RE.sub(_replace, content)
 
 
-def _is_rule_deprecated(rule: str, text: str) -> bool:
-    """Return True when rule is marked [DEPRECATED] or [OLD ...] on the same line."""
-    escaped = re.escape(rule)
-    token = rf"\b{escaped}(?![.\-\/][\w\d])\b"
-    marker = r"(?:[\[\(]DEPRECATED[\]\)]|\[OLD\s[^\]]*\])"
-    pattern = rf"(?m)(?:^|[^\n])*(?:{token}[^\n]*?{marker}|{marker}[^\n]*?{token})"
-    return bool(re.search(pattern, text, re.IGNORECASE))
+def _is_rule_deprecated(rule: str, text: str, line: str | None = None, pat: str = "") -> bool:
+    """Return True when rule is marked [DEPRECATED] or [OLD ...] in header or archive line."""
+    t, m = rf"\b{re.escape(rule)}(?![.\-\/][\w\d])\b", _DEP_MARKER
+    if line is not None:
+        hdr = re.match(rf"{pat}({_BOLD_TAGS}\*\*|{_TICK_TAGS}`)\s*:?\s*({m})?", line, re.I)
+        return bool(hdr and (hdr.group(2) or re.search(m, hdr.group(1), re.I)))
+    return bool(re.search(rf"(?m)(?:^|[^\n])*(?:{t}[^\n]*?{m}|{m}[^\n]*?{t})", text, re.I))
 
 
 def find_dropped_rules(original_content: str, target_content: str) -> list[str]:
@@ -511,7 +515,7 @@ def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) ->
     next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])
     dom_end = dom_m.end() + next_dom.start() if next_dom else len(norm_source)
     span = norm_source[dom_m.end() : dom_end]
-    rule_pat = re.compile(rf"(?m)^-\s+{_RULE_OPEN}RULE-{domain}\.\d+(?![0-9.])\b[^\n]*")
+    rule_pat = re.compile(rf"(?m)^-\s+{_RULE_OPEN}RULE-{domain}\.[0-9]+(?![0-9.])\b[^\n]*")
     last_m = None
     for m in rule_pat.finditer(span):
         last_m = m
@@ -538,7 +542,7 @@ def run_upsert_rule(
     allow_deprecated: bool = False,
 ) -> int:
     """Atomically upsert or insert a RULE-X.Y block with exact UTF-8 byte budget enforcement."""
-    if not re.fullmatch(r"RULE-\d+\.\d+", rule_id):
+    if not re.fullmatch(r"RULE-[0-9]+\.[0-9]+", rule_id):
         print(f"[Error] Invalid rule ID '{rule_id}' (expected RULE-X.Y).", file=sys.stderr)
         return 1
     if not file_path.is_file() or not text_file.is_file():
@@ -554,25 +558,25 @@ def run_upsert_rule(
     new_block = "\n".join(raw_lines)
     source_text, eol = _read_preserve_eol(file_path)
     norm_source = source_text.replace("\r\n", "\n")
-    if _is_rule_deprecated(rule_id, norm_source) and not allow_deprecated:
+    existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
+    hit = existing_m.group(0) if existing_m is not None else None
+    if not allow_deprecated and _is_rule_deprecated(rule_id, norm_source, hit, pat):
         print(
             f"[Error] Refusing upsert for deprecated {rule_id} (pass --allow-deprecated-upsert).",
             file=sys.stderr,
         )
         return 1
-
-    existing_m = re.search(rf"(?m){pat}[^\n]*", norm_source)
     if existing_m is not None:
         block_end = _find_indented_block_end(norm_source, existing_m.end())
         updated_norm = norm_source[: existing_m.start()] + new_block + norm_source[block_end:]
+    elif domain is None or not (1 <= domain <= 6):
+        print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
+        return 1
     else:
-        if domain is None or not (1 <= domain <= 6):
-            print("[Error] --domain (1..6) is required when inserting a new rule.", file=sys.stderr)
-            return 1
-        updated_norm = _insert_new_rule_in_domain(norm_source, domain, new_block)
-        if updated_norm is None:
+        if (inserted := _insert_new_rule_in_domain(norm_source, domain, new_block)) is None:
             print(f"[Error] Heading {domain} not found in {file_path}.", file=sys.stderr)
             return 1
+        updated_norm = inserted
 
     final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
     max_bytes = int(round(max_size_kb * 1024))
@@ -762,19 +766,16 @@ def main() -> int:
 
     args = _build_arg_parser().parse_args()
     target_file, target_archive, target_template, target_invariants = _resolve_profile_targets(args)
-    if (
-        mut_rc := _dispatch_mutation_modes(args, target_file, target_archive, target_invariants)
-    ) is not None:
+    mut_rc = _dispatch_mutation_modes(args, target_file, target_archive, target_invariants)
+    if mut_rc is not None:
         return mut_rc
 
     budget = args.max_size_kb if args.max_size_kb is not None else DEFAULT_MAX_SIZE_KB
     if args.check:
-        max_lines = (
-            args.max_lines
-            if args.max_lines is not None
-            else (DEFAULT_SPOKE_MAX_LINES if args.profile == "generic-spoke" else None)
-        )
-        return run_check(target_file, budget, target_invariants, max_lines=max_lines)
+        ml = args.max_lines
+        if ml is None and args.profile == "generic-spoke":
+            ml = DEFAULT_SPOKE_MAX_LINES
+        return run_check(target_file, budget, target_invariants, max_lines=ml)
     if args.compact:
         if args.profile == "generic-spoke":
             print(
@@ -783,14 +784,9 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        allowed_ids = [r for r in str(args.allow_rule_drop_ids).split(",") if r.strip()]
+        allowed = [r for r in str(args.allow_rule_drop_ids).split(",") if r.strip()]
         return run_compact(
-            target_file,
-            target_archive,
-            budget,
-            target_template,
-            target_invariants,
-            allowed_rule_drops=allowed_ids,
+            target_file, target_archive, budget, target_template, target_invariants, allowed
         )
     run_stats(target_file, budget)
     return 0
