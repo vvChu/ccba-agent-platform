@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ._peer_failover_signals import is_refusal_stop
 from ._peer_profiles import (
     _VERDICT_ALIASES,
     AUDIT_BASE_SYSTEM_PROMPT,
@@ -257,9 +258,11 @@ def is_max_turns_exhausted(
                 if isinstance(evt, dict) and evt.get("type") == "turn_ended":
                     if "max_turns_reached" in cleaned:
                         return True
-                    return evt.get("outcome") == "completed" and _is_preamble_only_chat_tail(
-                        p.parent / "chat_history.jsonl"
-                    )
+                    if evt.get("outcome") != "completed":
+                        return False
+                    if is_refusal_stop(session_id, session_root=root):
+                        return False
+                    return _is_preamble_only_chat_tail(p.parent / "chat_history.jsonl")
             if "max_turns_reached" in text:
                 return True
     except Exception:

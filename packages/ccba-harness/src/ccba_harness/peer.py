@@ -44,6 +44,7 @@ from ._peer_models import (
     extract_frontmatter, parse_envelope_from_md, parse_verdict_from_md, render_prompt_header,
     render_verdict_header, resolve_spoke_slug_from_path,
 )
+from ._peer_dedup import execute_grok_invoke
 from ._peer_sync import (
     PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues,
     infer_workspace_root_from_prompt, load_cache, mirror_worktree_peer_artifacts, save_cache,
@@ -614,29 +615,21 @@ def invoke_grok_cli(
     fork_session: bool | None = None,
     output_file: str | Path | None = None,
     workspace_root: Path | None = None,
+    force: bool = False,
 ) -> bool:
     """Invokes Grok CLI with Level-2 execution profile mapping and budget guardrails (ADR-0063 / ADR-0064)."""
-    eff_cwd = (
-        workspace_root.resolve()
-        if workspace_root is not None
-        else infer_workspace_root_from_prompt(prompt_path)
-    )
-    ctx = prepare_invoke_context(
+    return execute_grok_invoke(
         prompt_path,
         model,
         profile,
         tier,
         max_turns,
         timeout,
+        worktree,
         no_tools,
         resume_session_id,
         fork_session,
         output_file,
-        workspace_root=eff_cwd,
-    )
-    if ctx is None:
-        return False
-    target_out, opts, cands, primary_model = ctx
-    return _run_failover_with_mirror(
-        prompt_path, target_out, cands, primary_model, bool(model), opts, worktree, eff_cwd
+        workspace_root,
+        force,
     )

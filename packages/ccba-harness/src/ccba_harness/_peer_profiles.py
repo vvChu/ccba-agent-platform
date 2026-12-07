@@ -160,8 +160,13 @@ _TELEMETRY_OUTPUT_GUARD_PROMPT: str = (
 AUDIT_BASE_SYSTEM_PROMPT: str = (
     _AUDIT_HEADER_PROMPT
     + _FOUR_DEFECT_CLASSES_PROMPT
-    + "Within those 4 classes, keep prose and YAML consistent: set blocking: true when another review pass is genuinely required before proceeding (e.g., missing safe rollback/cutover steps, broken AuthZ/security boundaries, or contradicting a core plan invariant); "
-    "if a minor 1-3 line mechanical fix is safe to verify in PR code review without another plan pass, set blocking: false. "
+    + "Within those 4 classes, keep prose and YAML consistent: you MUST set blocking: true "
+    "(NEVER downgrade to blocking: false) for ANY security/AuthZ/guard bypass, secret/PII leak, "
+    "missing safe rollback/cutover step, self-contradictory spec/logic, or Class 1 logic/contract defect "
+    "that alters behaviour regardless of fix size; "
+    "only when a non-security, non-behavioural 1-3 line mechanical fix in any class "
+    "(e.g., removing an unused import, fixing a test-name/line anchor, or fixing a doc typo with no change in behaviour) "
+    "is safe to verify in PR code review without another plan pass may you set blocking: false. "
     + _TELEMETRY_OUTPUT_GUARD_PROMPT
     + BOUNDED_TOOL_BUDGET_PROMPT
 )

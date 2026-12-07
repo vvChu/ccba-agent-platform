@@ -45,6 +45,7 @@ class UpdatesFailureSignals(NamedTuple):
     message: str = ""
     wasted_tokens: int = 0
     wasted_cost_usd: float = 0.0
+    stop_reason: str = ""
 
 
 def _is_cloud_grok_model(model: str) -> bool:
@@ -250,6 +251,35 @@ def _is_quota_update(evt: dict[str, Any], msg: str) -> bool:
     )
 
 
+def _signals_from_turn_completed(
+    tc: dict[str, Any],
+    events: list[dict[str, Any]],
+    retrying_idx: int,
+    exhausted_retries: list[dict[str, Any]],
+    failed_retries: list[dict[str, Any]],
+    candidate: str,
+) -> UpdatesFailureSignals:
+    """Derive failure signals from a turn_completed event and adjacent retry context."""
+    w_tok, w_cost = _extract_wasted_usage(tc, candidate)
+    msg = _clean_error_message(tc)
+    tc_quota = _is_quota_update(tc, msg)
+    if (
+        not tc_quota
+        and (tc.get("stop_reason") == "cancelled" or tc.get("stopReason") == "cancelled")
+        and retrying_idx >= 0
+        and retrying_idx == len(events) - 2
+    ):
+        retry_msg = _clean_error_message(events[retrying_idx])
+        if _is_quota_update(events[retrying_idx], retry_msg):
+            return UpdatesFailureSignals(True, retry_msg, w_tok, w_cost)
+    if not msg and tc_quota and exhausted_retries:
+        msg = _clean_error_message(exhausted_retries[-1])
+    elif not msg and failed_retries:
+        msg = _clean_error_message(failed_retries[-1])
+    sr = str(tc.get("stop_reason") or tc.get("stopReason") or "").strip().lower()
+    return UpdatesFailureSignals(tc_quota, msg, w_tok, w_cost, stop_reason=sr)
+
+
 def _signals_from_turn_events(
     events: list[dict[str, Any]], *, candidate: str = ""
 ) -> UpdatesFailureSignals:
@@ -271,24 +301,9 @@ def _signals_from_turn_events(
         ):
             legacy_evts.append(evt)
     if turn_completed:
-        tc = turn_completed[-1]
-        w_tok, w_cost = _extract_wasted_usage(tc, candidate)
-        msg = _clean_error_message(tc)
-        tc_quota = _is_quota_update(tc, msg)
-        if (
-            not tc_quota
-            and (tc.get("stop_reason") == "cancelled" or tc.get("stopReason") == "cancelled")
-            and retrying_idx >= 0
-            and retrying_idx == len(events) - 2
-        ):
-            retry_msg = _clean_error_message(events[retrying_idx])
-            if _is_quota_update(events[retrying_idx], retry_msg):
-                return UpdatesFailureSignals(True, retry_msg, w_tok, w_cost)
-        if not msg and tc_quota and exhausted_retries:
-            msg = _clean_error_message(exhausted_retries[-1])
-        elif not msg and failed_retries:
-            msg = _clean_error_message(failed_retries[-1])
-        return UpdatesFailureSignals(tc_quota, msg, w_tok, w_cost)
+        return _signals_from_turn_completed(
+            turn_completed[-1], events, retrying_idx, exhausted_retries, failed_retries, candidate
+        )
     fallback_evts = (
         exhausted_retries
         or failed_retries
@@ -314,6 +329,13 @@ def _extract_updates_failure_signals(
     if not events:
         return UpdatesFailureSignals()
     return _signals_from_turn_events(_slice_current_turn(events), candidate=candidate)
+
+
+def is_refusal_stop(session_id: str, session_root: Path | None = None) -> bool:
+    """Return True when the current turn in updates.jsonl ended with stop_reason='refusal'."""
+    if not session_id:
+        return False
+    return _extract_updates_failure_signals(session_id, session_root).stop_reason == "refusal"
 
 
 def has_terminal_quota_retry(
@@ -362,6 +384,15 @@ def _extract_stdout_json_quota(stdout_text: str) -> str | None:
     return None
 
 
+def _format_sandbox_proxy_blocked_msg(snippet: str) -> str:
+    """Format concise SANDBOX_PROXY_BLOCKED diagnostic message."""
+    guidance = (
+        "Sandbox HTTP_PROXY blocked loopback gateway (:8045/:8090); "
+        "allow unsandboxed ccba-harness peer-* in Antigravity Permissions."
+    )
+    return f"{snippet or 'HTTP 400/403'} — {guidance}"[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+
+
 def classify_dispatch_failure(
     stderr_text: str,
     stdout_text: str,
@@ -401,12 +432,11 @@ def classify_dispatch_failure(
     )
     snippet = " ".join(primary_err.split())[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     if _is_sandbox_proxy_blocked(candidate, stderr_text, stdout_text, eff, env=env):
-        guidance = (
-            "Sandbox HTTP_PROXY blocked loopback gateway (:8045/:8090); "
-            "allow unsandboxed ccba-harness peer-* in Antigravity Permissions."
-        )
-        msg = f"{snippet or 'HTTP 400/403'} — {guidance}"
-        return "SANDBOX_PROXY_BLOCKED", msg[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+        return "SANDBOX_PROXY_BLOCKED", _format_sandbox_proxy_blocked_msg(snippet)
+    if eff.stop_reason == "refusal":
+        return "MODEL_REFUSAL", (eff.message or "stop_reason=refusal")[
+            :DEFAULT_ERROR_SNIPPET_MAX_CHARS
+        ]
     if timed_out:
         return "TIMEOUT", snippet or "subprocess timed out"
     if returncode not in (None, 0):
