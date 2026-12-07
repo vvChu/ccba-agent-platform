@@ -275,3 +275,45 @@ async def test_async_client_chat_fast_fails_when_circuit_breaker_open():
         with pytest.raises(CircuitBreakerOpenError):
             await client.chat("should fast fail async")
         mock_create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_async_client_half_open_probe_failure_does_not_retry_through_open_breaker():
+    """HALF_OPEN probe failure in AsyncAIClient must trip OPEN and stop retrying before sleep."""
+    import time
+
+    from openai import APIConnectionError
+
+    from ccba_ai.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError, CircuitState
+    from ccba_ai.fallback import TieredFallbackRouter
+
+    cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0.02)
+    cb.record_failure()
+    assert cb.state == CircuitState.OPEN
+    time.sleep(0.03)
+
+    router = TieredFallbackRouter(enable_fallback=False, mock_mode=False)
+    client = AsyncAIClient(
+        base_url="http://test-gateway/v1",
+        api_key="mock-key",
+        max_retries=2,
+        retry_delay=0.01,
+        circuit_breaker=cb,
+        fallback_router=router,
+        mock_mode=False,
+    )
+
+    with (
+        patch.object(
+            client._client.chat.completions,
+            "create",
+            new_callable=AsyncMock,
+            side_effect=APIConnectionError(request=MagicMock()),
+        ) as mock_create,
+        patch("ccba_ai.client.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+    ):
+        with pytest.raises(CircuitBreakerOpenError):
+            await client.chat("half-open probe async")
+        assert mock_create.call_count == 1
+        mock_sleep.assert_not_called()
+        assert cb.state == CircuitState.OPEN
