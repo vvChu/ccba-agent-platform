@@ -10,8 +10,10 @@ Provides automatic cascade routing across 5 tiers:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterator
 from enum import Enum
 from typing import Any
@@ -178,6 +180,7 @@ class TieredFallbackRouter:
         )
         self._sync_clients: dict[str, Any] = {}
         self._async_clients: dict[str, Any] = {}
+        self._client_lock = threading.Lock()
 
     def get_tier2_config(self) -> dict[str, str] | None:
         """Discover available Cloud Direct provider configuration from environment."""
@@ -223,7 +226,9 @@ class TieredFallbackRouter:
         is not supported; simply don't set it).
         """
         if self.agy_provider is None:
-            self.agy_provider = AntigravityCLIProvider()
+            with self._client_lock:
+                if self.agy_provider is None:
+                    self.agy_provider = AntigravityCLIProvider()
         return self.agy_provider
 
     def _get_copilot_provider(self) -> CopilotCLIProvider | None:
@@ -232,16 +237,23 @@ class TieredFallbackRouter:
         Returns None if explicitly disabled.
         """
         if self.copilot_provider is None:
-            self.copilot_provider = CopilotCLIProvider()
+            with self._client_lock:
+                if self.copilot_provider is None:
+                    self.copilot_provider = CopilotCLIProvider()
         return self.copilot_provider
 
     def get_tier4_ollama_config(self) -> dict[str, str] | None:
         """Discover Local Ollama daemon configuration."""
-        ollama_url = os.environ.get("OLLAMA_URL") or os.environ.get("OLLAMA_HOST")
-        if not ollama_url:
+        raw_url = (os.environ.get("OLLAMA_URL") or "").strip() or (
+            os.environ.get("OLLAMA_HOST") or ""
+        ).strip()
+        if not raw_url:
             ollama_url = "http://127.0.0.1:11434/v1"
-        elif not ollama_url.endswith("/v1"):
-            ollama_url = f"{ollama_url.rstrip('/')}/v1"
+        else:
+            if not raw_url.startswith(("http://", "https://")):
+                raw_url = f"http://{raw_url}"
+            stripped = raw_url.rstrip("/")
+            ollama_url = stripped if stripped.endswith("/v1") else f"{stripped}/v1"
 
         cfg: dict[str, str] = {}
         cfg["provider"] = "ollama"
@@ -250,6 +262,16 @@ class TieredFallbackRouter:
         cfg["default_model"] = os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
         return cfg
 
+    @staticmethod
+    def _build_client_cache_key(
+        tier: TierType, timeout: float, provider_cfg: dict[str, str] | None
+    ) -> str:
+        """Build client cache key incorporating endpoint, timeout, and hashed secret."""
+        endpoint = provider_cfg.get("endpoint", "") if provider_cfg else ""
+        secret = provider_cfg.get("secret", "") if provider_cfg else ""
+        secret_fp = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16] if secret else ""
+        return f"{tier.value}_{endpoint}_{timeout}_{secret_fp}"
+
     def get_sync_client(
         self, tier: TierType, timeout: float = 30.0, provider_cfg: dict[str, str] | None = None
     ) -> Any:
@@ -257,16 +279,15 @@ class TieredFallbackRouter:
         if tier == TierType.TIER5_MOCK:
             return self.mock_provider.sync_client
 
-        endpoint = provider_cfg.get("endpoint", "") if provider_cfg else ""
-        cache_key = f"{tier.value}_{endpoint}_{timeout}"
-        if cache_key not in self._sync_clients:
-            if provider_cfg:
+        cache_key = self._build_client_cache_key(tier, timeout, provider_cfg)
+        with self._client_lock:
+            if cache_key not in self._sync_clients and provider_cfg:
                 self._sync_clients[cache_key] = OpenAI(
                     base_url=provider_cfg["endpoint"],
                     api_key=provider_cfg["secret"],
                     timeout=timeout,
                 )
-        return self._sync_clients.get(cache_key)
+            return self._sync_clients.get(cache_key)
 
     def get_async_client(
         self, tier: TierType, timeout: float = 30.0, provider_cfg: dict[str, str] | None = None
@@ -275,16 +296,15 @@ class TieredFallbackRouter:
         if tier == TierType.TIER5_MOCK:
             return self.mock_provider.async_client
 
-        endpoint = provider_cfg.get("endpoint", "") if provider_cfg else ""
-        cache_key = f"{tier.value}_{endpoint}_{timeout}"
-        if cache_key not in self._async_clients:
-            if provider_cfg:
+        cache_key = self._build_client_cache_key(tier, timeout, provider_cfg)
+        with self._client_lock:
+            if cache_key not in self._async_clients and provider_cfg:
                 self._async_clients[cache_key] = AsyncOpenAI(
                     base_url=provider_cfg["endpoint"],
                     api_key=provider_cfg["secret"],
                     timeout=timeout,
                 )
-        return self._async_clients.get(cache_key)
+            return self._async_clients.get(cache_key)
 
     def is_tier_failover_exception(self, exc: Exception) -> bool:
         """Check whether caught exception triggers fallback to subsequent tier."""

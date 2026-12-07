@@ -123,3 +123,58 @@ def test_circuit_breaker_open_error_json_structure() -> None:
     assert payload["message"] == "Gateway unreachable"
     assert payload["recovery_suggestion"] == "Check VPN"
     assert payload["extra"]["failures"] == 3
+
+
+def test_circuit_breaker_half_open_allows_single_probe_under_concurrency() -> None:
+    """Verify HALF_OPEN admits exactly one trial probe request instead of a thundering herd."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0.03)
+    cb.record_failure()
+    assert cb.state == CircuitState.OPEN
+    time.sleep(0.04)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: cb.allow_request(), range(16)))
+
+    assert results.count(True) == 1
+    assert cb.state == CircuitState.HALF_OPEN
+
+    # Subsequent calls while probe is in flight must also be rejected
+    assert cb.allow_request() is False
+    with pytest.raises(CircuitBreakerOpenError):
+        cb.check_allowed()
+
+    # Completing probe releases gate
+    cb.record_success()
+    assert cb.state == CircuitState.CLOSED
+    assert cb.allow_request() is True
+
+
+def test_circuit_breaker_half_open_abandoned_probe_recovers_after_timeout() -> None:
+    """Verify an abandoned HALF_OPEN probe does not permanently deadlock the breaker."""
+    cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0.03)
+    cb.record_failure()
+    time.sleep(0.04)
+
+    assert cb.allow_request() is True
+    assert cb.allow_request() is False  # probe in flight
+    # Simulate caller crashing without calling record_success/record_failure
+    time.sleep(0.04)
+    assert cb.allow_request() is True
+
+
+def test_circuit_breaker_cooldown_immune_to_wall_clock_jump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify backward wall-clock jump (NTP) does not stall cooldown recovery."""
+    cb = CircuitBreaker(failure_threshold=1, recovery_timeout=0.03)
+    cb.record_failure()
+    assert cb.state == CircuitState.OPEN
+
+    # Simulate wall clock jumping backwards by 1 hour
+    past = time.time() - 3600.0
+    monkeypatch.setattr("ccba_ai.circuit_breaker.time.time", lambda: past)
+    time.sleep(0.04)
+    assert cb.allow_request() is True
+    assert cb.state == CircuitState.HALF_OPEN
