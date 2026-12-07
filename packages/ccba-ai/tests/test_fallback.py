@@ -448,3 +448,66 @@ def test_is_tier_failover_exception_status_codes():
         resp_5xx = httpx.Response(code, request=req, text=f'{{"error": "Server Error {code}"}}')
         exc_5xx = openai.APIStatusError(message=f"error_{code}", response=resp_5xx, body={})
         assert router.is_tier_failover_exception(exc_5xx) is True
+
+
+def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -> None:
+    """Verify OLLAMA_URL/OLLAMA_HOST normalization prevents /v1/v1 and missing http:// scheme."""
+    router = TieredFallbackRouter()
+
+    with patch.dict("os.environ", {"OLLAMA_URL": "http://127.0.0.1:11434/v1/"}, clear=False):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
+
+    with patch.dict(
+        "os.environ", {"OLLAMA_URL": "", "OLLAMA_HOST": "127.0.0.1:11434"}, clear=False
+    ):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
+
+    with patch.dict("os.environ", {"OLLAMA_URL": "   ", "OLLAMA_HOST": ""}, clear=False):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
+
+    with patch.dict(
+        "os.environ",
+        {"OLLAMA_URL": "HTTP://127.0.0.1:11434/v1/", "OLLAMA_MODEL": "   "},
+        clear=False,
+    ):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "HTTP://127.0.0.1:11434/v1"
+        assert cfg["default_model"] == "qwen2.5-coder:7b"
+
+    with patch.dict(
+        "os.environ",
+        {"GEMINI_API_KEY": "gk-test", "GEMINI_BASE_URL": "  "},
+        clear=False,
+    ):
+        cfg2 = router.get_tier2_config()
+        assert cfg2 is not None
+        assert cfg2["endpoint"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+def test_client_cache_respects_rotated_secret_key() -> None:
+    """Verify rotating API secret returns a fresh client instead of reusing revoked key."""
+    router = TieredFallbackRouter()
+    cfg_old = {
+        "provider": "gemini",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "secret": "old-revoked-key",
+        "default_model": "gemini-2.5-flash",
+    }
+    cfg_new = {**cfg_old, "secret": "new-rotated-key"}
+
+    c_old = router.get_sync_client(TierType.TIER2_CLOUD, timeout=30.0, provider_cfg=cfg_old)
+    c_new = router.get_sync_client(TierType.TIER2_CLOUD, timeout=30.0, provider_cfg=cfg_new)
+    assert c_old is not c_new
+    assert c_new.api_key == "new-rotated-key"
+
+    ac_old = router.get_async_client(TierType.TIER2_CLOUD, timeout=30.0, provider_cfg=cfg_old)
+    ac_new = router.get_async_client(TierType.TIER2_CLOUD, timeout=30.0, provider_cfg=cfg_new)
+    assert ac_old is not ac_new
+    assert ac_new.api_key == "new-rotated-key"
