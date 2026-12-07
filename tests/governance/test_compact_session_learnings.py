@@ -868,3 +868,52 @@ def test_upsert_rule_rejects_unclosed_backtick_with_later_code_and_non_ascii_dig
     assert _run_upsert("RULE-1.2", "- **RULE-1.2**: Attempting silent overwrite\n") == 1
     assert _run_upsert("RULE-1.3", "- `RULE-1.3`: Attempting silent overwrite\n") == 1
     assert _run_upsert("RULE-1.4", "- **RULE-1.4**: Attempting silent overwrite\n") == 1
+
+
+def test_upsert_rule_blocks_tagged_deprecated_rules_after_colon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Block silent overwrite of tagged rules marked [DEPRECATED]/[OLD ...] after the colon."""
+    target = tmp_path / "session_learnings.md"
+    initial = (
+        "# Spoke\n\n## 1. Domain One\n"
+        "- **RULE-1.7 [ADR57]**: [DEPRECATED] Replaced by RULE-1.9\n"
+        "- **RULE-1.8 [ADR 0057]**:[DEPRECATED] Compact colon marker\n"
+        "- `RULE-1.9 [ADR57]`: [OLD M40] Archived\n"
+        "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] legacy markers in docs\n\n---\n"
+    )
+    target.write_text(initial, encoding="utf-8")
+    tf = tmp_path / "rule.md"
+
+    def _run(rule_id: str, text: str, *, allow_deprecated: bool = False) -> int:
+        tf.write_text(text, encoding="utf-8")
+        argv = [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            rule_id,
+            "--text-file",
+            str(tf),
+        ]
+        if allow_deprecated:
+            argv.append("--allow-deprecated-upsert")
+        monkeypatch.setattr(sys, "argv", argv)
+        return compact_main()
+
+    assert _run("RULE-1.7", "- **RULE-1.7 [ADR57]**: Silent overwrite\n") == 1
+    assert _run("RULE-1.8", "- **RULE-1.8 [ADR 0057]**: Silent overwrite\n") == 1
+    assert _run("RULE-1.9", "- `RULE-1.9 [ADR57]`: Silent overwrite\n") == 1
+    assert target.read_text(encoding="utf-8") == initial
+
+    # Explicit override still allows intentional update
+    assert (
+        _run("RULE-1.7", "- **RULE-1.7 [ADR57]**: Intentionally revived\n", allow_deprecated=True)
+        == 0
+    )
+    assert "Intentionally revived" in target.read_text(encoding="utf-8")
+
+    # Active tagged rule mentioning [DEPRECATED] later in prose remains upsertable
+    assert _run("RULE-1.10", "- **RULE-1.10 [Guard]**: Detects [DEPRECATED] cleanly\n") == 0

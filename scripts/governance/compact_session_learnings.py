@@ -295,9 +295,9 @@ def _rebase_archive_links(content: str, source_file: Path, archive_dir: Path) ->
 
 def _is_rule_deprecated(rule: str, text: str, line: str | None = None, pat: str = "") -> bool:
     """Return True when rule is marked [DEPRECATED] or [OLD ...] in header or archive line."""
-    if line is not None:
-        return bool(re.match(rf"{pat}\s*(?:\*\*|`)?\s*:?\s*{_DEP_MARKER}", line, re.I))
     t, m = rf"\b{re.escape(rule)}(?![.\-\/][\w\d])\b", _DEP_MARKER
+    if line is not None:
+        return bool(re.match(rf"{pat}(?:\s*\[[^\]*`\n]+\])?\s*(?:\*\*|`)?\s*:?\s*{m}", line, re.I))
     return bool(re.search(rf"(?m)(?:^|[^\n])*(?:{t}[^\n]*?{m}|{m}[^\n]*?{t})", text, re.I))
 
 
