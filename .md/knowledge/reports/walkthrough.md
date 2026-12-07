@@ -1,5 +1,33 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Tách Circular Import `cdp.py`, Vá `ccba-maskara` `env-secret` & Bổ Sung `.env.example` (`PR #1017`)
-## `fix(legal-intel,maskara)`: Gỡ Import Vòng Tròn `cdp.py` $\leftrightarrow$ `crawler.__init__`, Escape Login JS, Vá False-Positive Newline/Angle-Placeholder Trong `ccba-maskara` & Đồng Bộ `verify-ccba-maskara`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Adversarial Edge-Case Audit 5 Core Seams (`PR #1021`–`#1025`)
+## `fix(legal-intel,ccba-ai,mdconverter,governance,validation)`: Vá 5 Core Seams (Unicode/NFC/Slicing, Concurrency/Monotonic Cooldown, CWE-22/Multiprocessing Cache, Upsert/Deprecation Regex & API Slug/ASCII Guards)
+
+> **Pull Requests Đã Hợp Nhất (`2026-12-07`):**
+> - [#1021](https://github.com/vvChu/ccba-agent-platform/pull/1021) (`3cdf3587`, `--squash`, branch `fix/legal-intel-vietnamese-unicode-slicing` @ `78d8b76d` đã xóa)
+> - [#1022](https://github.com/vvChu/ccba-agent-platform/pull/1022) (`ca21b0e4`, `--merge` theo `RULE-2.21` cho `verify-ccba-ai/SKILL.md`, `sync_commit` `84aadc9d`, branch `fix/ccba-ai-circuit-breaker-and-fallback-concurrency` @ `9b4ed943` đã xóa)
+> - [#1023](https://github.com/vvChu/ccba-agent-platform/pull/1023) (`223d3c26`, `--merge` theo `RULE-2.21` cho `verify-ccba-mdconverter/SKILL.md`, `sync_commit` `8910d481`, branch `fix/mdconverter-cache-concurrency-and-coherency` @ `67e4330b` đã xóa)
+> - [#1024](https://github.com/vvChu/ccba-agent-platform/pull/1024) (`b9c653d2`, `--squash`, branch `fix/governance-upsert-rule-backtick-and-deprecation-guard` @ `833f0cd6` đã xóa)
+> - [#1025](https://github.com/vvChu/ccba-agent-platform/pull/1025) (`8b91f8ac`, `--squash`, branch `fix/validation-audit-pr-comments-ascii-digits-and-slug` @ `96d00c01` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage` (`#1021`–`#1023` `ONE_WAY_DOOR`, `#1024`–`#1025` `PAVED_ROAD`) Exit `0`; `audit_pr_comments.py` Exit `0` trên cả `5/5` PR (`CodeRabbit SKIPPED`)
+>
+> **Trạng thái kiểm chứng:** ✅ **5/5 PRs MERGED (`#1021`–`#1025`), `sync_commit` (`84aadc9d`, `8910d481`) reachable (`git cat-file -e` Exit `0`), `run_verify_ai.py` (`6/6`) & `run_verify_mdconverter.py` (`6/6`) PASS, `verify-patch --preset skill` (`4/4`) PASS, TRIHT Cổng 0.1–0.3 PASS (`12/12` packages + `665 passed, 1 skipped` pre-merge & `668 passed, 1 skipped` post-merge root-tests), `8/8` GitHub Actions CI PASS x5 (`Py 3.10/3.11/3.12`), POST-MERGE `compile_catalog.py --check` `[OK]`**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1021`–`#1025`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Legal Intel Unicode & Slicing (`#1021`)** | [`engine.py`](../../../packages/ccba-legal-intel/src/ccba_legal/engine.py), [`provenance.py`](../../../packages/ccba-legal-intel/src/ccba_legal/provenance.py), [`test_legal_knowledge_engine.py`](../../../packages/ccba-legal-intel/tests/test_legal_knowledge_engine.py), [`test_provenance.py`](../../../packages/ccba-legal-intel/tests/test_provenance.py) | Chuẩn hóa NFC trước khi cắt chuỗi/so khớp (`compute_text_parity` & `_load_bundle`), hỗ trợ `đ`/`Đ`, heading IN HOA, điểm sửa đổi nhiều ký tự (`d1)`), thay ngưỡng cứng `10 < sm.start()` bằng `first_line_end + 1`, chặn `muc-1` khớp nhầm `1.1` (`(?!\.[0-9])\b`), và thêm stop khoản đồng cấp trong `_slice_fallback_anchor`. | `ccba-legal-intel` suite & `8/8` CI PASS |
+| **2. AI Gateway Concurrency & Fallback (`#1022`)** | [`circuit_breaker.py`](../../../packages/ccba-ai/src/ccba_ai/circuit_breaker.py), [`fallback.py`](../../../packages/ccba-ai/src/ccba_ai/fallback.py), [`test_circuit_breaker.py`](../../../packages/ccba-ai/tests/test_circuit_breaker.py), [`test_fallback.py`](../../../packages/ccba-ai/tests/test_fallback.py), [`verify-ccba-ai/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/SKILL.md) | Khóa `threading.Lock` toàn bộ state transitions + `last_state_change`, dùng `time.monotonic()` và single-probe `HALF_OPEN` có timeout phục hồi; băm SHA-256 credential vào client cache key, khóa `_client_lock`, chuẩn hóa scheme `OLLAMA_URL` không phân biệt hoa/thường và fallback env khoảng trắng; đồng bộ `covered_sha256` (LF). | `run_verify_ai.py` (`6/6`), `ccba-ai` suite & `8/8` CI PASS |
+| **3. MDConverter Cache Concurrency & CWE-22 (`#1023`)** | [`cache.py`](../../../packages/mdconverter/src/mdconverter/core/cache.py), [`test_cache.py`](../../../packages/mdconverter/tests/test_cache.py), [`verify-ccba-mdconverter/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-mdconverter/SKILL.md) | Thêm `_lock_depth` tránh reentrant deadlock & fail-closed khi `FileMutexLock` timeout, thay `.update()` bằng nạp mới `_load_index()` chống hồi sinh bản ghi đã xóa, rollback file + index khi `_save_index()` lỗi, khóa CWE-22 via `_resolve_safe_cache_file`, bắt `UnicodeDecodeError`, thêm test `multiprocessing` `spawn` 4 tiến trình; đồng bộ `covered_sha256` (LF). | `run_verify_mdconverter.py` (`6/6`), `mdconverter` suite & `8/8` CI PASS |
+| **4. Governance Upsert & Deprecation Guard (`#1024`)** | [`compact_session_learnings.py`](../../../scripts/governance/compact_session_learnings.py), [`test_compact_session_learnings.py`](../../../tests/governance/test_compact_session_learnings.py) | Siết đối xứng `_RULE_OPEN` (`_BOLD_TAGS`/`_TICK_TAGS`) hỗ trợ nhiều tag ngoặc vuông và chữ số ASCII `[0-9]+`, sửa `_is_rule_deprecated` kiểm tra marker ngay tại header/sau `:` (kể cả tag chứa backtick), giữ `796 <= 800` LOC. | `test_compact_session_learnings.py` & `8/8` CI PASS |
+| **5. PR Audit Guards & Release Skill (`#1025`)** | [`audit_pr_comments.py`](../../../scripts/validation/audit_pr_comments.py), [`test_audit_pr_comments.py`](../../../scripts/tests/test_audit_pr_comments.py), [`ccba-release-feature/SKILL.md`](../../../.agents/skills/ccba-release-feature/SKILL.md#L91) | Ép `isascii() and isdigit()`, chuẩn hóa `_REPO_PATTERN` ASCII & chặn `.`/`..` ở cả CLI lẫn Python API (`get_current_pr_number`, `fetch_*`, `audit_pull_request`), chặn `bool` ở `pr_number`; kiểm chứng chốt chặn worktree không `--delete-branch` đã khóa trên `main` (`PR #1020`). | `test_audit_pr_comments.py` & `8/8` CI PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Tách Circular Import `cdp.py`, Vá `ccba-maskara` `env-secret` & Bổ Sung `.env.example` (`PR #1017`)
+### `fix(legal-intel,maskara)`: Gỡ Import Vòng Tròn `cdp.py` $\leftrightarrow$ `crawler.__init__`, Escape Login JS, Vá False-Positive Newline/Angle-Placeholder Trong `ccba-maskara` & Đồng Bộ `verify-ccba-maskara`
 
 > **Pull Request Đã Hợp Nhất:** [#1017](https://github.com/vvChu/ccba-agent-platform/pull/1017) (`077ed603`, `--merge` bảo toàn lịch sử theo `RULE-2.21` cho `verify-ccba-maskara/SKILL.md`, hợp nhất `2026-12-06`) | **Branch:** `fix/legal-cdp-import-and-env-docs` (`7ea9dca0`) | **Base:** `5e0168cc`
 >
