@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-08`  
 > **Baseline:** `main @ 9054437b` (sau `PR #1033`)  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/governance/compile_catalog.py --in markdown --out json --json` $\rightarrow$ `status: "NO_MATCH"`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ mở rộng trực tiếp Public Seam `ccba_harness.peer` (`PeerPromptEnvelope`), không tạo utility/silo mới.  
-> **Trạng thái:** `IN_PR`  
+> **Trạng thái:** `COMPLETED (PR #1034, main @ 2c2d0226)`  
 > **Báo cáo Peer Audit (`gemini-4-carbon-high [FALLBACK]` — `grok-4.7` cooldown `subscription:free-usage-exhausted`, `claude-opus-5-5-high` `429 Gateway Scheduling Limited`):**
 > - **Pre-Impl Plan Pass 1 (`audit_plan`):** `f6d005f3-9476-4e14-af6d-fcc0608e13ae` · Verdict: **`APPROVE_WITH_CONDITIONS`**, Risk Score: **`2`**, Blocking: **`1`** (`COND-01`), Advisory: **`2`** (`COND-02`, `COND-03`) + `COND-SAME-FAMILY-REVIEW` · `636,180` tokens, `313.06s`, `\$0.4261`
 > - **Pre-Impl Plan Pass 2 (`signoff_diff`, `--fork-session`):** `c185a8d7-aace-45c1-9628-2170c20b0027` · Verdict: **`APPROVE_PLAN`**, Risk Score: **`1`**, Blocking: **`0`** · `240,599` tokens, `33.08s`, `\$0.1121`
