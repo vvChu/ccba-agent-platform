@@ -441,3 +441,388 @@ def test_verify_post_impl_rejects_naive_and_future_timestamps(tmp_path: Path) ->
             encoding="utf-8",
         )
         assert verify_post_impl_review_evidence(pe_dir, since_epoch=1.0)["valid"] is expected
+
+
+def test_verify_post_impl_accepts_forked_signoff_chain_from_code_review(tmp_path: Path) -> None:
+    """Accept valid 3-pass code_review -> signoff_diff chains, verify/review aliases, and REJECT roots."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    since_epoch = 1796299200.0  # 2026-12-03T12:00:00+00:00
+    pe1 = tmp_path / "chain3"
+    pe1.mkdir()
+    _write_pe_pair(
+        pe1,
+        "r1",
+        "req-r1",
+        profile="code_review",
+        request_type="review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-1",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:05:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe1,
+        "r2",
+        "req-r2",
+        profile="signoff_diff",
+        request_type="review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-2",
+        prompt_ts="2026-12-03T12:06:00+00:00",
+        verdict_ts="2026-12-03T12:10:00+00:00",
+        resume_session_id="sess-1",
+    )
+    _write_pe_pair(
+        pe1,
+        "r3",
+        "req-r3",
+        profile="signoff_diff",
+        request_type="review",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-3",
+        prompt_ts="2026-12-03T12:11:00+00:00",
+        verdict_ts="2026-12-03T12:15:00+00:00",
+        resume_session_id="sess-2",
+    )
+    res1 = verify_post_impl_review_evidence(pe1, since_epoch=since_epoch)
+    assert res1["valid"] is True
+    assert res1["session_id"] == "sess-3"
+    assert res1["matched_file"] == "grok_r3.md"
+
+    # Blank profile with request_type='verify' (from _REQUEST_TYPE_ALIASES['signoff_diff']) + REJECT root
+    for idx, req_t in enumerate(("verify", "review"), start=1):
+        pe2 = tmp_path / f"alias_{idx}"
+        pe2.mkdir()
+        _write_pe_pair(
+            pe2,
+            "root",
+            f"req-root-{idx}",
+            profile="arch_audit",
+            request_type="review",
+            verdict="REJECT",
+            blocking=True,
+            session_id=f"sess-root-{idx}",
+            prompt_ts="2026-12-03T12:01:00+00:00",
+            verdict_ts="2026-12-03T12:05:00+00:00",
+            resume_session_id="new",
+        )
+        _write_pe_pair(
+            pe2,
+            "leaf",
+            f"req-leaf-{idx}",
+            profile=None,
+            request_type=req_t,
+            verdict="FINAL_ACCEPT",
+            blocking=False,
+            session_id=f"sess-leaf-{idx}",
+            prompt_ts="2026-12-03T12:06:00+00:00",
+            verdict_ts="2026-12-03T12:10:00+00:00",
+            resume_session_id=f"sess-root-{idx}",
+        )
+        res2 = verify_post_impl_review_evidence(pe2, since_epoch=since_epoch)
+        assert res2["valid"] is True
+        assert res2["session_id"] == f"sess-leaf-{idx}"
+
+
+def test_verify_post_impl_rejects_plan_anchored_signoff_chains(tmp_path: Path) -> None:
+    """Reject signoff_diff chains rooted in audit_plan, legacy plan verdicts, or audit_plan hops."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    since_epoch = 1796299200.0
+    # (a) audit_plan -> signoff_diff
+    pe_a = tmp_path / "plan_root"
+    pe_a.mkdir()
+    _write_pe_pair(
+        pe_a,
+        "p1",
+        "req-pa-1",
+        profile="audit_plan",
+        request_type="plan",
+        verdict="REVISE_PLAN",
+        blocking=True,
+        session_id="sess-pa-1",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:05:00+00:00",
+        resume_session_id=None,
+    )
+    _write_pe_pair(
+        pe_a,
+        "p2",
+        "req-pa-2",
+        profile="signoff_diff",
+        request_type="review",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-pa-2",
+        prompt_ts="2026-12-03T12:06:00+00:00",
+        verdict_ts="2026-12-03T12:10:00+00:00",
+        resume_session_id="sess-pa-1",
+    )
+    assert verify_post_impl_review_evidence(pe_a, since_epoch=since_epoch)["valid"] is False
+
+    # (b) legacy blank-profile Plan (request_type='review', REVISE_PLAN / APPROVE_PLAN) -> signoff_diff
+    for idx, plan_verdict in enumerate(("REVISE_PLAN", "APPROVE_PLAN"), start=1):
+        pe_b = tmp_path / f"legacy_plan_{idx}"
+        pe_b.mkdir()
+        _write_pe_pair(
+            pe_b,
+            "lp1",
+            f"req-lp1-{idx}",
+            profile=None,
+            request_type="review",
+            verdict=plan_verdict,
+            blocking=(plan_verdict == "REVISE_PLAN"),
+            session_id=f"sess-lp1-{idx}",
+            prompt_ts="2026-12-03T12:01:00+00:00",
+            verdict_ts="2026-12-03T12:05:00+00:00",
+            resume_session_id="new",
+        )
+        _write_pe_pair(
+            pe_b,
+            "lp2",
+            f"req-lp2-{idx}",
+            profile="signoff_diff",
+            request_type="verify",
+            verdict="APPROVE",
+            blocking=False,
+            session_id=f"sess-lp2-{idx}",
+            prompt_ts="2026-12-03T12:06:00+00:00",
+            verdict_ts="2026-12-03T12:10:00+00:00",
+            resume_session_id=f"sess-lp1-{idx}",
+        )
+        assert verify_post_impl_review_evidence(pe_b, since_epoch=since_epoch)["valid"] is False
+
+    # (c) code_review root -> audit_plan (with request_type='review') forked leaf
+    pe_c = tmp_path / "audit_plan_leaf"
+    pe_c.mkdir()
+    _write_pe_pair(
+        pe_c,
+        "cr",
+        "req-cr",
+        profile="code_review",
+        request_type="review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-cr-root",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:05:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_c,
+        "ap",
+        "req-ap",
+        profile="audit_plan",
+        request_type="review",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-ap-leaf",
+        prompt_ts="2026-12-03T12:06:00+00:00",
+        verdict_ts="2026-12-03T12:10:00+00:00",
+        resume_session_id="sess-cr-root",
+    )
+    assert verify_post_impl_review_evidence(pe_c, since_epoch=since_epoch)["valid"] is False
+
+
+def test_verify_post_impl_rejects_lineage_stale_root_cycle_ambiguous_and_combined(
+    tmp_path: Path,
+) -> None:
+    """Reject stale roots, non-monotonic timestamps, cycles, missing/ambiguous sids, CombinedTelemetry, and depth > 5."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    since_epoch = 1796299200.0  # 2026-12-03T12:00:00+00:00
+
+    # (a) Stale root (< since_epoch) forked into fresh signoff_diff (>= since_epoch)
+    pe_stale = tmp_path / "stale_root"
+    pe_stale.mkdir()
+    _write_pe_pair(
+        pe_stale,
+        "old",
+        "req-old",
+        profile="code_review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-old",
+        prompt_ts="2026-12-03T11:00:00+00:00",
+        verdict_ts="2026-12-03T11:50:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_stale,
+        "new",
+        "req-new",
+        profile="signoff_diff",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-new",
+        prompt_ts="2026-12-03T12:05:00+00:00",
+        verdict_ts="2026-12-03T12:10:00+00:00",
+        resume_session_id="sess-old",
+    )
+    assert verify_post_impl_review_evidence(pe_stale, since_epoch=since_epoch)["valid"] is False
+
+    # (b) Non-monotonic parent_ts > child_ts + 300s
+    pe_mono = tmp_path / "non_monotonic"
+    pe_mono.mkdir()
+    _write_pe_pair(
+        pe_mono,
+        "parent",
+        "req-pm",
+        profile="code_review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-pm",
+        prompt_ts="2026-12-03T12:20:00+00:00",
+        verdict_ts="2026-12-03T12:30:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_mono,
+        "child",
+        "req-cm",
+        profile="signoff_diff",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-cm",
+        prompt_ts="2026-12-03T12:05:00+00:00",
+        verdict_ts="2026-12-03T12:10:00+00:00",
+        resume_session_id="sess-pm",
+    )
+    assert verify_post_impl_review_evidence(pe_mono, since_epoch=since_epoch)["valid"] is False
+
+    # (c) Cycle sess-a -> sess-b -> sess-a
+    pe_cyc = tmp_path / "cycle"
+    pe_cyc.mkdir()
+    _write_pe_pair(
+        pe_cyc,
+        "a",
+        "req-ca",
+        profile="signoff_diff",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-a",
+        prompt_ts="2026-12-03T12:05:00+00:00",
+        verdict_ts="2026-12-03T12:06:00+00:00",
+        resume_session_id="sess-b",
+    )
+    _write_pe_pair(
+        pe_cyc,
+        "b",
+        "req-cb",
+        profile="signoff_diff",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-b",
+        prompt_ts="2026-12-03T12:07:00+00:00",
+        verdict_ts="2026-12-03T12:08:00+00:00",
+        resume_session_id="sess-a",
+    )
+    assert verify_post_impl_review_evidence(pe_cyc, since_epoch=since_epoch)["valid"] is False
+
+    # (d) Duplicate/ambiguous session_id across 2 verdict files (fail-closed)
+    pe_dup = tmp_path / "ambiguous_sid"
+    pe_dup.mkdir()
+    _write_pe_pair(
+        pe_dup,
+        "aaa_plan",
+        "req-dup-plan",
+        profile="audit_plan",
+        request_type="plan",
+        verdict="REVISE_PLAN",
+        blocking=True,
+        session_id="sess-dup",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:02:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_dup,
+        "zzz_cr",
+        "req-dup-cr",
+        profile="code_review",
+        request_type="review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-dup",
+        prompt_ts="2026-12-03T12:03:00+00:00",
+        verdict_ts="2026-12-03T12:04:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_dup,
+        "leaf",
+        "req-dup-leaf",
+        profile="signoff_diff",
+        request_type="review",
+        verdict="APPROVE",
+        blocking=False,
+        session_id="sess-leaf",
+        prompt_ts="2026-12-03T12:05:00+00:00",
+        verdict_ts="2026-12-03T12:06:00+00:00",
+        resume_session_id="sess-dup",
+    )
+    assert verify_post_impl_review_evidence(pe_dup, since_epoch=since_epoch)["valid"] is False
+
+    # (e) CombinedTelemetry on a forked node (resume_session_id != 'new')
+    pe_comb = tmp_path / "forked_combined"
+    pe_comb.mkdir()
+    _write_pe_pair(
+        pe_comb,
+        "root",
+        "req-comb-root",
+        profile="code_review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-comb-root",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:02:00+00:00",
+        resume_session_id="new",
+    )
+    _write_pe_pair(
+        pe_comb,
+        "leaf",
+        "req-comb-leaf",
+        profile="signoff_diff",
+        verdict="APPROVE",
+        blocking=False,
+        co_review=True,
+        prompt_ts="2026-12-03T12:03:00+00:00",
+        verdict_ts="2026-12-03T12:04:00+00:00",
+        resume_session_id="sess-comb-root",
+    )
+    assert verify_post_impl_review_evidence(pe_comb, since_epoch=since_epoch)["valid"] is False
+
+    # (f) Chain exceeding _MAX_LINEAGE_DEPTH = 5 (root + 6 forked hops)
+    pe_deep = tmp_path / "too_deep"
+    pe_deep.mkdir()
+    _write_pe_pair(
+        pe_deep,
+        "n0",
+        "req-n0",
+        profile="code_review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-n0",
+        prompt_ts="2026-12-03T12:01:00+00:00",
+        verdict_ts="2026-12-03T12:02:00+00:00",
+        resume_session_id="new",
+    )
+    for hop in range(1, 7):
+        _write_pe_pair(
+            pe_deep,
+            f"n{hop}",
+            f"req-n{hop}",
+            profile="signoff_diff",
+            verdict="APPROVE" if hop == 6 else "APPROVE_WITH_CONDITIONS",
+            blocking=(hop < 6),
+            session_id=f"sess-n{hop}",
+            prompt_ts=f"2026-12-03T12:0{hop + 2}:00+00:00",
+            verdict_ts=f"2026-12-03T12:0{hop + 2}:30+00:00",
+            resume_session_id=f"sess-n{hop - 1}",
+        )
+    assert verify_post_impl_review_evidence(pe_deep, since_epoch=since_epoch)["valid"] is False

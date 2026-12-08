@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-08] [adr] | Gia Cố Cổng Post-Impl trên Layer 1 Constitution & Vá Lineage `signoff_diff` trong `door_policy.py` (`IN_PR`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md](decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` và Peer Plan Audit 2 vòng (`2572463d` `REVISE_PLAN` $\to$ `6839cf98` **`APPROVE_PLAN`**, `risk_score: 1`, `0` blocking, `COND-01`..`COND-04` `100%` `[ADOPT_AS_IS]`): chốt lộ trình làm Hub PR 2-commit trước (cập nhật `AGENTS.md` + `.agents/AGENTS.md` kèm `TRACEABILITY_MATRIX.md` & `test_agent_execution_guardrails.py`, vá lineage `signoff_diff` trong `door_policy.py` khóa 4 bất biến bảo mật, sync provenance `verify-ccba-harness` + Tradeoff Card `HUB_CONSTITUTION`), rồi hậu kiểm sóng `013494f..abeb000` (`code_review` + `door-triage` + `verify-patch --preset code`) và đồng bộ `1` PR sang `IDOP-CCBA-WAY`.
+
 ## [2026-12-08] [synthesize] | Hoàn Tất Cụm PR #1034–#1038, Đồng Bộ 6/6 Spokes & Đúc Kết Mục 91
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
