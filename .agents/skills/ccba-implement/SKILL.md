@@ -12,7 +12,7 @@ posture: seam-exempt
 seam_ids:
   - harness_verify.v1
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: "CCBA Hub"
 triggers:
 - ccba-implement
@@ -44,7 +44,7 @@ Quy trình chuẩn hóa triển khai mã nguồn dựa trên đặc tả kỹ th
 ### Bước 1: Phân tích đặc tả và thiết kế Deep Seams (Spec Breakdown)
 1. Đọc kỹ đặc tả hoặc danh sách ticket do người dùng cung cấp. Nếu người dùng truyền mã tham chiếu ticket/issue, bắt buộc truy xuất ticket từ Issue Tracker và nêu rõ tiêu đề ticket trước khi bắt đầu; nếu tham chiếu mơ hồ thì hỏi lại người dùng ngay (`v1.3.2 #1196`). Khi đọc ticket/biên bản trong `.md/wayfinder/<slug>/tickets/` hoặc `.md/peer_exchange/`, luôn liệt kê thư mục/`find` trước khi `read_file` tên tệp cụ thể (`TICK-*.md`, `prompt_*.md`). Khi triển khai toàn bộ một Spec gồm đồ thị nhiều tickets phụ thuộc nhau (Task Graph), đọc và áp dụng quy trình tại [`references/implement-spec.md`](references/implement-spec.md).
 2. Kiểm tra `.agents/skills/platform-loader/catalog.yaml` để áp dụng nguyên tắc Reuse-First, tránh viết lại các tiện ích đã tồn tại.
-3. Xác định các Deep Seams cần sửa đổi hoặc tạo mới, vạch rõ phạm vi thay đổi (blast radius).
+3. Xác định các Deep Seams cần sửa đổi hoặc tạo mới, vạch rõ phạm vi thay đổi (blast radius). Trước khi mở rộng module hiện có, bắt buộc đọc `packages/<pkg>/AGENTS.md` (nếu có) và kiểm tra mọi trần LOC riêng cấp module/test (ngoài trần 800 LOC toàn repo) để chủ động tách leaf module ngay từ đầu.
 - **Tiêu chí hoàn thành:** Bản tóm tắt yêu cầu, danh sách module bị tác động và các interfaces cần tuân thủ được xác lập rõ ràng.
 
 ### Bước 2: Thiết lập kiểm thử dẫn dắt (TDD Seam Definition)

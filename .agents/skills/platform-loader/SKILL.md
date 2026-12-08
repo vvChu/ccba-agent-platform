@@ -14,7 +14,7 @@ tier: kernel
 command: /platform-loader
 user-invocable: true
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: "CCBA Hub"
 gpi:
   s: 2.0
@@ -100,9 +100,21 @@ Khi Agent đang hoạt động tại Spoke và phát hiện kỹ năng cần dù
   - Viết bài báo khoa học $\rightarrow$ Nạp Master Skill `ccba-academic-writing`.
 - **Nạp Sub-Skill / Utility khi cần thiết**: Nạp trực tiếp sub-skills (`ccba-pptx`, `../ccba-xu-ly-van-phong/references/docx_engine_guide.md`) khi cần xử lý thao tác vi mô. Đối với các tác vụ tái cấu trúc bảng, dọn dẹp template biểu mẫu, sửa liên kết tương đối, tham khảo tài liệu kỹ thuật Tier 2 trong `.agents/skills/ccba-markdown-document-processing/references/`.
 
+### 5. Đường Dẫn Script Quản Trị Hub (`$CCBA_HUB_PATH`)
+Khi chạy từ Hub (hoặc tại Spoke với tiền tố `"$CCBA_HUB_PATH/"` / `"$env:CCBA_HUB_PATH\"`), dùng đúng đường dẫn gốc:
+
+| Tác vụ | Đường dẫn chuẩn từ Hub Root |
+| :--- | :--- |
+| Đồng bộ Hub → Spoke | `$CCBA_HUB_PATH/scripts/sync_spoke.py` |
+| Kiểm định docs & links | `$CCBA_HUB_PATH/scripts/validate_docs.py` |
+| Biên dịch catalog & Seam | `$CCBA_HUB_PATH/scripts/governance/compile_catalog.py` |
+| Đo KPI phối hợp Peer | `$CCBA_HUB_PATH/scripts/governance/audit_peer_effectiveness.py` |
+| Nén tri thức `<= 10.0 KB` | `$CCBA_HUB_PATH/scripts/governance/compact_session_learnings.py` |
+| Kiểm toán comment AI PR | `$CCBA_HUB_PATH/scripts/validation/audit_pr_comments.py` |
+
 ---
 
-## 5. Tiêu Chí Hoàn Thành (Done Means — Layer 06 Checks)
+## 6. Tiêu Chí Hoàn Thành (Done Means — Layer 06 Checks)
 
 - [ ] Đã phân định đúng yêu cầu của người dùng giữa `catalog.yaml` (kỹ năng/quy trình) và `seam-contracts.yaml` (`ccba-platform find-seam --in ... --out ...`, `ADR-0061`).
 - [ ] Tại môi trường Spoke, đã đọc kỹ năng/rule thiếu qua Virtual Hub Fallback (`$CCBA_HUB_PATH`) hoặc xin phép người dùng trước khi chạy `sync_spoke.py --apply`.

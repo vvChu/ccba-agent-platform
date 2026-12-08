@@ -27,6 +27,7 @@ Review `git diff` for Python changes (`.py`). Be specific — cite `file:line` a
 - **Function Length Limit:** Hàm/method không được vượt quá 50 dòng; nếu dài hơn phải refactor tách thành các helper sub-functions chuyên biệt.
 - **Composition Over Inheritance:** Ưu tiên composition over inheritance; tránh phân cấp kế thừa sâu quá 2 tầng.
 - **No Bare Except:** Tuyệt đối cấm sử dụng bare `except:`; luôn bắt cụ thể exception type (e.g. `except (KeyError, ValueError):`).
+- **Package-Scoped Module LOC Budgets:** Kiểm tra tuân thủ các trần LOC riêng cấp module/package khai báo trong `packages/<pkg>/AGENTS.md` hoặc test ngân sách tương ứng (ngoài trần 800 LOC toàn repo); tách leaf module khi vượt ngưỡng.
 
 ---
 
