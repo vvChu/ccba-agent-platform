@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khép Đề Xuất Tiến Hóa #2 Tất Định (`PR #1028` & `PR #1029`)
-## `fix(ccba-ai,legal-intel,validation)`: Tái Kiểm `CircuitBreaker` Trong Retry Loop, Sắp Xếp Tất Định `find_bundle_assets` & Chuẩn Hóa `.git` Case-Insensitive
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vá Lỗ Hổng Synthetic Timestamp (`PR #1034`)
+## `fix(ccba-harness)`: Loại Bỏ Synthetic Timestamp Fallback & Đóng Dấu UTC Thực Lúc Ghi Biên Bản
+
+> **Pull Request Đã Hợp Nhất (`2026-12-08`):**
+> - [#1034](https://github.com/vvChu/ccba-agent-platform/pull/1034) (`2c2d0226`, `--merge`, branch `fix/peer-synthetic-timestamp` @ `174d133f` đã xóa, `Peer-Reviewed-By: grok session=1a0499d2-dc7e-44b3-8d30-42a768634043`)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q3`); Peer Plan Pass 1 (`f6d005f3`, `APPROVE_WITH_CONDITIONS`, `COND-01..03` `100%` `[ADOPT_AS_IS]`) $\to$ Pass 2 (`c185a8d7`, **`APPROVE_PLAN`**, `0` blocking); Post-Impl `code_review` (`1a0499d2`, **`APPROVE`**, Risk `1`, `0` blocking); `door-triage` (`ONE_WAY_DOOR` `PUBLIC_API_SEAM`, `Tradeoff Card` hợp lệ) Exit `0`; `audit_pr_comments.py` Exit `0` (`CodeRabbit SKIPPED`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1034` MERGED (`2c2d0226`), `217/217` peer/door_policy/effectiveness tests PASS, `verify-patch --preset ci` (`7/7`) & `peer-gate` (`8/8`) PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE Outside Checks PASS (`verify_post_impl_review_evidence` `since_epoch=now-60` $\to$ `valid: False`; `audit_peer_effectiveness.py` loại sạch `4` biên bản lịch sử & `2` gate files).**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1034`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Schema & Read-Time Parser** | [`_peer_models.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_models.py#L79-L87), [`_peer_frontmatter.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_frontmatter.py#L218-L255), [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L2219-L2302) | Thêm `_sanitize_optional_timestamp` (chuẩn hóa `datetime`/`date` YAML sang `.isoformat()`, chuỗi rỗng về `None`); đổi `PeerPromptEnvelope.timestamp` sang `str \| None = None` kèm validator cho cả `PeerPromptEnvelope` & `PeerVerdictBlock`; gỡ `datetime.now()` lúc đọc khỏi `_normalize_envelope_frontmatter`. | `test_peer.py` (`53` tests), `mypy` (`0` issues) & `8/8` CI PASS |
+| **2. Write-Time UTC Stamping** | [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L222-L231), [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py#L788-L790), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py#L215-L229), [`peer_gate.py`](../../../packages/ccba-harness/src/ccba_harness/peer_gate.py#L732-L741), [`test_peer_co_review.py`](../../../packages/ccba-harness/tests/test_peer_co_review.py#L399-L407) | Đóng dấu UTC thực tế lúc ghi tại `publish_peer_message`, `_attach_verdict_lineage` (ghi đè giá trị thiếu/sai), `render_consensus_report_markdown` (`"timestamp": report.created_at`, `45 <= 50` dòng), và `write_verdict_file` (`timestamp=result.timestamp`). | `test_peer_co_review.py`, `peer-gate` (`8/8`) & `8/8` CI PASS |
+| **3. Fail-Closed `door_policy` & Effectiveness Audit** | [`audit_peer_effectiveness.py`](../../../scripts/governance/audit_peer_effectiveness.py#L329-L333), [`test_door_policy.py`](../../../packages/ccba-harness/tests/test_door_policy.py#L394-L416), [`test_audit_peer_effectiveness.py`](../../../scripts/tests/test_audit_peer_effectiveness.py#L428-L475) | Giữ nguyên `door_policy.py` bảo toàn `verify-ccba-harness` provenance; loại bỏ `GATE_PASS`/`GATE_FAIL` trong `_collect_verdict_records` (`COND-01`); xác minh `verify_post_impl_review_evidence` từ chối fail-closed cặp thiếu `timestamp` và `audit_peer_effectiveness.py` rơi về `session_ts`. | `test_door_policy.py`, `test_audit_peer_effectiveness.py`, Post-Merge Outside Checks PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Khép Đề Xuất Tiến Hóa #2 Tất Định (`PR #1028` & `PR #1029`)
+### `fix(ccba-ai,legal-intel,validation)`: Tái Kiểm `CircuitBreaker` Trong Retry Loop, Sắp Xếp Tất Định `find_bundle_assets` & Chuẩn Hóa `.git` Case-Insensitive
 
 > **Pull Requests Đã Hợp Nhất (`2026-12-08`):**
 > - [#1028](https://github.com/vvChu/ccba-agent-platform/pull/1028) (`24d9f25f`, `--merge` theo `RULE-2.21` cho `verify-ccba-ai/SKILL.md`, `sync_commit` `84aadc9d`, branch `fix/ccba-ai-retry-circuit-breaker-recheck` @ `ffe9d0b3` đã xóa)
