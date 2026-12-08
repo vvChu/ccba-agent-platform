@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vá Lỗ Hổng Synthetic Timestamp (`PR #1034`)
-## `fix(ccba-harness)`: Loại Bỏ Synthetic Timestamp Fallback & Đóng Dấu UTC Thực Lúc Ghi Biên Bản
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Consecutive `MODEL_REFUSAL` Guard & Ephemeral Turn-Budget Trailer (`PR #1036`)
+## `feat(ccba-harness)`: Chống Vòng Lặp Refusal Liên Tiếp Trên `:8045` & Giảm Auto-Synthesis Bảo Toàn KV-Cache
+
+> **Pull Request Đã Hợp Nhất (`2026-12-08`):**
+> - [#1036](https://github.com/vvChu/ccba-agent-platform/pull/1036) (`452ecd54`, `--merge` gồm `b87ba5d1` + `2b5d7ac4`, branch `feat/peer-refusal-guard-and-turn-budget` đã xóa, `Peer-Reviewed-By: grok session=b01c628c-0256-428c-8c41-33934ee67a59`)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q3`); ADR-0061 Audit Receipt (`compile_catalog.py` `NO_MATCH`, `index_sha256: 4f877081...`); Peer Plan Audit 3 vòng (`e08a9080` `REVISE_PLAN` $\to$ `48d66fae` `APPROVE_WITH_CONDITIONS` $\to$ `0da727f4` **`APPROVE_PLAN`**, `COND-01..05` & `COND-P2-01..02` `100%` `[ADOPT_AS_IS]`, Risk `1`, `0` blocking); Post-Impl `code_review` (`b01c628c`, **`APPROVE`**, Risk `1`, `0` blocking).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1036` MERGED (`452ecd54`), `897 passed, 6 skipped, 81 deselected` (`packages/ccba-harness/tests` + `test_agent_execution_guardrails.py`), `verify-patch --preset ci` (`7/7`) & `peer-gate` (`8/8`) PASS, `_peer_failover.py` (`647 < 650` LOC) & `peer.py` (`635 < 650` LOC), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE Outside Check PASS (`resolve_refusal_strikes_path()` $\to$ `~/.grok/.ccba_refusal_strikes.json`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1036`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Consecutive `MODEL_REFUSAL` Guard (Part A)** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [`test_peer_dedup_and_refusal.py`](../../../packages/ccba-harness/tests/test_peer_dedup_and_refusal.py#L474-L598), [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py#L2185-L2203) | Tách leaf module `_peer_refusal_guard.py` (`143` LOC) theo dõi strike `MODEL_REFUSAL` (`2` strikes / `1800s` $\to$ cooldown `900s` qua `record_quota_cooldown(..., ttl_override=900.0)` rồi reset strike); strike 1 vẫn failover không cooldown; `clear_model_refusals()` xóa strike khi thành công; nhả `strikes_lock` trước khi gọi `cooldown_fn`; khóa `CCBA_PEER_COOLDOWN_TTL <= 0` / `eff_ttl <= 0` không ghi đè cooldown cũ; giữ `_peer_failover.py` ở `647 < 650` LOC và cô lập `resolve_refusal_strikes_path()` dưới `PYTEST_CURRENT_TEST`. | `test_peer_dedup_and_refusal.py` (`11` tests), `test_peer_failover.py` (`26` tests), Post-Merge live check PASS |
+| **2. Ephemeral `[TURN BUDGET]` Trailer (Part B)** | [`_peer_profiles.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py#L126-L152), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L305-L329), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L480-L505), [`test_peer_profiles_routing.py`](../../../packages/ccba-harness/tests/test_peer_profiles_routing.py#L461-L480), [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L2305-L2358) | Gỡ hứa hẹn `Explore-Then-Synthesize` khỏi `BOUNDED_TOOL_BUDGET_PROMPT`, giữ nguyên `AUDIT_BASE_SYSTEM_PROMPT` / `CODE_REVIEW_SYSTEM_PROMPT` tĩnh để bảo toàn KV-cache `--resume` / `--fork-session`; thêm `inject_turn_budget_guidance()` (`tool_cap = 25 if max_turns <= 10 else explore_cap * 4`) và `prepare_effective_prompt_file()` gắn `[TURN BUDGET]` qua user-turn temp file cho các profile bật tools + `max_turns >= 3`, tự xóa trong `finally:`. `peer.py` giữ `635 < 650` LOC. | `test_peer.py` (`54` tests), `test_peer_profiles_routing.py` (`9` tests) & `8/8` CI PASS |
+| **3. Docs, Rules & Decision Ledger** | [`PEER_HANDSHAKE.md`](../../peer_exchange/PEER_HANDSHAKE.md#L69), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md#L153-L155), [`2026-12-08_peer_refusal_guard_and_turn_budget_grilling_resolution.md`](../decisions/2026-12-08_peer_refusal_guard_and_turn_budget_grilling_resolution.md) | Cập nhật tài liệu vận hành `MODEL_REFUSAL` strike guard (`CCBA_PEER_REFUSAL_*`), trailer `[TURN BUDGET]`, và chốt biên bản Grilling + Triage §20.3 (`7/7` `[ADOPT_AS_IS]`), không sửa `door_policy.py` hay `~/.grok/config.toml`. | `verify-patch --preset ci` (`7/7`) & `peer-gate` (`8/8`) PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Vá Lỗ Hổng Synthetic Timestamp (`PR #1034`)
+### `fix(ccba-harness)`: Loại Bỏ Synthetic Timestamp Fallback & Đóng Dấu UTC Thực Lúc Ghi Biên Bản
 
 > **Pull Request Đã Hợp Nhất (`2026-12-08`):**
 > - [#1034](https://github.com/vvChu/ccba-agent-platform/pull/1034) (`2c2d0226`, `--merge`, branch `fix/peer-synthetic-timestamp` @ `174d133f` đã xóa, `Peer-Reviewed-By: grok session=1a0499d2-dc7e-44b3-8d30-42a768634043`)
