@@ -508,8 +508,8 @@ def _find_indented_block_end(norm_text: str, line_end: int) -> int:
 
 
 def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) -> str | None:
-    """Insert a new rule bullet inside `## [Miền ]<domain>.` before separator/next heading/EOF."""
-    dom_m = re.search(rf"(?m)^##\s+(?:Miền\s+)?{domain}\.(?!\d)[^\n]*", norm_source)
+    """Insert a new rule bullet inside `## [Miền ]<domain>[.:]` before separator/next heading/EOF."""
+    dom_m = re.search(rf"(?m)^##\s+(?:Miền\s+)?{domain}[.:](?!\d)[^\n]*", norm_source)
     if dom_m is None:
         return None
     next_dom = re.search(r"(?m)^##\s+", norm_source[dom_m.end() :])

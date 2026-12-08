@@ -981,3 +981,44 @@ def test_upsert_rule_handles_backtick_in_bold_tag_and_multi_tag_rules(
     updated = target.read_text(encoding="utf-8")
     assert updated.count("RULE-1.11") == 1
     assert "Revived cleanly" in updated
+
+
+def test_upsert_rule_inserts_into_colon_domain_heading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify --upsert-rule --domain <N> matches colon domain headings such as '## Miền 2: ...'."""
+    target = tmp_path / "session_learnings.md"
+    target.write_text(
+        "# Spoke Learnings\n\n"
+        "## Miền 1: Kiến trúc\n"
+        "- **RULE-1.1 [Arch]**: Base rule.\n\n"
+        "## Miền 2: Quality & Tests\n"
+        "- **RULE-2.10 [CI]**: Existing quality rule.\n\n"
+        "---\n",
+        encoding="utf-8",
+    )
+    tf = tmp_path / "new_rule.md"
+    tf.write_text("- **RULE-2.41 [Guard]**: Colon domain heading rule.\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(target),
+            "--upsert-rule",
+            "RULE-2.41",
+            "--domain",
+            "2",
+            "--text-file",
+            str(tf),
+        ],
+    )
+    assert compact_main() == 0
+    content = target.read_text(encoding="utf-8")
+    assert "## Miền 2: Quality & Tests" in content
+    assert "- **RULE-2.41 [Guard]**: Colon domain heading rule." in content
+    assert content.index("RULE-2.10") < content.index("RULE-2.41") < content.index("---")
