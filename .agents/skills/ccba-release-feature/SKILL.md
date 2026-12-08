@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.13"
+  version: "1.3.14"
   author: "CCBA Hub"
 triggers:
 - release
@@ -45,6 +45,7 @@ Quy trình tự động hóa tích hợp mã nguồn (merge), kiểm tra Copilot
         git branch --show-current
         ```
    - *Rào chắn Cô lập `git worktree` (`RULE-4.21`):* Khi thư mục gốc đứng ở nhánh khác `<default_branch>` (`main`/`master`) hoặc `<default_branch>` có `ahead > 0`, cấm `git checkout`/`git pull` trên thư mục gốc; dùng `git worktree` cô lập từ `origin/<default_branch>`, chạy Cổng 0.1–0.3 & Bước 1–3, tháo worktree (`git worktree remove <path> && git worktree prune`) trước khi merge PR, và cập nhật `git fetch --prune origin <default_branch>:<default_branch>`.
+   - *Lưu ý symlink `.venv` trên Spoke cũ:* Nếu `.gitignore` còn `.venv/` (có `/` cuối), gỡ symlink `.venv` trên linked worktree trước `--phase pre` và dùng `<main-repo>/.venv/bin/python` theo Cổng 0.2.
 
 2. **Cổng 0.2 — Thực thi Kiểm thử Toàn diện Slow Integration Tests:**
    - **Hub:** `python scripts/eval/run_isolated_tests.py --all --stress` (nếu chạy trong isolated `git worktree`, trỏ tới `.venv` của repo gốc qua `git rev-parse --path-format=absolute --git-common-dir`: `<main-repo>/.venv/bin/python scripts/eval/run_isolated_tests.py --all --stress`).
