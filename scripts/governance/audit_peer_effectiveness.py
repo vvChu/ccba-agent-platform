@@ -328,6 +328,8 @@ def _collect_verdict_records(
             triage_counts[tok] += text.count(tok)
         verdict = parse_verdict_from_md(text)
         if verdict is not None:
+            if verdict.verdict in ("GATE_PASS", "GATE_FAIL"):
+                continue
             tel_meta = _extract_telemetry_metrics(verdict.telemetry, session_events)
             verdicts[verdict.request_id] = {
                 "request_id": verdict.request_id,

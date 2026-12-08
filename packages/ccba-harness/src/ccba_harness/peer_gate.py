@@ -735,6 +735,7 @@ def write_verdict_file(result: GateResult, peer_exchange_dir: Path) -> Path:
         conditions=[],
         risk_score=1 if result.gate == "PASS" else 4,
         effort="XS",
+        timestamp=result.timestamp,
         summary=f"Automated 6-stage gate verification: {result.gate}. Checks: {len(result.checks)} executed.",
     )
     frontmatter = render_verdict_header(block)

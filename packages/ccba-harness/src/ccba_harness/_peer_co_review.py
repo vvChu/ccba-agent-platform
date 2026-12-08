@@ -218,6 +218,7 @@ def render_consensus_report_markdown(report: PeerConsensusReport) -> str:
         "request_id": report.request_id,
         "verdict": report.verdict,
         "risk_score": report.risk_score,
+        "timestamp": report.created_at,
         "summary": report.summary,
         "profiles": report.completed_profiles,
         "expected_profiles": report.expected_profiles,

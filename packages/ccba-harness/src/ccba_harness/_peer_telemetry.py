@@ -786,3 +786,4 @@ def _attach_verdict_lineage(
         or resolve_spoke_slug_from_path(prompt_path, allow_ancestor_walk=bool(env_cid))
     )
     verdict.tags = verdict.tags or ((envelope.tags or None) if envelope else None)
+    verdict.timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")

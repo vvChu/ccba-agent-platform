@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -238,9 +237,6 @@ def _normalize_envelope_frontmatter(
         raw_p = str(d["profile"]).strip().lower()
         d["profile"] = _PROFILE_ALIASES.get(raw_p, raw_p)
     d["subject"] = _first_str(data, ("subject", "question", "chapter", "title", "wave"), req_id)
-    d["timestamp"] = _first_str(
-        data, ("timestamp",), datetime.datetime.now(datetime.timezone.utc).isoformat()
-    )
     stem = (
         re.sub(r"^prompt_(?:grok_)?", "", prompt_path.stem, flags=re.IGNORECASE)
         if prompt_path

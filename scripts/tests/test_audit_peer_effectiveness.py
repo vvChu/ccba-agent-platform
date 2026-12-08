@@ -425,6 +425,54 @@ class TestAuditPeerEffectiveness(unittest.TestCase):
             self.assertEqual(rep["post_v26"]["pass2_blocking_rate"], 0.0)
             json.dumps(rep)
 
+    def test_undated_prompt_falls_back_to_session_ts_and_excludes_gate_verdicts(self):
+        """Undated prompt must fall back to events.jsonl session_ts; GATE_PASS/FAIL excluded."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            sessions = Path(tmp) / "sessions"
+            pe = root / ".md" / "peer_exchange"
+            _write_md(
+                pe / "prompt_grok_hist.md",
+                (
+                    "---\nrequest_id: req-hist-no-ts\nfrom_agent: antigravity\nto_agent: grok\n"
+                    "request_type: review\nprofile: code_review\nsubject: Hist\n"
+                    "output_path: .md/peer_exchange/grok_hist.md\n---\nPrompt"
+                ),
+            )
+            _write_md(
+                pe / "grok_hist.md",
+                (
+                    "---\nrequest_id: req-hist-no-ts\nverdict: APPROVE\nconditions: []\n"
+                    "telemetry:\n  session_id: s-hist\n  cost_usd: 0.25\n  duration_seconds: 90.0\n"
+                    "---\nHist verdict"
+                ),
+            )
+            ev = sessions / "proj" / "s-hist" / "events.jsonl"
+            ev.parent.mkdir(parents=True, exist_ok=True)
+            ev.write_text('{"ts":"2026-12-03T23:04:08Z","type":"turn_ended"}\n', encoding="utf-8")
+
+            _write_md(
+                pe / "grok_implementation_gate_auto-gate-abc123.md",
+                (
+                    "---\nrequest_id: auto-gate-abc123\nverdict: GATE_PASS\nconditions: []\n"
+                    "timestamp: '2026-12-08T11:40:00+07:00'\nsummary: Gate ok\n---\nGate"
+                ),
+            )
+            _write_md(
+                pe / "grok_implementation_gate_auto-gate-def456.md",
+                (
+                    "---\nrequest_id: auto-gate-def456\nverdict: GATE_FAIL\nconditions: []\n"
+                    "timestamp: '2026-12-08T11:41:00+07:00'\nsummary: Gate fail\n---\nGate"
+                ),
+            )
+            rep = evaluate_peer_effectiveness(
+                [root], cutoff="2026-12-08T05:58:15+07:00", sessions_dir=sessions, use_git=False
+            )
+            self.assertEqual(rep["pre_v26"]["runs"], 1)
+            self.assertEqual(rep["post_v26"]["runs"], 0)
+            self.assertEqual(rep["undated_excluded"], 0)
+            self.assertEqual(rep["prompt_only_count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

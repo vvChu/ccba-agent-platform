@@ -220,8 +220,10 @@ def publish_peer_message(
 ) -> Path:
     """Atomically publishes a peer exchange envelope and asynchronously syncs state."""
     env_cid = extract_env_conversation_id()
+    now_ts = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     eff_envelope = envelope.model_copy(
         update={
+            "timestamp": envelope.timestamp or now_ts,
             "conversation_id": envelope.conversation_id or env_cid,
             "spoke_name": envelope.spoke_name
             or resolve_spoke_slug_from_path(target_path, allow_ancestor_walk=bool(env_cid)),
