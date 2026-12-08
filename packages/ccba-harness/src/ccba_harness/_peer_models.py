@@ -77,6 +77,16 @@ def _sanitize_optional_id(v: Any) -> str | None:
     return s or None
 
 
+def _sanitize_optional_timestamp(v: Any) -> str | None:
+    """Normalizes datetime/date or timestamp strings to ISO-8601, or None when empty."""
+    if v is None:
+        return None
+    if isinstance(v, (datetime.datetime, datetime.date)):
+        return v.isoformat()
+    s = str(v).strip()
+    return s or None
+
+
 def _sanitize_spoke_slug(v: Any) -> str | None:
     """Sanitizes spoke_name into a lowercase, machine-path-free alphanumeric slug."""
     if v is None:
@@ -212,7 +222,7 @@ class PeerPromptEnvelope(BaseModel):
     to_agent: AgentIdentity
     request_type: RequestType
     subject: str
-    timestamp: str
+    timestamp: str | None = None
     source_documents: list[str] = Field(default_factory=list)
     output_path: str
     context: str | None = None
@@ -240,6 +250,11 @@ class PeerPromptEnvelope(BaseModel):
     @classmethod
     def _clean_tags(cls, v: Any) -> list[str]:
         return _parse_tag_list(v)
+
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def _clean_timestamp(cls, v: Any) -> str | None:
+        return _sanitize_optional_timestamp(v)
 
 
 class PeerCondition(BaseModel):
@@ -333,6 +348,11 @@ class PeerVerdictBlock(BaseModel):
     @classmethod
     def _clean_verdict_spoke_name(cls, v: Any) -> str | None:
         return _sanitize_spoke_slug(v)
+
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def _clean_verdict_timestamp(cls, v: Any) -> str | None:
+        return _sanitize_optional_timestamp(v)
 
     @field_validator("tags", mode="before")
     @classmethod

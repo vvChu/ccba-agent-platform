@@ -2214,3 +2214,89 @@ def test_sanitize_spoke_slug_lowercase_and_windows_paths(tmp_path: Path) -> None
     prompt_path = upper_repo / ".md" / "peer_exchange" / "prompt_grok_slug.md"
     prompt_path.parent.mkdir(parents=True)
     assert resolve_spoke_slug_from_path(prompt_path) == "idop-ccba-way"
+
+
+def test_timestamp_parsing_and_publish_stamping(tmp_path):
+    """Undated prompts stay None on read; YAML dates normalize; publish_peer_message stamps UTC."""
+    import datetime
+
+    undated_direct = (
+        "---\nrequest_id: req-u1\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nsubject: U1\noutput_path: grok_u1.md\n---\nBody\n"
+    )
+    undated_alias = "---\nauthor: antigravity\ntarget: grok\nwave: U2\n---\nBody\n"
+    assert parse_envelope_from_md(undated_direct).timestamp is None
+    assert (
+        parse_envelope_from_md(undated_alias, prompt_path=tmp_path / "prompt_u2.md").timestamp
+        is None
+    )
+
+    unquoted_yaml = (
+        "---\nrequest_id: req-unq\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nsubject: Unq\ntimestamp: 2026-12-08T11:28:00+07:00\n"
+        "output_path: grok_unq.md\n---\nBody\n"
+    )
+    assert parse_envelope_from_md(unquoted_yaml).timestamp == "2026-12-08T11:28:00+07:00"
+    assert (
+        PeerPromptEnvelope(
+            request_id="r",
+            from_agent="antigravity",
+            to_agent="grok",
+            request_type="review",
+            subject="S",
+            timestamp="   ",
+            output_path="o.md",
+        ).timestamp
+        is None
+    )
+    assert PeerVerdictBlock(request_id="rv", verdict="APPROVE", timestamp="  ").timestamp is None
+
+    pub_path = publish_peer_message(
+        PeerPromptEnvelope(
+            request_id="req-pub-ts",
+            from_agent="antigravity",
+            to_agent="grok",
+            request_type="review",
+            subject="Pub",
+            output_path="grok_pub.md",
+        ),
+        "Body",
+        tmp_path / "prompt_pub.md",
+    )
+    flush_pending_peer_triggers(timeout=2.0)
+    pub_env = parse_envelope_from_md(pub_path.read_text(encoding="utf-8"))
+    assert pub_env is not None and pub_env.timestamp is not None
+    assert datetime.datetime.fromisoformat(pub_env.timestamp).tzinfo is not None
+
+
+def test_verdict_lineage_and_gate_write_stamping(tmp_path):
+    """_attach_verdict_lineage overwrites bad/missing timestamps; peer_gate stamps result.timestamp."""
+    import datetime
+
+    from ccba_harness._peer_telemetry import _attach_verdict_lineage
+    from ccba_harness.peer_gate import GateCheck, GateResult, write_verdict_file
+
+    prompt_file = tmp_path / "prompt_lin.md"
+    prompt_file.write_text(
+        "---\nrequest_id: req-lin\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nsubject: Lin\noutput_path: grok_lin.md\n---\nBody\n",
+        encoding="utf-8",
+    )
+    vb = PeerVerdictBlock(request_id="req-lin", verdict="APPROVE", timestamp="2099-01-01T00:00:00Z")
+    _attach_verdict_lineage(vb, prompt_file, None)
+    assert vb.timestamp is not None and not vb.timestamp.startswith("2099")
+    assert datetime.datetime.fromisoformat(vb.timestamp).tzinfo is not None
+
+    gate_res = GateResult(
+        gate="PASS",
+        timestamp="2026-12-08T11:40:00+07:00",
+        branch="main",
+        checks=[
+            GateCheck(
+                name="pytest_suite", passed=True, exit_code=0, stdout_tail="ok", duration_ms=10
+            )
+        ],
+    )
+    gate_file = write_verdict_file(gate_res, tmp_path / "pe_gate")
+    gate_parsed = parse_verdict_from_md(gate_file.read_text(encoding="utf-8"))
+    assert gate_parsed is not None and gate_parsed.timestamp == "2026-12-08T11:40:00+07:00"

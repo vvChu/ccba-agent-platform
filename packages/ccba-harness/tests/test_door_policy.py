@@ -389,3 +389,26 @@ def test_verify_post_impl_review_evidence_six_invariants(tmp_path: Path) -> None
     res_fresh = verify_post_impl_review_evidence(pe_res, since_epoch=since_epoch)
     assert res_fresh["valid"] is True
     assert res_fresh["session_id"] == "sess-fresh-1"
+
+
+def test_verify_post_impl_rejects_undated_pair_fail_closed(tmp_path: Path) -> None:
+    """Undated prompt + undated verdict must fail closed instead of inheriting synthetic now()."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    (pe_dir / "prompt_grok_undated.md").write_text(
+        "---\nrequest_id: req-undated\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: Undated\noutput_path: .md/peer_exchange/grok_undated.md\n---\nBody\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_undated.md").write_text(
+        "---\nrequest_id: req-undated\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+        "summary: Old undated\ntelemetry:\n  session_id: sess-undated\n"
+        "  primary_model: grok-4.7\n  input_tokens: 10\n  output_tokens: 10\n  total_tokens: 20\n"
+        "---\nReview\n",
+        encoding="utf-8",
+    )
+    assert verify_post_impl_review_evidence(pe_dir, since_epoch=None)["valid"] is False
+    assert verify_post_impl_review_evidence(pe_dir, since_epoch=1.0)["valid"] is False

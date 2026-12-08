@@ -400,6 +400,11 @@ def test_render_consensus_report_markdown() -> None:
     assert md.startswith("---\n")
     assert "verdict: APPROVE" in md
     assert "- **Consensus Verdict**: `APPROVE`" in md
+    from ccba_harness.peer import parse_verdict_from_md
+
+    parsed = parse_verdict_from_md(md)
+    assert parsed is not None
+    assert parsed.timestamp == rep.created_at
 
 
 def test_synthesize_verdicts_quorum_failure_monotonic_lattice() -> None:
