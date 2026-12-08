@@ -66,7 +66,7 @@ from ._peer_watchdog import (
     _build_synthesis_opts, _poll_grok_process_with_watchdog, _recover_verdict_from_chat_history,
     _resolve_grok_profile_options, _resolve_target_models, _terminate_proc_tree,
     _unwrap_and_recover_stdout, _unwrap_grok_json_stdout, inspect_session_liveness,
-    is_max_turns_exhausted, write_synthesis_prompt_file,
+    is_max_turns_exhausted, prepare_effective_prompt_file, write_synthesis_prompt_file,
 )
 # fmt: on
 from .verifier import resolve_preset_commands, verify_patch_execution
@@ -479,13 +479,11 @@ def _execute_candidate_once(
 ) -> bool:
     """Builds CLI command and executes one single attempt for a candidate model."""
     is_synth = bool(opts.get("is_synthesis_turn"))
-    synth_prompt = write_synthesis_prompt_file(prompt_path) if is_synth else None
+    eff_prompt, tmp_prompt = prepare_effective_prompt_file(prompt_path, opts)
     cmd_kw = strip_internal_grok_opts(opts)
     verdict_ctx = build_verdict_ctx(opts, is_fallback)
     try:
-        cmd = build_grok_cmd(
-            synth_prompt or prompt_path, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw
-        )
+        cmd = build_grok_cmd(eff_prompt, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw)
         return _run_single_grok_attempt(
             cmd,
             prompt_path,
@@ -502,8 +500,8 @@ def _execute_candidate_once(
             cwd=cwd,
         )
     finally:
-        if synth_prompt is not None:
-            synth_prompt.unlink(missing_ok=True)
+        if tmp_prompt is not None:
+            tmp_prompt.unlink(missing_ok=True)
 
 
 def _dispatch_grok_candidate(

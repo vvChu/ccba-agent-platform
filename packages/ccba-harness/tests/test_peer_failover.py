@@ -2180,3 +2180,24 @@ def test_rag_core_local_detection_and_unexpected_local_fallback_guardrail(
             "allow_local": False,
         },
     ) == (False, True)
+
+
+def test_record_quota_cooldown_ttl_override_and_zero_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ttl_override=900 writes 15m expiry while ttl<=0 returns False without clobber."""
+    from ccba_harness._peer_failover import load_active_cooldowns, record_quota_cooldown
+
+    cd_file = tmp_path / "cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    t0 = 1_700_000_000.0
+    assert (
+        record_quota_cooldown("claude-opus-5-5-high", "refusal", now=t0, ttl_override=900.0) is True
+    )
+    assert load_active_cooldowns(now=t0)["claude-opus-5-5-high"]["expires_at"] == t0 + 900.0
+    assert record_quota_cooldown("other", "refusal", now=t0, ttl_override=0.0) is False
+    assert "other" not in load_active_cooldowns(now=t0)
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "0")
+    assert record_quota_cooldown("other", "429", now=t0, ttl_override=900.0) is False
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    assert "claude-opus-5-5-high" in load_active_cooldowns(now=t0)

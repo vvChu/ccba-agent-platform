@@ -2300,3 +2300,59 @@ def test_verdict_lineage_and_gate_write_stamping(tmp_path):
     gate_file = write_verdict_file(gate_res, tmp_path / "pe_gate")
     gate_parsed = parse_verdict_from_md(gate_file.read_text(encoding="utf-8"))
     assert gate_parsed is not None and gate_parsed.timestamp == "2026-12-08T11:40:00+07:00"
+
+
+def test_prepare_effective_prompt_file_and_execute_candidate_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ephemeral [TURN BUDGET] prompt injection, static system prompt, and finally cleanup."""
+    from ccba_harness import peer as peer_mod
+    from ccba_harness._peer_profiles import AUDIT_BASE_SYSTEM_PROMPT
+    from ccba_harness._peer_watchdog import prepare_effective_prompt_file
+
+    prompt = tmp_path / "prompt_grok_budget.md"
+    prompt.write_text("---\nrequest_id: req-b\n---\n\nCheck diff.\n", encoding="utf-8")
+
+    # Disabled / agentic / low-turn paths skip trailer
+    assert prepare_effective_prompt_file(
+        prompt, {"tools": [], "system_prompt": AUDIT_BASE_SYSTEM_PROMPT, "max_turns": 8}
+    ) == (prompt, None)
+    assert prepare_effective_prompt_file(
+        prompt, {"tools": ["read_file"], "system_prompt": None, "max_turns": 8}
+    ) == (prompt, None)
+    assert prepare_effective_prompt_file(
+        prompt, {"tools": ["read_file"], "system_prompt": AUDIT_BASE_SYSTEM_PROMPT, "max_turns": 2}
+    ) == (prompt, None)
+
+    seen: list[tuple[Path, str, Path]] = []
+
+    def fake_attempt(cmd, orig_prompt, *_a, **_kw):
+        p_idx = cmd.index("--prompt-file") + 1
+        eff = Path(cmd[p_idx])
+        seen.append((eff, eff.read_text(encoding="utf-8"), orig_prompt))
+        assert cmd[cmd.index("--system-prompt-override") + 1] == AUDIT_BASE_SYSTEM_PROMPT
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(peer_mod, "_run_single_grok_attempt", fake_attempt)
+    opts = {
+        "tools": ["read_file", "grep", "list_dir"],
+        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
+        "max_turns": 8,
+        "timeout": 120.0,
+        "reasoning_effort": "high",
+    }
+    with pytest.raises(RuntimeError, match="boom"):
+        peer_mod._execute_candidate_once(
+            prompt,
+            tmp_path / "out.md",
+            "grok-4.7",
+            opts,
+            False,
+            "sid-1",
+            diag_out=None,
+            is_fallback=False,
+        )
+    assert len(seen) == 1
+    assert seen[0][0] != prompt and seen[0][2] == prompt
+    assert "[TURN BUDGET]" in seen[0][1] and "<= 25 total tool calls" in seen[0][1]
+    assert not seen[0][0].exists()

@@ -126,14 +126,30 @@ VERDICT_RESERVE_TURNS: int = 2
 BOUNDED_TOOL_BUDGET_PROMPT: str = (
     "You have read-only tools (read_file, grep, list_dir) to inspect cross-file invariants, "
     "AST structures, and linters. Batch multiple parallel read_file/grep calls in the same turn "
-    "(target 3-5 files per turn to finish exploration in 4-5 tool turns), and rely on supplied file:line anchors first. "
-    "Budget your tool usage strictly: complete repository exploration "
-    f"with at least {VERDICT_RESERVE_TURNS} turns remaining before max_turns (if max_turns is reached, "
-    "an intentional 2-phase Explore-Then-Synthesize turn will collect your final verdict), "
+    "(target 3-5 files per turn to finish exploration within your turn budget), and rely on "
+    "supplied file:line anchors first. Budget your tool usage strictly: complete repository "
+    f"exploration with at least {VERDICT_RESERVE_TURNS} turns remaining before max_turns, "
     "and in your final synthesis turn (containing zero tool calls) emit your complete YAML "
     "frontmatter verdict enclosed in '---' with risk_score as an integer 1..5 and conditions "
     "items containing id, description, and blocking."
 )
+
+
+def inject_turn_budget_guidance(prompt_text: str, max_turns: int, *, tools_enabled: bool) -> str:
+    """Append an ephemeral [TURN BUDGET] user-turn trailer when tools and reserve turns apply."""
+    if not tools_enabled or max_turns < 3:
+        return prompt_text
+    explore_cap = max_turns - VERDICT_RESERVE_TURNS
+    tool_cap = 25 if max_turns <= 10 else explore_cap * 4
+    trailer = (
+        "\n\n[TURN BUDGET]\n"
+        f"- Hard limit: {max_turns} turns total (finish repository exploration in <= {explore_cap} "
+        f"tool-using turns and <= {tool_cap} total tool calls by batching 3-5 parallel read_file/grep calls).\n"
+        f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
+        "emitting your complete YAML frontmatter verdict; do NOT rely on extra synthesis turns.\n"
+    )
+    return prompt_text.rstrip() + trailer
+
 
 _AUDIT_HEADER_PROMPT: str = (
     "You are an expert software, architecture, and specification peer auditor. "
