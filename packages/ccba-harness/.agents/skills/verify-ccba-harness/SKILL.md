@@ -16,8 +16,8 @@ gpi:
   p: 1.0
 metadata:
   author: CCBA
-  version: 1.0.2
-sync_commit: "ffffadd79b96bcbb8534ef202a9067d175414a95"
+  version: 1.0.3
+sync_commit: "f95e406e3a01685ecded6fb9b7bed69a4199dab3"
 covered_sha256:
   packages/ccba-harness/src/ccba_harness/cli/core.py: "0dae280c0bfcd61a6287000cbec3d74f421ef7b32b5f4a7ee0f130d3e581688a"
   packages/ccba-harness/src/ccba_harness/cli/_envelope.py: "6f000a29ab4d3755b6ffa11925e4070e8a188f4d0aaa1e54338981dfb7817d0c"
@@ -25,7 +25,7 @@ covered_sha256:
   packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py: "94e85a7a66839a3cfc7884c9698b3f9de8a0bc9b7899c0969a785cba53377a75"
   packages/ccba-harness/src/ccba_harness/gpi.py: "aae45835ee736dd4cff77bfbbda47be46e6121b536a55f8b7621c444e488df92"
   packages/ccba-harness/src/ccba_harness/verifier.py: "006c84729378cf95b2aa1534bc1d931586e8e6d6341609b0f7fba02ddc42d84f"
-  packages/ccba-harness/src/ccba_harness/door_policy.py: "bf1b71f7f4176a41aff73e86fbbd486d09672803af96a5874fd6dbcfccbe2c5f"
+  packages/ccba-harness/src/ccba_harness/door_policy.py: "3983f3e4eb2cda0194b0512d881d946ffd65d7ba54990d0d819a16cecbe0d5d6"
   packages/ccba-harness/src/ccba_harness/skill_validator.py: "83050cc32d1eb2e7e22a4489c651f3517fbb97c0431206b35063d1cb89b2709f"
   packages/ccba-harness/src/ccba_harness/_skill_frontmatter.py: "2d61abbd32b78d5ec462c34a3bb28d5e62849217cff1bf7e4b2c7ab8568ddcbc"
   packages/ccba-harness/src/ccba_harness/_skill_content_checks.py: "e3fd35f2994c5fb5600a44e088106b0faad528db5548a7f6fd71c4ad9f57a0c4"
