@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-08] [synthesize] | Hoàn Tất Cụm PR #1034–#1038, Đồng Bộ 6/6 Spokes & Đúc Kết Mục 91
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hoàn tất chuỗi PR `#1034`–`#1038` (`2c2d0226`, `f2d30198`, `452ecd54`, `6518cbb3`, `cd2eee40` gồm đồng bộ provenance `verify-ccba-harness v1.0.3`), đồng bộ `6/6` Spokes (`IBST_UNIFIED_ERP`, `ctymmt_ai_native_organization`, `ccba-legal-knowledge #87`, `idop-ccba-way #270`, `dgx-spark-toolkit #405`, `vvc-second-brain-scripts #168`), cập nhật `RULE-4.20` qua `compact_session_learnings.py --upsert-rule`, và ghi Mục 91 (`823` steps, `262` turns, `46.98M` tokens, `0` lỗi crash).
+
 ## [2026-12-08] [adr] | Consecutive MODEL_REFUSAL Guard & Ephemeral Turn-Budget Trailer (`IN_PR`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-08_peer_refusal_guard_and_turn_budget_grilling_resolution.md](decisions/2026-12-08_peer_refusal_guard_and_turn_budget_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py](../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py), [../../packages/ccba-harness/src/ccba_harness/_peer_failover.py](../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py](../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py), [../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py](../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py), [../../packages/ccba-harness/src/ccba_harness/peer.py](../../packages/ccba-harness/src/ccba_harness/peer.py), [../peer_exchange/PEER_HANDSHAKE.md](../peer_exchange/PEER_HANDSHAKE.md), [../../docs/rules/execution_coordination_guardrails.md](../../docs/rules/execution_coordination_guardrails.md)
