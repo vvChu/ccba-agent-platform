@@ -37,6 +37,7 @@ from ._peer_profiles import (
     PeerExecutionProfile,
     RequestType,
     VerdictType,
+    inject_turn_budget_guidance,
 )
 
 __all__ = [
@@ -75,8 +76,10 @@ __all__ = [
     "_terminate_proc_tree",
     "_unwrap_and_recover_stdout",
     "_unwrap_grok_json_stdout",
+    "inject_turn_budget_guidance",
     "inspect_session_liveness",
     "is_max_turns_exhausted",
+    "prepare_effective_prompt_file",
     "write_synthesis_prompt_file",
 ]
 
@@ -297,6 +300,33 @@ def write_synthesis_prompt_file(prompt_path: Path, request_id: str | None = None
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(f"{SYNTHESIS_FALLBACK_PROMPT}{req_clause}")
     return tmp_path
+
+
+def prepare_effective_prompt_file(
+    prompt_path: Path, opts: dict[str, Any]
+) -> tuple[Path, Path | None]:
+    """Build ephemeral synthesis or turn-budget prompt file without mutating prompt_path."""
+    if opts.get("is_synthesis_turn"):
+        tmp = write_synthesis_prompt_file(prompt_path)
+        return tmp, tmp
+    max_turns = opts.get("max_turns")
+    if (
+        bool(opts.get("tools"))
+        and bool(opts.get("system_prompt"))
+        and not isinstance(max_turns, bool)
+        and isinstance(max_turns, int)
+        and max_turns >= 3
+        and prompt_path.exists()
+    ):
+        raw = prompt_path.read_text(encoding="utf-8", errors="replace")
+        rendered = inject_turn_budget_guidance(raw, max_turns, tools_enabled=True)
+        if rendered != raw:
+            fd, tmp_name = tempfile.mkstemp(prefix="grok_budget_", suffix=".md")
+            tmp_path = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(rendered)
+            return tmp_path, tmp_path
+    return prompt_path, None
 
 
 def _recover_verdict_from_chat_history(

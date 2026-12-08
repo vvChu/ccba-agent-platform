@@ -468,3 +468,131 @@ def test_dedup_exempts_agentic_code_drops_corrupt_receipt_and_caps_untracked(
     # A5: Exceeding _MAX_UNTRACKED_FILES returns None (fail-safe skip dedup)
     many = "\x00".join(f"f{i}.txt" for i in range(dedup_mod._MAX_UNTRACKED_FILES + 1))
     assert dedup_mod._hash_untracked_files(tmp_path, many) is None
+
+
+def test_consecutive_model_refusal_strikes_and_cooldown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Strike 1 skips cooldown; strike 2 within 30m sets 15m cooldown and resets; expiry prunes."""
+    from ccba_harness._peer_failover import load_active_cooldowns, record_quota_cooldown
+    from ccba_harness._peer_refusal_guard import record_model_refusal
+
+    cd_file = tmp_path / "cooldown.json"
+    rf_file = tmp_path / "refusals.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+
+    t0 = 1_700_000_000.0
+    assert record_model_refusal(
+        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, reason="refusal", now=t0
+    ) == (1, False)
+    assert not load_active_cooldowns(now=t0)
+    assert record_model_refusal(
+        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, reason="refusal", now=t0 + 60.0
+    ) == (2, True)
+    assert "[PEER-REFUSAL-COOLDOWN]" in capsys.readouterr().err
+    active = load_active_cooldowns(now=t0 + 60.0)
+    assert active["claude-opus-5-5-high"]["expires_at"] == t0 + 960.0
+    assert "claude-opus-5-5-high" not in json.loads(rf_file.read_text(encoding="utf-8"))
+
+    # Window expiry (1801s later) prunes earlier strike -> strike 1 again
+    assert record_model_refusal("m2", cooldown_fn=record_quota_cooldown, now=t0) == (1, False)
+    assert record_model_refusal("m2", cooldown_fn=record_quota_cooldown, now=t0 + 1801.0) == (
+        1,
+        False,
+    )
+    assert not load_active_cooldowns(now=t0 + 1801.0).get("m2")
+
+
+def test_refusal_guard_prune_clear_success_and_disabled_knobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stale/malformed entries prune on write; failover success clears; <= 0 disables guard."""
+    from ccba_harness._peer_failover import record_quota_cooldown, run_candidates_with_failover
+    from ccba_harness._peer_refusal_guard import record_model_refusal
+
+    cd_file = tmp_path / "cooldown.json"
+    rf_file = tmp_path / "refusals.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
+    t0 = 1_700_000_000.0
+    rf_file.write_text(
+        json.dumps({"stale": [t0 - 5000.0], "bad": "oops", "bools": [True]}), encoding="utf-8"
+    )
+
+    assert record_model_refusal("m1", cooldown_fn=record_quota_cooldown, now=t0) == (1, False)
+    stored = json.loads(rf_file.read_text(encoding="utf-8"))
+    assert set(stored.keys()) == {"m1"}
+
+    monkeypatch.setattr(time, "time", lambda: t0 + 10.0)
+    assert run_candidates_with_failover(["m1"], "m1", False, lambda _c, _d, _fb: True) is True
+    assert "m1" not in json.loads(rf_file.read_text(encoding="utf-8"))
+
+    for knob in (
+        "CCBA_PEER_REFUSAL_THRESHOLD",
+        "CCBA_PEER_REFUSAL_WINDOW",
+        "CCBA_PEER_REFUSAL_COOLDOWN",
+    ):
+        monkeypatch.setenv(knob, "0")
+        assert record_model_refusal("m1", cooldown_fn=record_quota_cooldown, now=t0) == (0, False)
+        monkeypatch.delenv(knob, raising=False)
+
+
+def test_refusal_guard_cooldown_ttl_zero_non_clobber_and_fail_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CCBA_PEER_COOLDOWN_TTL=0 preserves existing cooldown file; OSError fails open with [WARN]."""
+    from ccba_harness._peer_failover import record_quota_cooldown
+    from ccba_harness._peer_refusal_guard import clear_model_refusals, record_model_refusal
+
+    cd_file = tmp_path / "cooldown.json"
+    rf_file = tmp_path / "refusals.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
+    t0 = 1_700_000_000.0
+    cd_file.write_text(
+        json.dumps({"grok-4.7": {"expires_at": t0 + 14400.0, "reason": "429"}}), encoding="utf-8"
+    )
+
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_TTL", "0")
+    assert record_model_refusal(
+        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, now=t0
+    ) == (1, False)
+    assert record_model_refusal(
+        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, now=t0 + 5.0
+    ) == (2, False)
+    assert "grok-4.7" in json.loads(cd_file.read_text(encoding="utf-8"))
+    assert len(json.loads(rf_file.read_text(encoding="utf-8"))["claude-opus-5-5-high"]) == 2
+    clear_model_refusals("claude-opus-5-5-high")
+
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.setattr(
+        "ccba_harness._peer_refusal_guard.atomic_write_json",
+        lambda *_a: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    assert record_model_refusal("m-err", cooldown_fn=record_quota_cooldown, now=t0) == (0, False)
+    assert "[WARN] Refusal guard failed open" in capsys.readouterr().err
+
+
+def test_resolve_refusal_strikes_path_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify exact 4-branch contract for resolve_refusal_strikes_path inside/outside pytest."""
+    from ccba_harness._peer_refusal_guard import resolve_refusal_strikes_path
+
+    custom = tmp_path / "custom_refusal.json"
+    cd_file = tmp_path / "sub" / "cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(custom))
+    assert resolve_refusal_strikes_path() == custom
+
+    monkeypatch.delenv("CCBA_PEER_REFUSAL_FILE", raising=False)
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    assert resolve_refusal_strikes_path() == cd_file.parent / ".ccba_refusal_strikes.json"
+
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_FILE", raising=False)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "active")
+    assert resolve_refusal_strikes_path() is None
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    assert resolve_refusal_strikes_path() == Path.home() / ".grok" / ".ccba_refusal_strikes.json"

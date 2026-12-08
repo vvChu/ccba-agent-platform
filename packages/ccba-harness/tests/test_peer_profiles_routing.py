@@ -456,3 +456,24 @@ def test_cond_r1_stopped_signoff_parent_with_revise_verdict(tmp_path: Path) -> N
         effective_profile="signoff_diff",
     )
     assert opts_p3["system_prompt"] == AUDIT_BASE_SYSTEM_PROMPT
+
+
+def test_turn_budget_prompt_and_guidance_scaling() -> None:
+    """Verify BOUNDED_TOOL_BUDGET_PROMPT drops Explore-Then-Synthesize promise and scales trailer."""
+    from ccba_harness._peer_profiles import (
+        BOUNDED_TOOL_BUDGET_PROMPT,
+        inject_turn_budget_guidance,
+    )
+
+    assert "Explore-Then-Synthesize" not in BOUNDED_TOOL_BUDGET_PROMPT
+    assert "Batch multiple parallel read_file/grep calls" in BOUNDED_TOOL_BUDGET_PROMPT
+
+    small = inject_turn_budget_guidance("Body", 8, tools_enabled=True)
+    assert "[TURN BUDGET]" in small
+    assert "<= 6 tool-using turns and <= 25 total tool calls" in small
+
+    deep = inject_turn_budget_guidance("Body", 25, tools_enabled=True)
+    assert "<= 23 tool-using turns and <= 92 total tool calls" in deep
+
+    assert inject_turn_budget_guidance("Body", 2, tools_enabled=True) == "Body"
+    assert inject_turn_budget_guidance("Body", 8, tools_enabled=False) == "Body"

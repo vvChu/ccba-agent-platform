@@ -12,6 +12,12 @@ from typing import Any
 from urllib.parse import quote as _url_quote
 
 from ._mutex import FileMutexLock
+from ._peer_refusal_guard import (
+    _env_float as _env_float,
+    atomic_write_json,
+    clear_model_refusals,
+    record_model_refusal,
+)
 
 # isort: skip_file
 from ._peer_failover_signals import (  # noqa: F401
@@ -59,15 +65,6 @@ def is_local_model(model: str) -> bool:
 def is_same_family_model(model: str) -> bool:
     """Return True when the model slug belongs to the same Gemini family as Antigravity."""
     return str(model or "").strip().lower().startswith(_SAME_FAMILY_PREFIXES)
-
-
-def _env_float(name: str, default: float) -> float:
-    """Read a non-negative float from an environment variable with safe fallback."""
-    try:
-        raw = os.getenv(name, "").strip()
-        return max(0.0, float(raw)) if raw else default
-    except ValueError:
-        return default
 
 
 def is_cooldown_ignored() -> bool:
@@ -140,11 +137,16 @@ def _resolve_cooldown_ttl(reason: str) -> float:
     return base_ttl
 
 
-def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> None:
+def record_quota_cooldown(
+    model: str, reason: str, now: float | None = None, *, ttl_override: float | None = None
+) -> bool:
     """Persist a quota cooldown record for a model under FileMutexLock."""
-    path, ttl = resolve_cooldown_path(), _resolve_cooldown_ttl(reason)
-    if path is None or ttl <= 0 or not model:
-        return
+    if _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS) <= 0:
+        return False
+    eff_ttl = float(ttl_override) if ttl_override is not None else _resolve_cooldown_ttl(reason)
+    path = resolve_cooldown_path()
+    if path is None or eff_ttl <= 0 or not model:
+        return False
     now_ts = time.time() if now is None else float(now)
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
@@ -152,15 +154,10 @@ def record_quota_cooldown(model: str, reason: str, now: float | None = None) -> 
         active[model] = {
             "reason": reason.strip()[:DEFAULT_ERROR_SNIPPET_MAX_CHARS],
             "recorded_at": now_ts,
-            "expires_at": now_ts + ttl,
+            "expires_at": now_ts + eff_ttl,
         }
-        tmp = path.with_suffix(f"{path.suffix}.tmp_{os.getpid()}_{time.time_ns()}")
-        try:
-            tmp.write_text(json.dumps(active, indent=2, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
-        except Exception:
-            tmp.unlink(missing_ok=True)
-            raise
+        atomic_write_json(path, active)
+    return True
 
 
 def sync_peer_exchange_dirs(
@@ -232,6 +229,8 @@ def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> str:
     )
     if reason == "QUOTA_EXHAUSTED":
         record_quota_cooldown(candidate, snippet)
+    elif reason == "MODEL_REFUSAL":
+        record_model_refusal(candidate, cooldown_fn=record_quota_cooldown, reason=snippet)
     wasted = (
         f", wasted {signals.wasted_tokens} tok / ${signals.wasted_cost_usd:.4f}"
         if signals.wasted_tokens > 0
@@ -536,6 +535,7 @@ def run_candidates_with_failover(
         diag_out: dict[str, Any] = {}
         is_fb = (not explicit_model) and bool(primary_model) and (cand != primary_model)
         if dispatch_fn(cand, diag_out, is_fb):
+            clear_model_refusals(cand)
             return True
         if handle_candidate_failure(cand, diag_out) == "SANDBOX_PROXY_BLOCKED":
             sandbox_blocked = True
