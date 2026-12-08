@@ -53,3 +53,27 @@ def test_eval_gate_skill_has_scoped_test_guidance() -> None:
     assert "khoanh vùng" in content.lower() or "scoped" in content.lower(), (
         "eval-gate/SKILL.md must instruct scoped test execution"
     )
+
+
+def test_agents_md_enforces_post_impl_and_merge_verification_gate() -> None:
+    """Verify both AGENTS.md and .agents/AGENTS.md enforce Post-Impl & Merge Verification Gate."""
+    root = Path(__file__).resolve().parent.parent
+    expected_invariant = (
+        "- **Post-Impl & Merge Verification Gate (ADR-0058 / ADR-0067)**: Mọi Execution Plan "
+        "triển khai hoặc merge mã nguồn (kể cả sau `/ccba-grilling` hay khi user chỉ gõ lệnh "
+        "ngắn như `proceed`/`tiếp`) BẮT BUỘC bao gồm bước `python -m ccba_harness verify-patch` "
+        "và — với PR `ONE_WAY_DOOR` trên Spoke `PRIVATE` hoặc đợt gom sóng `pre-live` theo "
+        "Hybrid Gate v2.7 — bước `ccba-harness door-triage [--wave-mode pre-live "
+        "--since-ref <base>] --require-post-impl-review --logic-loc <N> <changed_files...>` "
+        'kèm Post-Impl `code_review`/`arch_audit` (phiên gốc mới `resume_session_id: "new"`, '
+        "hội tụ `blocking == 0` trực tiếp hoặc qua `signoff_diff --fork-session`) trước khi "
+        "`gh pr merge` / `--apply`; phán quyết Plan Audit (`APPROVE_PLAN`) không thay thế "
+        "kiểm định Post-Impl."
+    )
+    for rel_path in ("AGENTS.md", ".agents/AGENTS.md"):
+        agents_file = root / rel_path
+        assert agents_file.exists(), f"{rel_path} must exist"
+        text = agents_file.read_text(encoding="utf-8")
+        assert expected_invariant in text, (
+            f"{rel_path} must enforce exact Post-Impl & Merge Verification Gate invariant"
+        )

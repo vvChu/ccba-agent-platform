@@ -102,7 +102,12 @@ _DEPLOYER_POSTURE_AUTHZ_PATTERNS: tuple[str, ...] = (
 _POST_IMPL_PASS_VERDICTS: frozenset[str] = frozenset(
     {"APPROVE", "APPROVE_WITH_CONDITIONS", "FINAL_ACCEPT"}
 )
+_POST_IMPL_ANCESTOR_VERDICTS: frozenset[str] = frozenset(
+    {"APPROVE", "APPROVE_WITH_CONDITIONS", "APPROVE_WITH_RESERVATIONS", "FINAL_ACCEPT", "REJECT"}
+)
 _POST_IMPL_PROFILES: frozenset[str] = frozenset({"code_review", "arch_audit"})
+_POST_IMPL_FORK_PROFILES: frozenset[str] = frozenset({"signoff_diff", "code_review", "arch_audit"})
+_MAX_LINEAGE_DEPTH = 5
 _VERDICT_SCAN_PREFIXES: tuple[str, ...] = (
     "grok_",
     "verdict_",
@@ -533,19 +538,28 @@ def _index_prompt_envelopes(peer_exchange_dir: Path) -> dict[str, Any]:
     return prompts
 
 
-def _extract_valid_telemetry_sid(verdict: Any, prompt_env: Any) -> str | None:
+def _is_post_impl_node_allowed(prompt_env: Any, *, is_forked: bool) -> bool:
+    """Validates profile and request_type invariants for root vs forked Post-Impl nodes."""
+    prof = (getattr(prompt_env, "profile", None) or "").strip()
+    req_type = (getattr(prompt_env, "request_type", None) or "").strip()
+    if is_forked:
+        return prof in _POST_IMPL_FORK_PROFILES or (not prof and req_type in {"review", "verify"})
+    return prof in _POST_IMPL_PROFILES or (not prof and req_type == "review")
+
+
+def _extract_valid_telemetry_sid(
+    verdict: Any, prompt_env: Any, *, is_forked: bool = False
+) -> str | None:
     """Validates profile linkage and telemetry session proof for a Post-Impl verdict."""
     from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
 
-    tel = verdict.telemetry
-    prof = (getattr(prompt_env, "profile", None) or "").strip()
-    req_type = (getattr(prompt_env, "request_type", None) or "").strip()
-    if prof not in _POST_IMPL_PROFILES and not (not prof and req_type == "review"):
+    if not _is_post_impl_node_allowed(prompt_env, is_forked=is_forked):
         return None
+    tel = verdict.telemetry
     if isinstance(tel, PeerVerdictTelemetry):
         sid = (tel.session_id or "").strip()
         return sid if sid and sid.lower() != "none" else None
-    if isinstance(tel, CombinedTelemetry):
+    if isinstance(tel, CombinedTelemetry) and not is_forked:
         bd = tel.profile_breakdown or {}
         if not _POST_IMPL_PROFILES.issubset(bd.keys()):
             return None
@@ -571,18 +585,105 @@ def _parse_aware_iso_epoch(raw_ts: str | None) -> float | None:
     return dt.timestamp()
 
 
-def _evaluate_verdict_candidate(
-    md_path: Path, prompts: dict[str, Any], since_epoch: float | None
-) -> tuple[float, dict[str, Any]] | None:
-    """Evaluates one verdict markdown file against the 6 Post-Impl fail-closed invariants."""
-    from ._peer_models import parse_verdict_from_md  # noqa: PLC0415
-
-    try:
-        text = md_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+def _parse_valid_node_epoch(
+    verdict: Any, prompt_env: Any, since_epoch: float | None, now_ts: float
+) -> float | None:
+    """Parses and validates aware timestamp bounds against clock skew and --since-ref."""
+    raw_ts = verdict.timestamp or prompt_env.timestamp
+    ts_epoch = _parse_aware_iso_epoch(raw_ts)
+    if (
+        ts_epoch is None
+        or ts_epoch > now_ts + _MAX_CLOCK_SKEW_SECONDS
+        or (since_epoch is not None and ts_epoch < since_epoch)
+    ):
         return None
-    verdict = parse_verdict_from_md(text)
-    if verdict is None or verdict.verdict not in _POST_IMPL_PASS_VERDICTS:
+    return ts_epoch
+
+
+def _index_verdicts_by_sid(
+    peer_exchange_dir: Path, prompts: dict[str, Any]
+) -> tuple[list[tuple[Path, Any]], dict[str, tuple[Any, Any]], set[str]]:
+    """Indexes parsed verdicts and unique PeerVerdictTelemetry session IDs (fail-closed)."""
+    from ._peer_models import PeerVerdictTelemetry, parse_verdict_from_md  # noqa: PLC0415
+
+    parsed: list[tuple[Path, Any]] = []
+    by_sid: dict[str, tuple[Any, Any]] = {}
+    seen_sids: set[str] = set()
+    ambiguous_sids: set[str] = set()
+    for md_path in sorted(peer_exchange_dir.glob("*.md"), key=lambda p: (p.stem, p.name)):
+        if not md_path.name.startswith(_VERDICT_SCAN_PREFIXES):
+            continue
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        verdict = parse_verdict_from_md(text)
+        if verdict is None:
+            continue
+        parsed.append((md_path, verdict))
+        if isinstance(verdict.telemetry, PeerVerdictTelemetry):
+            sid = (verdict.telemetry.session_id or "").strip()
+            if sid and sid.lower() != "none":
+                if sid in seen_sids:
+                    ambiguous_sids.add(sid)
+                    by_sid.pop(sid, None)
+                else:
+                    seen_sids.add(sid)
+                    env = prompts.get(verdict.request_id)
+                    if env is not None:
+                        by_sid[sid] = (verdict, env)
+    return parsed, by_sid, ambiguous_sids
+
+
+def _verify_forked_lineage(
+    leaf_sid: str,
+    leaf_env: Any,
+    leaf_ts: float,
+    by_sid: dict[str, tuple[Any, Any]],
+    ambiguous_sids: set[str],
+    since_epoch: float | None,
+    now_ts: float,
+) -> bool:
+    """Walks resume_session_id chain backwards to a valid fresh Post-Impl review root."""
+    parent_sid = (getattr(leaf_env, "resume_session_id", None) or "").strip()
+    child_ts = leaf_ts
+    visited: set[str] = {leaf_sid}
+    for _ in range(_MAX_LINEAGE_DEPTH):
+        if not parent_sid or parent_sid in ambiguous_sids or parent_sid in visited:
+            return False
+        visited.add(parent_sid)
+        node = by_sid.get(parent_sid)
+        if node is None:
+            return False
+        p_verdict, p_env = node
+        if p_verdict.verdict not in _POST_IMPL_ANCESTOR_VERDICTS:
+            return False
+        p_ts = _parse_valid_node_epoch(p_verdict, p_env, since_epoch, now_ts)
+        if p_ts is None or p_ts > child_ts + _MAX_CLOCK_SKEW_SECONDS:
+            return False
+        next_sid = (getattr(p_env, "resume_session_id", None) or "").strip()
+        is_root = not next_sid or next_sid.lower() == "new"
+        if not _is_post_impl_node_allowed(p_env, is_forked=not is_root):
+            return False
+        if is_root:
+            return True
+        parent_sid = next_sid
+        child_ts = p_ts
+    return False
+
+
+def _evaluate_verdict_candidate(
+    md_path: Path,
+    verdict: Any,
+    prompts: dict[str, Any],
+    since_epoch: float | None,
+    *,
+    by_sid: dict[str, tuple[Any, Any]],
+    ambiguous_sids: set[str],
+    now_ts: float,
+) -> tuple[float, dict[str, Any]] | None:
+    """Evaluates one parsed verdict against Post-Impl fail-closed and lineage invariants."""
+    if verdict.verdict not in _POST_IMPL_PASS_VERDICTS:
         return None
     if any(c.blocking for c in verdict.conditions):
         return None
@@ -590,19 +691,18 @@ def _evaluate_verdict_candidate(
     if prompt_env is None:
         return None
     resume_sid = (getattr(prompt_env, "resume_session_id", None) or "").strip()
-    if resume_sid and resume_sid.lower() != "new":
+    is_forked = bool(resume_sid and resume_sid.lower() != "new")
+    sid = _extract_valid_telemetry_sid(verdict, prompt_env, is_forked=is_forked)
+    if sid is None or sid in ambiguous_sids:
         return None
-    sid = _extract_valid_telemetry_sid(verdict, prompt_env)
-    if sid is None:
+    ts_epoch = _parse_valid_node_epoch(verdict, prompt_env, since_epoch, now_ts)
+    if ts_epoch is None:
         return None
-    raw_ts = verdict.timestamp or prompt_env.timestamp
-    ts_epoch = _parse_aware_iso_epoch(raw_ts)
-    if (
-        ts_epoch is None
-        or ts_epoch > time.time() + _MAX_CLOCK_SKEW_SECONDS
-        or (since_epoch is not None and ts_epoch < since_epoch)
+    if is_forked and not _verify_forked_lineage(
+        sid, prompt_env, ts_epoch, by_sid, ambiguous_sids, since_epoch, now_ts
     ):
         return None
+    raw_ts = verdict.timestamp or prompt_env.timestamp
     return ts_epoch, {
         "valid": True,
         "matched_file": md_path.name,
@@ -633,11 +733,19 @@ def verify_post_impl_review_evidence(
             "session_id": None,
         }
     prompts = _index_prompt_envelopes(peer_exchange_dir)
+    parsed, by_sid, ambiguous_sids = _index_verdicts_by_sid(peer_exchange_dir, prompts)
+    now_ts = time.time()
     best: tuple[float, dict[str, Any]] | None = None
-    for md_path in sorted(peer_exchange_dir.glob("*.md"), key=lambda p: (p.stem, p.name)):
-        if not md_path.name.startswith(_VERDICT_SCAN_PREFIXES):
-            continue
-        cand = _evaluate_verdict_candidate(md_path, prompts, since_epoch)
+    for md_path, verdict in parsed:
+        cand = _evaluate_verdict_candidate(
+            md_path,
+            verdict,
+            prompts,
+            since_epoch,
+            by_sid=by_sid,
+            ambiguous_sids=ambiguous_sids,
+            now_ts=now_ts,
+        )
         if cand is not None and (best is None or cand[0] > best[0]):
             best = cand
     if best is not None:
