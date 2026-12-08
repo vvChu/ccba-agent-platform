@@ -323,8 +323,12 @@ def prepare_effective_prompt_file(
         if rendered != raw:
             fd, tmp_name = tempfile.mkstemp(prefix="grok_budget_", suffix=".md")
             tmp_path = Path(tmp_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(rendered)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(rendered)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                raise
             return tmp_path, tmp_path
     return prompt_path, None
 

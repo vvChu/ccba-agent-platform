@@ -7,6 +7,7 @@ deterministic 10% SHA-256 audit sampler.
 
 from __future__ import annotations
 
+import datetime
 import enum
 import fnmatch
 import hashlib
@@ -554,12 +555,27 @@ def _extract_valid_telemetry_sid(verdict: Any, prompt_env: Any) -> str | None:
     return None
 
 
+_MAX_CLOCK_SKEW_SECONDS = 300.0
+
+
+def _parse_aware_iso_epoch(raw_ts: str | None) -> float | None:
+    """Parse ISO-8601 timestamp requiring explicit timezone offset (rejects naive)."""
+    if not raw_ts or not isinstance(raw_ts, str):
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(raw_ts.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return None
+    return dt.timestamp()
+
+
 def _evaluate_verdict_candidate(
     md_path: Path, prompts: dict[str, Any], since_epoch: float | None
 ) -> tuple[float, dict[str, Any]] | None:
     """Evaluates one verdict markdown file against the 6 Post-Impl fail-closed invariants."""
     from ._peer_models import parse_verdict_from_md  # noqa: PLC0415
-    from ._peer_telemetry import _parse_iso_ts  # noqa: PLC0415
 
     try:
         text = md_path.read_text(encoding="utf-8")
@@ -580,8 +596,12 @@ def _evaluate_verdict_candidate(
     if sid is None:
         return None
     raw_ts = verdict.timestamp or prompt_env.timestamp
-    ts_epoch = _parse_iso_ts(raw_ts)
-    if ts_epoch is None or (since_epoch is not None and ts_epoch < since_epoch):
+    ts_epoch = _parse_aware_iso_epoch(raw_ts)
+    if (
+        ts_epoch is None
+        or ts_epoch > time.time() + _MAX_CLOCK_SKEW_SECONDS
+        or (since_epoch is not None and ts_epoch < since_epoch)
+    ):
         return None
     return ts_epoch, {
         "valid": True,

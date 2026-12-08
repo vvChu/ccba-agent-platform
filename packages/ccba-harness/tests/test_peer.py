@@ -2356,3 +2356,35 @@ def test_prepare_effective_prompt_file_and_execute_candidate_cleanup(
     assert seen[0][0] != prompt and seen[0][2] == prompt
     assert "[TURN BUDGET]" in seen[0][1] and "<= 25 total tool calls" in seen[0][1]
     assert not seen[0][0].exists()
+
+
+def test_prepare_effective_prompt_file_unlinks_temp_on_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify temp prompt file is unlinked if fdopen/write fails."""
+    import os as os_mod
+    import tempfile
+
+    from ccba_harness._peer_profiles import AUDIT_BASE_SYSTEM_PROMPT
+    from ccba_harness._peer_watchdog import prepare_effective_prompt_file
+
+    prompt = tmp_path / "prompt_grok_err.md"
+    prompt.write_text("---\nrequest_id: req-e\n---\n\nBody\n", encoding="utf-8")
+    created_tmp = tmp_path / "grok_budget_leak.md"
+
+    def fake_mkstemp(prefix: str = "", suffix: str = ""):
+        fd = os_mod.open(created_tmp, os_mod.O_RDWR | os_mod.O_CREAT, 0o600)
+        return fd, str(created_tmp)
+
+    def fail_fdopen(fd: int, *_args, **_kw):
+        os_mod.close(fd)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tempfile, "mkstemp", fake_mkstemp)
+    monkeypatch.setattr(os_mod, "fdopen", fail_fdopen)
+    with pytest.raises(OSError, match="disk full"):
+        prepare_effective_prompt_file(
+            prompt,
+            {"tools": ["read_file"], "system_prompt": AUDIT_BASE_SYSTEM_PROMPT, "max_turns": 8},
+        )
+    assert not created_tmp.exists()

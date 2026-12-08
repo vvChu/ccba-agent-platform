@@ -412,3 +412,32 @@ def test_verify_post_impl_rejects_undated_pair_fail_closed(tmp_path: Path) -> No
     )
     assert verify_post_impl_review_evidence(pe_dir, since_epoch=None)["valid"] is False
     assert verify_post_impl_review_evidence(pe_dir, since_epoch=1.0)["valid"] is False
+
+
+def test_verify_post_impl_rejects_naive_and_future_timestamps(tmp_path: Path) -> None:
+    """Reject naive ISO timestamps and future clock skew > +300s; accept valid aware offset."""
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    for idx, (ts, expected) in enumerate(
+        (
+            ("2026-12-03T12:00:00", False),
+            ("2099-01-01T00:00:00+00:00", False),
+            ("2026-12-03T12:00:00+00:00", True),
+        )
+    ):
+        pe_dir = tmp_path / f"case_{idx}" / ".md" / "peer_exchange"
+        pe_dir.mkdir(parents=True)
+        (pe_dir / "prompt_grok_ts.md").write_text(
+            "---\nrequest_id: req-ts\nfrom_agent: antigravity\nto_agent: grok\n"
+            "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+            f"subject: TS\ntimestamp: '{ts}'\noutput_path: .md/peer_exchange/grok_ts.md\n---\nBody\n",
+            encoding="utf-8",
+        )
+        (pe_dir / "grok_ts.md").write_text(
+            "---\nrequest_id: req-ts\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+            f"summary: ok\ntimestamp: '{ts}'\ntelemetry:\n  session_id: sess-{idx}\n"
+            "  primary_model: grok-4.7\n  input_tokens: 10\n  output_tokens: 10\n  total_tokens: 20\n"
+            "---\nReview\n",
+            encoding="utf-8",
+        )
+        assert verify_post_impl_review_evidence(pe_dir, since_epoch=1.0)["valid"] is expected

@@ -2201,3 +2201,8 @@ def test_record_quota_cooldown_ttl_override_and_zero_guard(
     assert record_quota_cooldown("other", "429", now=t0, ttl_override=900.0) is False
     monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
     assert "claude-opus-5-5-high" in load_active_cooldowns(now=t0)
+
+    # Preserve longer existing 14400s cooldown when shorter ttl_override=900s arrives
+    assert record_quota_cooldown("long-m", "429", now=t0, ttl_override=14400.0) is True
+    assert record_quota_cooldown("long-m", "refusal", now=t0 + 10.0, ttl_override=900.0) is True
+    assert load_active_cooldowns(now=t0 + 10.0)["long-m"]["expires_at"] == t0 + 14400.0

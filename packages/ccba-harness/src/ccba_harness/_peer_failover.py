@@ -151,10 +151,13 @@ def record_quota_cooldown(
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
         active = load_active_cooldowns(now=now_ts)
+        exp = now_ts + eff_ttl
+        if ttl_override is not None and model in active:
+            exp = max(exp, float(active[model].get("expires_at", 0.0) or 0.0))
         active[model] = {
             "reason": reason.strip()[:DEFAULT_ERROR_SNIPPET_MAX_CHARS],
             "recorded_at": now_ts,
-            "expires_at": now_ts + eff_ttl,
+            "expires_at": exp,
         }
         atomic_write_json(path, active)
     return True
@@ -636,12 +639,7 @@ def format_summary_model_suffix(actual_model: str, spec_primary: str) -> str:
     is_fb = bool(
         actual_model != "unknown" and spec_primary and not actual_model.startswith(spec_primary)
     )
-    tags = "".join(
-        t
-        for t, f in (
-            (" [FALLBACK]", is_fb),
-            (" [SAME-FAMILY]", is_fb and is_same_family_model(actual_model)),
-        )
-        if f
+    tags = (" [FALLBACK]" if is_fb else "") + (
+        " [SAME-FAMILY]" if is_fb and is_same_family_model(actual_model) else ""
     )
     return f" | Model: {actual_model}{tags}"
