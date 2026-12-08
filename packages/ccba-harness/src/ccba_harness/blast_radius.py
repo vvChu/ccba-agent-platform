@@ -167,6 +167,23 @@ def _candidate_test_stems(stem: str) -> list[str]:
     return candidates
 
 
+def _iter_ancestor_dirs(file_path: Path, root_dir: Path) -> list[Path]:
+    """Return ancestor directories from file parent up to root_dir inclusive."""
+    resolved_root = root_dir.resolve()
+    candidate = file_path if file_path.is_absolute() else (resolved_root / file_path)
+    resolved_file = candidate.resolve()
+    if not resolved_file.is_relative_to(resolved_root):
+        return [resolved_root]
+    ancestors: list[Path] = []
+    cur = resolved_file.parent
+    while True:
+        ancestors.append(cur)
+        if cur == resolved_root or cur.parent == cur:
+            break
+        cur = cur.parent
+    return ancestors
+
+
 def recommend_tests(affected_files: list[str], root_dir: Path) -> list[str]:
     """Recommends specific pytest targets based on impacted files.
 
@@ -177,28 +194,36 @@ def recommend_tests(affected_files: list[str], root_dir: Path) -> list[str]:
     Returns:
         Sorted list of recommended test paths.
     """
+    resolved_root = root_dir.resolve()
     tests: set[str] = set()
     for rel_path in affected_files:
-        stem = Path(rel_path).stem
-        for cand in _candidate_test_stems(stem):
+        path_obj = Path(rel_path)
+        ancestors = _iter_ancestor_dirs(path_obj, resolved_root)
+        sub_ancestors = [a for a in ancestors if a != resolved_root]
+        for cand in _candidate_test_stems(path_obj.stem):
             matched = False
-            direct_test = root_dir / "tests" / f"test_{cand}.py"
-            if direct_test.exists():
-                tests.add(direct_test.relative_to(root_dir).as_posix())
-                matched = True
-
-            pkg_test = root_dir / "packages" / "ccba-harness" / "tests" / f"test_{cand}.py"
-            if pkg_test.exists():
-                tests.add(pkg_test.relative_to(root_dir).as_posix())
-                matched = True
-
+            for ancestor in sub_ancestors:
+                ancestor_test = ancestor / "tests" / f"test_{cand}.py"
+                if ancestor_test.is_file():
+                    tests.add(ancestor_test.relative_to(resolved_root).as_posix())
+                    matched = True
+                    break
+            if not matched:
+                direct_test = resolved_root / "tests" / f"test_{cand}.py"
+                if direct_test.is_file():
+                    tests.add(direct_test.relative_to(resolved_root).as_posix())
+                    matched = True
+                pkg_test = resolved_root / "packages" / "ccba-harness" / "tests" / f"test_{cand}.py"
+                if pkg_test.is_file():
+                    tests.add(pkg_test.relative_to(resolved_root).as_posix())
+                    matched = True
             if matched:
                 break
 
     if not tests:
         # Fallback to general test suites if present
         for candidate in ("tests", "packages/ccba-harness/tests"):
-            if (root_dir / candidate).exists():
+            if (resolved_root / candidate).exists():
                 tests.add(candidate)
                 break
 

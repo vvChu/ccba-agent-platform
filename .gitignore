@@ -23,7 +23,7 @@ wheels/
 # Virtual environments
 venv/
 ENV/
-.venv/
+.venv
 
 # IDE
 .idea/

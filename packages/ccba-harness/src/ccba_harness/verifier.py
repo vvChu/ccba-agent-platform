@@ -337,45 +337,18 @@ def _resolve_code_preset_commands(
     python_exec: str,
     cwd: Path | str | None = None,
 ) -> list[str]:
-    """Resolves the 'code' verification preset into ruff, mypy, and pytest commands."""
-    if not target_str:
-        return [
-            f"{python_exec} -m ruff check .",
-            f"{python_exec} -m ruff format --check .",
-            f"{python_exec} -m pytest tests/ -q",
-        ]
-    ws_root = Path(cwd).resolve() if cwd else Path.cwd().resolve()
-    t_path = Path(target_str)
-    resolved_target = t_path.resolve() if t_path.is_absolute() else (ws_root / t_path).resolve()
-    q_target = shlex.quote(t_path.as_posix())
-    src_raw = (
-        (t_path / "src").as_posix() + "/"
-        if (resolved_target / "src").exists()
-        else t_path.as_posix()
-    )
-    src_str = shlex.quote(src_raw)
-    if resolved_target.is_file() and not resolved_target.name.startswith("test_"):
-        from ccba_harness.blast_radius import recommend_tests
+    """Resolve the 'code' verification preset into lint, type-check, and pytest commands."""
+    from ccba_harness._verifier_code_preset import resolve_code_preset_commands
 
-        try:
-            rel_target = resolved_target.relative_to(ws_root).as_posix()
-        except ValueError:
-            rel_target = t_path.as_posix()
-        rec_paths = [p for p in recommend_tests([rel_target], ws_root) if (ws_root / p).exists()]
-        tests_str = " ".join(shlex.quote(p) for p in rec_paths) if rec_paths else q_target
-    else:
-        raw_tests = (
-            (t_path / "tests").as_posix()
-            if (resolved_target / "tests").exists()
-            else t_path.as_posix()
-        )
-        tests_str = shlex.quote(raw_tests)
-    return [
-        f"{python_exec} -m ruff check {q_target}",
-        f"{python_exec} -m ruff format --check {q_target}",
-        f"{python_exec} -m mypy {src_str} --follow-imports=silent",
-        f"{python_exec} -m pytest {tests_str} -q",
-    ]
+    base_dir = Path(cwd).resolve() if cwd else Path.cwd().resolve()
+    ws_root, is_hub = resolve_workspace_toplevel_and_hub(base_dir)
+    return resolve_code_preset_commands(
+        target_str,
+        python_exec,
+        base_dir=base_dir,
+        ws_root=ws_root,
+        is_hub=is_hub,
+    )
 
 
 def _git_clean_env() -> dict[str, str]:

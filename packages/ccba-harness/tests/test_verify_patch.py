@@ -725,3 +725,101 @@ def test_poll_loopback_readiness_fails_closed() -> None:
             is False
         )
     assert poll_loopback_readiness("http://127.0.0.1:8080/healthz", timeout_seconds=0.0) is False
+
+
+def test_recommend_tests_walks_ancestor_service_and_package_tests(tmp_path: Path) -> None:
+    """Verify recommend_tests checks ancestor tests/ directories before root fallback."""
+    from ccba_harness.blast_radius import recommend_tests
+
+    svc_src = tmp_path / "services" / "rag-service" / "domain" / "title_resolver.py"
+    svc_test = tmp_path / "services" / "rag-service" / "tests" / "test_title_resolver.py"
+    pkg_src = tmp_path / "packages" / "sample-pkg" / "src" / "sample_pkg" / "engine.py"
+    pkg_test = tmp_path / "packages" / "sample-pkg" / "tests" / "test_engine.py"
+    for f in (svc_src, svc_test, pkg_src, pkg_test):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("# stub\n", encoding="utf-8")
+
+    assert recommend_tests(["services/rag-service/domain/title_resolver.py"], tmp_path) == [
+        "services/rag-service/tests/test_title_resolver.py"
+    ]
+    assert recommend_tests(["packages/sample-pkg/src/sample_pkg/engine.py"], tmp_path) == [
+        "packages/sample-pkg/tests/test_engine.py"
+    ]
+
+
+def test_resolve_code_preset_spoke_flake8_and_fail_closed_guards(tmp_path: Path) -> None:
+    """Verify non-Hub Spoke uses flake8 only when .flake8 exists without ruff/pyproject configs."""
+    from ccba_harness.verifier import _git_clean_env
+
+    spoke_root = tmp_path / "spoke"
+    spoke_root.mkdir()
+    env = _git_clean_env()
+    subprocess.run(["git", "init"], cwd=str(spoke_root), env=env, capture_output=True, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/vvChu/dgx-spark-toolkit.git"],
+        cwd=str(spoke_root),
+        env=env,
+        capture_output=True,
+        check=True,
+    )
+
+    svc_dir = spoke_root / "services" / "rag-service"
+    svc_src = svc_dir / "domain" / "title_resolver.py"
+    svc_test = svc_dir / "tests" / "test_title_resolver.py"
+    flake8_cfg = svc_dir / ".flake8"
+    for f in (svc_src, svc_test, flake8_cfg):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("# stub\n", encoding="utf-8")
+
+    file_cmds = resolve_preset_commands(
+        "code", "services/rag-service/domain/title_resolver.py", cwd=spoke_root
+    )
+    assert len(file_cmds) == 2
+    assert (
+        "-m flake8 services/rag-service/domain/title_resolver.py --config=services/rag-service/.flake8"
+        in file_cmds[0]
+    )
+    assert file_cmds[1].endswith("-m pytest services/rag-service/tests/test_title_resolver.py -q")
+
+    dir_cmds = resolve_preset_commands("code", "services/rag-service", cwd=spoke_root)
+    assert len(dir_cmds) == 2
+    assert "-m flake8 services/rag-service --config=services/rag-service/.flake8" in dir_cmds[0]
+    assert dir_cmds[1].endswith("-m pytest services/rag-service/tests -q")
+
+    # Adding pyproject.toml or .ruff.toml at ancestor must fail-closed back to ruff + mypy
+    pyproject = spoke_root / "pyproject.toml"
+    pyproject.write_text("[tool.ruff]\n", encoding="utf-8")
+    ruff_fallback = resolve_preset_commands(
+        "code", "services/rag-service/domain/title_resolver.py", cwd=spoke_root
+    )
+    assert any("ruff check" in c for c in ruff_fallback)
+    assert any("mypy" in c for c in ruff_fallback)
+    assert not any("flake8" in c for c in ruff_fallback)
+
+    pyproject.unlink()
+    ruff_toml = svc_dir / ".ruff.toml"
+    ruff_toml.write_text("line-length = 100\n", encoding="utf-8")
+    ruff_local = resolve_preset_commands(
+        "code", "services/rag-service/domain/title_resolver.py", cwd=spoke_root
+    )
+    assert any("ruff check" in c for c in ruff_local)
+    assert not any("flake8" in c for c in ruff_local)
+
+    # Hub repository with .flake8 MUST still fail-closed to ruff + mypy
+    hub_root = tmp_path / "hub"
+    hub_root.mkdir()
+    _init_fake_hub_repo(
+        hub_root,
+        (
+            "services/rag-service/.flake8",
+            "services/rag-service/domain/title_resolver.py",
+            "services/rag-service/tests/test_title_resolver.py",
+        ),
+    )
+    (hub_root / "pyproject.toml").unlink()
+    hub_cmds = resolve_preset_commands(
+        "code", "services/rag-service/domain/title_resolver.py", cwd=hub_root
+    )
+    assert any("ruff check" in c for c in hub_cmds)
+    assert any("mypy" in c for c in hub_cmds)
+    assert not any("flake8" in c for c in hub_cmds)
