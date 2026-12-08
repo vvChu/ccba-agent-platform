@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-08`  
 > **Baseline:** `main @ f2d30198` (sau `PR #1035`)  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/governance/compile_catalog.py --in markdown --out json --json` $\rightarrow$ `status: "NO_MATCH"`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ tách leaf module [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py) giữ trần `< 650` LOC trên `_peer_failover.py` & `peer.py`.  
-> **Trạng thái:** `IN_PR` (cập nhật commit + PR sau post-impl `code_review`)  
+> **Trạng thái:** `COMPLETED (PR #1036, main @ 452ecd54)`  
 > **Báo cáo Peer Plan Audit (`gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]`):**
 > - **Pass 1 (`audit_plan`):** `e08a9080-5b28-4831-aca8-31ce7dbdf156` · Verdict: **`REVISE_PLAN`**, Risk: **`3`**, Blocking: **`3`** (`COND-01`..`COND-03`), Advisory: **`2`** (`COND-04`..`COND-05`) · `379.72s`, `\$0.4418`
 > - **Pass 2 (`signoff_diff`, `--fork-session`):** `48d66fae-733a-4577-bf8a-8b15646f12c8` · Verdict: **`APPROVE_WITH_CONDITIONS`**, Risk: **`2`**, Blocking: **`1`** (`COND-P2-01`), Advisory: **`2`** (`COND-P2-02`, `COND-SAME-FAMILY-REVIEW`) · `144.23s`, `\$0.2211`
