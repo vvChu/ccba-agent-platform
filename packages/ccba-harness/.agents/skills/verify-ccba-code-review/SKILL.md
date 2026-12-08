@@ -16,10 +16,10 @@ gpi:
   p: 1.0
 metadata:
   author: CCBA
-  version: 1.0.1
-sync_commit: "a0282a9ef90cbd7bc3bf0649b165e12253a612a2"
+  version: 1.0.2
+sync_commit: "2a5c1270bac78d12bf7c97ede89e9156d7a2c0f3"
 covered_sha256:
-  .agents/skills/ccba-code-review/SKILL.md: "eb95c0e0505df28a273bfcf7b3fdea20e2182a6df8e00f4bca720e7bb5d129b8"
+  .agents/skills/ccba-code-review/SKILL.md: "ad909125571bd5dbde9e3202ba902a1264519c11c2c5f4450555a8cd8a7e2510"
   .agents/skills/ccba-code-review/references/parallel-review-workflow.md: "e8cde906bac988b39eb232d08db83ec306bb3bd9dd07f18e92046e8257d57be5"
   .agents/skills/ccba-code-review/references/unslop_checklist.md: "2a2499376921b379d61a5cfc2bc9531ca823c484a5ffb714ef311a987df66084"
   scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
@@ -45,7 +45,7 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho kỹ năng `/ccba
 ## 🏛️ Platform-Aware Architecture Posture
 
 - **Seam Capability Posture**: `package-bound`. Kỹ năng kiểm định hợp đồng 5 bước của `.agents/skills/ccba-code-review/SKILL.md`, chuyển giao tường minh các tệp tiêu chuẩn (`docs/rules/code_quality_standards.md` — `v1.3.2 #1208`), khởi tạo subagents với `fresh context window` (`v1.3.2 #1341`), phân loại `candidate` + `repro_command` $\to$ `Verified Findings` vs `Dropped / Unverified Notes`, cùng 14 tài liệu tham chiếu Level 3 và `ccba_harness.SkillValidator`.
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit trên `main` `a0282a9ef90cbd7bc3bf0649b165e12253a612a2` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `2a5c1270bac78d12bf7c97ede89e9156d7a2c0f3` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
 
 ---
 

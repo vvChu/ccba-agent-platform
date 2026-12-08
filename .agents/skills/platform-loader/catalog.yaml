@@ -1585,7 +1585,11 @@ seams:
     WorkspaceHubContext, resolve_workspace_and_hub_roots`.'
   contracts: Evaluations must be deterministic and isolated with explicit timeout
     guards. Two-Stage Granularity Decision Framework and GPI calculation enforce RES-2026-ARCH-001
-    v1.2 architecture rules. Fast unit tests must maintain SLA < 2.0s.
+    v1.2 architecture rules. Fast unit tests must maintain SLA < 2.0s. Peer split
+    modules (`_peer_failover.py`, `_peer_failover_signals.py`, `peer.py`, `_peer_sync.py`,
+    `_peer_models.py`, `_peer_frontmatter.py`) MUST stay strictly below 650 LOC (enforced
+    by `tests/test_peer_failover.py`); extract new peer capabilities into dedicated
+    leaf modules (`_peer_*.py`).
   tests: '`pytest packages/ccba-harness/tests`'
 - package: ccba-legal-intel
   path: packages/ccba-legal-intel

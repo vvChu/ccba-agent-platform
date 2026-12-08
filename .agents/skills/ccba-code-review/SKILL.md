@@ -20,7 +20,7 @@ keywords:
 argument-hint: '[#PR | COMMIT | --pending | codebase [parallel]]'
 metadata:
   author: CCBA
-  version: 1.8.1
+  version: 1.8.2
 disable-model-invocation: true
 bundle: _software
 scope: universal
