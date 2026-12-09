@@ -2,6 +2,11 @@
 
 > **Mô tả:** Nhật ký dòng thời gian bất biến (Append-Only Journal) ghi nhận toàn bộ các đợt nạp tài liệu (`[ingest]`), tổng hợp tri thức (`[synthesize]`), ban hành quy chuẩn (`[guideline]`), quyết định kiến trúc (`[adr]`), và bảo trì linter (`[linter]`) trong LLM-Wiki.
 
+## [2026-12-08] [synthesize] | Hoàn Tất PR #1042, Hậu Kiểm IDOP Wave 013494f..abeb000, Đồng Bộ 6/6 Spokes & Đúc Kết Mục 92
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md](decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md), [index.md](index.md), [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Chốt hoàn tất [PR #1042](https://github.com/vvChu/ccba-agent-platform/pull/1042) (`a1c6e9b2`, `AGENTS.md`/`.agents/AGENTS.md` `Post-Impl & Merge Verification Gate` + `door_policy.py` `signoff_diff` lineage + `verify-ccba-harness v1.0.5`), hậu kiểm Post-Impl `code_review` (`a77b6077` **`APPROVE`**, `0` blocking, `door-triage valid: true`) cho sóng `013494f..abeb000` trên `IDOP-CCBA-WAY`, đồng bộ `6/6` Spokes (`IBST_UNIFIED_ERP a69844e`, `ctymmt 0ad2a37`, `IDOP abeb000`, `ccba-legal-knowledge #88`, `dgx-spark-toolkit #415`, `vvc-second-brain-scripts #169`), cập nhật `RULE-4.20` qua `compact_session_learnings.py --upsert-rule`, và ghi Mục 92 (`382` steps, `128` turns, `12.41M` tokens, `0` lỗi crash).
+
 ## [2026-12-08] [adr] | Gia Cố Cổng Post-Impl trên Layer 1 Constitution & Vá Lineage `signoff_diff` trong `door_policy.py` (`IN_PR`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md](decisions/2026-12-08_constitution_post_impl_gate_and_door_lineage_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
