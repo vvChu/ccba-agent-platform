@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-08`  
 > **Baseline:** `ccba-agent-platform main @ 3c3115f6` | `IDOP-CCBA-WAY main @ abeb000`  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/governance/compile_catalog.py --in markdown --out json --json` $\rightarrow$ `status: "NO_MATCH"`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ mở rộng trực tiếp Public Seam [`door_policy.py`](../../../packages/ccba-harness/src/ccba_harness/door_policy.py) (`650` $\to$ `< 720 / 800` LOC, không tạo module hay dependency mới).  
-> **Trạng thái:** `IN_PR` (đang triển khai `Phase A` trên `feat/constitution-post-impl-gate-and-door-lineage`)  
+> **Trạng thái:** `COMPLETED (PR #1042 @ a1c6e9b2 + IDOP Post-Impl code_review a77b6077 + 6/6 Spokes synced)`  
 > **Báo cáo Peer Plan Audit (`gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]`):**
 > - **Pass 1 (`audit_plan`):** `2572463d-08a0-4fb6-ad73-90d9610e3525` · Verdict: **`REVISE_PLAN`**, Risk: **`3`**, Blocking: **`3`** (`COND-01`..`COND-03`), Advisory: **`2`** (`COND-04`, `COND-SAME-FAMILY-REVIEW`) · `8` calls, `turn_count: 1`, `539,505` tokens (`406,367` cached `79.7%`), `398.73s`, `\$0.4041` (`grok-4.7` skip cooldown; `claude-opus-5-5-high` lỗi `429 Gateway Scheduling Limited` [`QUOTA_EXHAUSTED`], chưa xuất hiện `MODEL_REFUSAL`).
 > - **Pass 2 (`signoff_diff`, `--fork-session`):** `6839cf98-ce74-43fd-8ced-fa1c753e06c0` · Verdict: **`APPROVE_PLAN`**, Risk: **`1`**, Blocking: **`0`**, Advisory: **`1`** (`COND-SAME-FAMILY-REVIEW`) · `2` calls, `turn_count: 2`, `251,499` tokens (`207,166` cached `83.6%`), `80.49s`, `\$0.1338` (cả `grok-4.7` và `claude-opus-5-5-high` skip cooldown trong `0ms`).
@@ -60,3 +60,17 @@
 2. Nếu `blocking > 0`: triage §20.3, mở 1 micro-PR hotfix RED→GREEN trên `IDOP-CCBA-WAY`, chạy Pass 2 `signoff_diff --fork-session` (kiểm chứng thực địa ngay bản vá lineage `door_policy.py` mới merge).
 3. Chạy `door-triage --repo-visibility private --wave-mode pre-live --require-post-impl-review --since-ref 013494f --logic-loc 112 $(git diff --name-only 013494f..abeb000)` xác nhận `valid: true`, cùng `verify-patch --preset code --target ...` đạt `exit 0`.
 4. Chạy `CCBA_SKIP_GIT_PULL=1 .venv/bin/python scripts/sync_spoke.py --spoke /home/vvc/ccba/IDOP-CCBA-WAY --apply` (trên nhánh feature / worktree của Spoke), mở **1 PR sync duy nhất** (`PR #1040` + `PR #1041` + `AGENTS.md` mới + Hub PR mới), đợi CI xanh và merge.
+
+---
+
+## 5. Bằng Chứng Hoàn Tất Thực Tế (`2026-12-08` – `2026-12-09`)
+
+- **Hub (`ccba-agent-platform`) — [PR #1042](https://github.com/vvChu/ccba-agent-platform/pull/1042) (`a1c6e9b2`):**
+  - Commit 1 (`766b8019`): bổ sung bất biến `Post-Impl & Merge Verification Gate (ADR-0058 / ADR-0067)` vào `AGENTS.md` & `.agents/AGENTS.md`, đồng bộ `docs/adr/TRACEABILITY_MATRIX.md`, thêm kiểm thử parity tại `tests/test_agent_execution_guardrails.py`, và triển khai lineage `signoff_diff` trong `door_policy.py` (`758` LOC, mọi hàm `<= 50` LOC) kèm `test_door_policy.py`.
+  - Commit 2 (`64d13fc8`): đồng bộ provenance `verify-ccba-harness` (`v1.0.5`, `sync_commit: 766b8019...`, `covered_sha256[door_policy.py]: d6e6a219...`).
+  - Kiểm định: Semantic Mutation Proof (`MUTATED EXIT CODE: 1` $\to$ hoàn nguyên $\to$ `8 passed in 0.28s`), `verify-patch --preset ci` `7/7` PASS, `test_door_policy.py` + `test_peer.py` `80 passed in 1.86s`, `door-triage --enforce-tradeoff-card` `tradeoff_card_valid: true`, GitHub Actions CI `8/8` PASS, và live smoke test trên `IDOP-CCBA-WAY` `WF-PORTAL-17B` trả về `valid: True` (`grok_signoff_wf_portal_17b_code_r2.md`).
+- **Spoke `IDOP-CCBA-WAY` (`abeb000`):**
+  - Retrospective `code_review` (`a77b6077-0358-43f9-9fcf-2e5af221f859`, `gemini-4-hydrogen-xhigh`): **`APPROVE`**, `risk_score: 2`, **`0` blocking** (`6` calls, `turn_count: 1`, `316,014` tokens, `152.17s`, `\$0.3162`).
+  - `door-triage --repo-visibility private --wave-mode pre-live --require-post-impl-review --since-ref 013494f --logic-loc 112 $(git diff --name-only 013494f..HEAD)` $\to$ `valid: true` (`exit 0`); `ruff check` `tools/` pass; `.agents/` đồng bộ cục bộ (`4` cập nhật, `.agents/` nằm trong `.gitignore`).
+- **Đồng bộ Cụm `6/6` Spokes:**
+  - `IBST_UNIFIED_ERP` (`a69844e`), `ctymmt_ai_native_organization` (`0ad2a37`), `IDOP-CCBA-WAY` (`abeb000` + `.agents/`), `ccba-legal-knowledge` (`PR #88` $\to$ `a5d624e`), `dgx-spark-toolkit` (`PR #415` $\to$ `76ac0c2`), `vvc-second-brain-scripts` (`PR #169` $\to$ `5bbb8ae` trên `origin/main`; bản cục bộ `/home/vvc/VvC_Notes` giữ nguyên WIP dirty theo `RULE-4.21`).
