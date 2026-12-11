@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M96 — Đối Soát #910/#842, Đóng Sổ Stale (PR #1053) & Walkthrough (PR #1054)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [index.md](index.md), [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md](decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md), [decisions/2026-11-24_peer_collaboration_v26_grilling_resolution.md](decisions/2026-11-24_peer_collaboration_v26_grilling_resolution.md)
+- **Summary**: Đối soát thực tế `main` và GitHub xác nhận Issue `#910` & `#842` đã `CLOSED` và toàn bộ code đã hợp nhất; hợp nhất [PR #1053](https://github.com/vvChu/ccba-agent-platform/pull/1053) (`b4776d59`) đóng trạng thái stale cho `2026-11-30` & `2026-11-24` cùng `index.md`, hợp nhất [PR #1054](https://github.com/vvChu/ccba-agent-platform/pull/1054) (`bb8dc70a`) lưu trữ walkthrough, và ghi Mục 96 vào `session_learnings_history.md` (`181` steps, `56` turns, `2.38M` tokens, `0` `ERROR` / `0` `TOOL_EXCEPTION`).
+
 ## [2026-12-11] [synthesize] | Tổng Kết Phiên M95 — Chốt Sổ v2.7 & Trần 24KB RULE-1.25 (#1050), Sửa Sổ #842 (#1051), Ruleset #11593010 & Hội Tụ 6/6 Spokes
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [index.md](index.md), [decisions/2026-11-25_peer_v27_closed_loop_grilling_resolution.md](decisions/2026-11-25_peer_v27_closed_loop_grilling_resolution.md), [decisions/2026-11-27_peer_v27_post_upgrade_hardening_resolution.md](decisions/2026-11-27_peer_v27_post_upgrade_hardening_resolution.md), [decisions/2026-11-22_issue_842_ooxml_xlsx_seam_grilling_resolution.md](decisions/2026-11-22_issue_842_ooxml_xlsx_seam_grilling_resolution.md), [../../docs/rules/execution_coordination_guardrails.md](../../docs/rules/execution_coordination_guardrails.md), [../../tests/test_agent_execution_guardrails.py](../../tests/test_agent_execution_guardrails.py)
