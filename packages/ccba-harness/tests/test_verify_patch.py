@@ -563,6 +563,43 @@ def test_provenance_rejects_dangling_squash_commit_and_accepts_base_ancestor(
     )
 
 
+def test_provenance_isolates_polluted_git_dir_in_shallow_and_fallback_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify _is_git_shallow_repo and fallback git diff strip polluted GIT_DIR/GIT_WORK_TREE."""
+    from ccba_harness.verifier import (
+        _git_clean_env,
+        _is_git_shallow_repo,
+        check_harness_git_provenance,
+    )
+
+    env = _git_clean_env()
+    for args in (
+        ("init", "-b", "main"),
+        ("config", "user.email", "test@example.com"),
+        ("config", "user.name", "Test User"),
+    ):
+        _git_out(tmp_path, env, *args)
+
+    target = tmp_path / "covered.py"
+    target.write_text("V = 1\n", encoding="utf-8")
+    _git_out(tmp_path, env, "add", "covered.py")
+    _git_out(tmp_path, env, "commit", "-m", "c0")
+    c0_sha = _git_out(tmp_path, env, "rev-parse", "HEAD").stdout.strip()
+
+    target.write_text("V = 2\n", encoding="utf-8")
+    _git_out(tmp_path, env, "add", "covered.py")
+    _git_out(tmp_path, env, "commit", "-m", "c1")
+    c1_sha = _git_out(tmp_path, env, "rev-parse", "HEAD").stdout.strip()
+
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nonexistent.git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "nonexistent_wt"))
+
+    assert _is_git_shallow_repo(tmp_path) is False
+    assert check_harness_git_provenance(tmp_path, c1_sha, ["covered.py"]) == []
+    assert check_harness_git_provenance(tmp_path, c0_sha, ["covered.py"]) == ["covered.py"]
+
+
 def _init_fake_hub_repo(root: Path, files: tuple[str, ...]) -> None:
     """Create an isolated Hub-like git repository with pyproject.toml and contract files."""
     from ccba_harness.verifier import _git_clean_env
