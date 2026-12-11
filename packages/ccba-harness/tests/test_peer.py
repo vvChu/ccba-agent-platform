@@ -2302,6 +2302,82 @@ def test_verdict_lineage_and_gate_write_stamping(tmp_path):
     assert gate_parsed is not None and gate_parsed.timestamp == "2026-12-08T11:40:00+07:00"
 
 
+def test_verdict_lineage_pins_envelope_request_id_against_llm_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pins verdict.request_id to the prompt envelope (explicit or stem fallback) to block LLM drift."""
+    from ccba_harness import peer as peer_mod
+    from ccba_harness._peer_models import PeerVerdictTelemetry
+    from ccba_harness._peer_telemetry import _attach_verdict_lineage
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    monkeypatch.setattr(
+        peer_mod,
+        "extract_grok_session_telemetry",
+        lambda **kw: PeerVerdictTelemetry(
+            session_id=kw["session_id"],
+            primary_model=kw["fallback_model"],
+            duration_seconds=kw["duration_seconds"],
+        ),
+    )
+
+    # 1. Explicit request_id in prompt overrides drifted request_id emitted by peer LLM
+    explicit_dir = tmp_path / "explicit"
+    explicit_dir.mkdir()
+    prompt_explicit = explicit_dir / "prompt_grok_explicit.md"
+    prompt_explicit.write_text(
+        "---\nrequest_id: req-explicit-01\nrequest_type: review\n"
+        'profile: code_review\nresume_session_id: "new"\n---\nBody\n',
+        encoding="utf-8",
+    )
+    out_explicit = explicit_dir / "grok_explicit.md"
+    ok_exp = peer_mod._finalize_grok_verdict_and_telemetry(
+        stdout_text="---\nrequest_id: invented-by-llm\nverdict: APPROVE\nrisk_score: 1\nsummary: OK\n---\n# Review\n",
+        prompt_path=prompt_explicit,
+        output_file=out_explicit,
+        duration=1.0,
+        session_id="sess-explicit-01",
+        candidate_model="grok-4.7",
+        expected_reasoning_effort=None,
+    )
+    assert ok_exp is True
+    parsed_exp = parse_verdict_from_md(out_explicit.read_text(encoding="utf-8"))
+    assert parsed_exp is not None and parsed_exp.request_id == "req-explicit-01"
+
+    # 2. Omitted request_id (stem fallback) pins verdict and satisfies door_policy end-to-end
+    stem_dir = tmp_path / "stem_fallback"
+    stem_dir.mkdir()
+    prompt_stem = stem_dir / "prompt_grok_review_waiver.md"
+    prompt_stem.write_text(
+        '---\nrequest_type: review\nprofile: code_review\nresume_session_id: "new"\n---\nBody\n',
+        encoding="utf-8",
+    )
+    out_stem = stem_dir / "grok_review_waiver.md"
+    ok_stem = peer_mod._finalize_grok_verdict_and_telemetry(
+        stdout_text="---\nrequest_id: branch@deadbeef\nverdict: APPROVE\nrisk_score: 1\nsummary: OK\n---\n# Review\n",
+        prompt_path=prompt_stem,
+        output_file=out_stem,
+        duration=1.0,
+        session_id="sess-stem-01",
+        candidate_model="grok-4.7",
+        expected_reasoning_effort=None,
+    )
+    assert ok_stem is True
+    parsed_stem = parse_verdict_from_md(out_stem.read_text(encoding="utf-8"))
+    assert parsed_stem is not None and parsed_stem.request_id == "prompt_grok_review_waiver"
+    evidence = verify_post_impl_review_evidence(stem_dir)
+    assert evidence["valid"] is True
+    assert evidence["matched_file"] == "grok_review_waiver.md"
+    assert evidence["request_id"] == "prompt_grok_review_waiver"
+
+    # 3. Prompt without YAML frontmatter (envelope is None) preserves raw verdict.request_id
+    raw_prompt = tmp_path / "plain_prompt.md"
+    raw_prompt.write_text("Just review this\n", encoding="utf-8")
+    vb_raw = PeerVerdictBlock(request_id="peer-raw", verdict="APPROVE")
+    _attach_verdict_lineage(vb_raw, raw_prompt, None)
+    assert vb_raw.request_id == "peer-raw"
+
+
 def test_prepare_effective_prompt_file_and_execute_candidate_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

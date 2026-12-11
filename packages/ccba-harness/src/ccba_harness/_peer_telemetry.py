@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ._peer_failover_signals import (
+from ._peer_failover_signals import (  # noqa: F401
     resolve_verdict_model_flags as resolve_verdict_model_flags,
 )
 from ._peer_models import (
@@ -775,6 +775,8 @@ def _attach_verdict_lineage(
         except (OSError, UnicodeDecodeError):
             content = ""
     envelope = parse_envelope_from_md(content or "", prompt_path=prompt_path)
+    if envelope and envelope.request_id:
+        verdict.request_id = envelope.request_id
     env_cid = extract_env_conversation_id()
     verdict.conversation_id = (
         verdict.conversation_id or (envelope.conversation_id if envelope else None) or env_cid
