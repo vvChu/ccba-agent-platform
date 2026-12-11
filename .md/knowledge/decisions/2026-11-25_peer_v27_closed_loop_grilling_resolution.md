@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Kế Hoạch Triển Khai `v2.7`: Closed-Loop Measurement & Hybrid `$0/month` Advisory PR Review
 
-> **Ngày chốt Grilling:** `2026-11-25` | **Baseline Hub:** `main` @ `fd4a52dd` (hậu `PR #902` & `PR #903`) | **Trạng thái:** `PR-1 MERGED (#904 @ 222420ec) — PR-2 IN_PROGRESS`  
+> **Ngày chốt Grilling:** `2026-11-25` | **Baseline Hub:** `main` @ `fd4a52dd` (hậu `PR #902` & `PR #903`) | **Trạng thái:** `COMPLETED (PR-1 #904 @ 222420ec, PR-2 #905 @ 0a97c565 + #906 @ 86c3709a, Phase 3 DONE @ M76 #908)`  
 > **Biên lai Đối soát Seam ([ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md)):**
 > - `.venv/bin/python scripts/ccba_platform_cli.py find-seam --in markdown,jsonl --out json,report --json` $\rightarrow$ `status: "NO_MATCH"` (`count: 0`, `index_sha256: 29d4ee1aa2efb369ce154585cd65e1c44ec31efed8ec4096a8f603b8944b6c49`)
 > - Tái sử dụng trực tiếp Public Deep Seam hiện hữu: `ccba_harness.peer.{parse_envelope_from_md, parse_verdict_from_md, extract_frontmatter}` ([`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L41-L42)), mở rộng phẫu thuật [`audit_pr_comments.py`](../../../scripts/validation/audit_pr_comments.py) (`371` LOC), và giữ nguyên `0` dòng sửa mã ở [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py) (`370` LOC).

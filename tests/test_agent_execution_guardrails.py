@@ -77,3 +77,19 @@ def test_agents_md_enforces_post_impl_and_merge_verification_gate() -> None:
         assert expected_invariant in text, (
             f"{rel_path} must enforce exact Post-Impl & Merge Verification Gate invariant"
         )
+
+
+def test_core_layer2_rules_respect_24kb_byte_cap() -> None:
+    """Enforce RULE-1.25: every synced Layer-2 rule file must stay <= 24,576 bytes."""
+    from scripts.spoke.sync.graduation import CORE_LAYER2_RULES
+
+    root = Path(__file__).resolve().parent.parent
+    max_bytes = 24_576
+    oversized: list[str] = []
+    for rel_path in CORE_LAYER2_RULES:
+        rule_file = root / rel_path
+        assert rule_file.is_file(), f"Missing Layer-2 rule: {rel_path}"
+        size = rule_file.stat().st_size
+        if size > max_bytes:
+            oversized.append(f"{rel_path} ({size} > {max_bytes} B)")
+    assert not oversized, f"RULE-1.25 Layer-2 24KB cap violated: {', '.join(oversized)}"
