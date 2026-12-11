@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Kế Hoạch Triển Khai Nâng Cấp Cơ Chế Hợp Tác Peer Collaboration `v2.6`
 
-> **Ngày chốt Grilling:** `2026-11-24` | **Baseline Hub:** `main` @ `2b662343` (`PR #902` merged @ `e07cf8c4`) | **Trạng thái:** `PR-1 MERGED (#902) — PR-2 IN_PROGRESS`  
+> **Ngày chốt Grilling:** `2026-11-24` | **Baseline Hub:** `main` @ `2b662343` | **Trạng thái:** `COMPLETED — PR-1 (#902 @ e07cf8c4) & PR-2 (#903 @ fd4a52dd) MERGED`  
 > **Biên lai Đối soát Seam ([ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md)):**
 > - `.venv/bin/python scripts/governance/compile_catalog.py --in markdown --out json --json` $\rightarrow$ `status: "NO_MATCH"` (`count: 0`, `index_sha256: 29d4ee1aa2efb369ce154585cd65e1c44ec31efed8ec4096a8f603b8944b6c49`)
 > - Chỉnh sửa trực tiếp trên các Seam hiện hữu của `ccba_harness` và `scripts/spoke`: [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py), [`telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/telemetry.py), [`_peer_telemetry.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py), [`_parameter_cleanliness.py`](../../../packages/ccba-harness/src/ccba_harness/_parameter_cleanliness.py), [`check_spoke_cleanliness.py`](../../../scripts/spoke/check_spoke_cleanliness.py).
