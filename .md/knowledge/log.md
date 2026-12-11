@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-11] [synthesize] | Tổng Kết Phiên M94 — ADV-CLEAN-ENV (#1047), Đồng Bộ 6/6 Spokes & Waiver orjson (#418/#416), Ghim request_id (#1048)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py](../../packages/ccba-harness/src/ccba_harness/_peer_telemetry.py), [../../packages/ccba-harness/tests/test_peer.py](../../packages/ccba-harness/tests/test_peer.py)
+- **Summary**: Hoàn tất [PR #1047](https://github.com/vvChu/ccba-agent-platform/pull/1047) (`453b40b3`), đồng bộ `6/6` Spokes (gỡ nghẽn `dgx-spark-toolkit` bằng tracking issue `#417` + waiver PR `#418` + sync PR `#416` trên worktree cô lập), hợp nhất [PR #1048](https://github.com/vvChu/ccba-agent-platform/pull/1048) (`44feafc4`) ghim `verdict.request_id = envelope.request_id` trong `_attach_verdict_lineage`, cập nhật `RULE-4.20` & `RULE-2.20`, và ghi Mục 94 vào `session_learnings_history.md`.
+
 ## [2026-12-11] [synthesize] | Hoàn Tất PR #1044–#1045, Cập Nhật RULE-2.21 & Đúc Kết Mục 93
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-11_sync_commit_base_ancestor_invariant_grilling_resolution.md](decisions/2026-12-11_sync_commit_base_ancestor_invariant_grilling_resolution.md)
