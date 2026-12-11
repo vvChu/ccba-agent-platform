@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Kế Hoạch Triển Khai `v2.7.1`: Hardening Cơ Chế Phối Hợp Peer Hậu Kiểm Toán `75` Lượt Thực Tế
 
-> **Ngày chốt Grilling:** `2026-11-27` | **Baseline Hub:** `main` @ `c3c3e3fb` | **Trạng thái:** `PR-1 MERGED (#931 @ bd8f4c50) — PR-2 IN_PROGRESS`  
+> **Ngày chốt Grilling:** `2026-11-27` | **Baseline Hub:** `main` @ `c3c3e3fb` | **Trạng thái:** `COMPLETED (PR-1 #931 @ bd8f4c50, PR-2 #932 @ 2b09abd4, Phase 3 DONE)`  
 > **Biên lai Đối soát Seam ([ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md)):**
 > - `.venv/bin/python scripts/ccba_platform_cli.py find-seam --in markdown,yaml --out json,report --json` $\rightarrow$ `status: "NO_MATCH"` (`count: 0`, `index_sha256: 29d4ee1aa2efb369ce154585cd65e1c44ec31efed8ec4096a8f603b8944b6c49`)
 > - Sửa trực tiếp trên các Seam và script hiện hữu: [`_peer_models.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_models.py), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py), [`audit_pr_comments.py`](../../../scripts/validation/audit_pr_comments.py), [`audit_peer_effectiveness.py`](../../../scripts/governance/audit_peer_effectiveness.py) (tách helper nội bộ `_peer_yaml.py`, `0` Public Seam mới).
@@ -54,7 +54,7 @@
 
 ---
 
-## 4. Kế Hoạch Triển Khai Chi Tiết (`Implementation Plan` — Chờ Lệnh `proceed`)
+## 4. Kế Hoạch Triển Khai Chi Tiết (`Implementation Plan` — Đã Hoàn Tất)
 
 ### 4.1. `PR-1` — `ccba-harness` Core (`Q2 + Q3`, `ONE_WAY_DOOR`: Public Seam `ccba_harness.peer`, Tradeoff Card)
 1. **Tạo `packages/ccba-harness/src/ccba_harness/_peer_yaml.py` (`<= 120` LOC, hàm `<= 50` LOC):**
