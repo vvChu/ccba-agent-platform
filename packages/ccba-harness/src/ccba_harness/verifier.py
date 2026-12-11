@@ -644,6 +644,7 @@ def _is_git_shallow_repo(repo_root: Path) -> bool:
     res = subprocess.run(
         ["git", "rev-parse", "--is-shallow-repository"],
         cwd=str(repo_root),
+        env=_git_clean_env(),
         capture_output=True,
         text=True,
         check=False,
@@ -688,7 +689,9 @@ def check_harness_git_provenance(
         return list(dict.fromkeys(drifted))
 
     cmd = ["git", "diff", "--name-only", f"{sync_commit}..HEAD", "--", *covered_paths]
-    proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd, cwd=str(repo_root), env=_git_clean_env(), capture_output=True, text=True, check=False
+    )
     if proc.returncode != 0:
         drifted.append(f"GIT_DIFF_ERROR:{sync_commit}")
         return list(dict.fromkeys(drifted))
