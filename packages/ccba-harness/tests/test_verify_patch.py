@@ -503,6 +503,66 @@ def test_compute_file_lf_sha256_and_provenance_fail_closed(
     ) == ["doc_lf.md"]
 
 
+def _git_out(
+    repo: Path, env: dict[str, str], *args: str, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """Run git in repo with stripped hook environment variables."""
+    return subprocess.run(
+        ["git", *args], cwd=str(repo), env=env, capture_output=True, text=True, check=check
+    )
+
+
+def test_provenance_rejects_dangling_squash_commit_and_accepts_base_ancestor(
+    tmp_path: Path,
+) -> None:
+    """Verify check_harness_git_provenance rejects dangling ODB commits after --squash."""
+    from ccba_harness.verifier import (
+        _git_clean_env,
+        check_harness_git_provenance,
+        compute_file_lf_sha256,
+    )
+
+    env = _git_clean_env()
+    for args in (
+        ("init", "-b", "main"),
+        ("config", "user.email", "test@example.com"),
+        ("config", "user.name", "Test User"),
+    ):
+        _git_out(tmp_path, env, *args)
+
+    target = tmp_path / "covered.py"
+    target.write_text("VALUE = 1\n", encoding="utf-8")
+    _git_out(tmp_path, env, "add", "covered.py")
+    _git_out(tmp_path, env, "commit", "-m", "chore: base commit C0")
+    c0_sha = _git_out(tmp_path, env, "rev-parse", "HEAD").stdout.strip()
+
+    _git_out(tmp_path, env, "checkout", "-b", "feat/pr")
+    target.write_text("VALUE = 2\n", encoding="utf-8")
+    _git_out(tmp_path, env, "add", "covered.py")
+    _git_out(tmp_path, env, "commit", "-m", "feat: pr commit C1")
+    c1_sha = _git_out(tmp_path, env, "rev-parse", "HEAD").stdout.strip()
+
+    _git_out(tmp_path, env, "checkout", "main")
+    _git_out(tmp_path, env, "merge", "--squash", "feat/pr")
+    _git_out(tmp_path, env, "commit", "-m", "feat: squash merge (#1)")
+    _git_out(tmp_path, env, "branch", "-D", "feat/pr")
+
+    assert (
+        _git_out(tmp_path, env, "cat-file", "-e", f"{c1_sha}^{{commit}}", check=False).returncode
+        == 0
+    )
+    new_sha = compute_file_lf_sha256(target)
+    assert check_harness_git_provenance(
+        tmp_path, c1_sha, ["covered.py"], expected_sha256={"covered.py": new_sha}
+    ) == [f"UNVERIFIABLE_SYNC_COMMIT:{c1_sha}"]
+    assert (
+        check_harness_git_provenance(
+            tmp_path, c0_sha, ["covered.py"], expected_sha256={"covered.py": new_sha}
+        )
+        == []
+    )
+
+
 def _init_fake_hub_repo(root: Path, files: tuple[str, ...]) -> None:
     """Create an isolated Hub-like git repository with pyproject.toml and contract files."""
     from ccba_harness.verifier import _git_clean_env

@@ -33,7 +33,7 @@ def test_ccba_release_feature_triht_merge_and_rest_locks() -> None:
         "RULE-4.21",
         "RULE-2.21",
         "verify-ccba-*/SKILL.md",
-        "--merge --delete-branch",
+        "merge-base --is-ancestor",
         "--squash --delete-branch",
         "Ngoại lệ `git worktree` cô lập (`RULE-4.21`)",
         "không kèm `--delete-branch`",

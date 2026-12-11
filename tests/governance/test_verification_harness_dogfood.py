@@ -187,11 +187,96 @@ def test_pre_remediation_provenance_check_contract_vs_regression() -> None:
     )
 
 
-def test_all_verify_ccba_harnesses_enforce_reachable_provenance_and_sha256() -> None:
-    """Verifies all 10 verify-ccba-* skills declare covered_sha256 and pass fail-closed provenance."""
+def _git_run(repo_root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """Runs git in repo_root with hook variables stripped for deterministic isolation."""
+    from ccba_harness.verifier import _git_clean_env
+
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(repo_root),
+        env=_git_clean_env(),
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def _resolve_base_branch_ref(repo_root: Path) -> str | None:
+    """Resolves and verifies the remote base branch ref (e.g., origin/main) if present."""
+    candidates: list[str] = []
+    if base := os.environ.get("GITHUB_BASE_REF", "").strip():
+        candidates.append(f"origin/{base}")
+    sym = _git_run(
+        repo_root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False
+    )
+    if sym.returncode == 0 and sym.stdout.strip():
+        candidates.append(sym.stdout.strip())
+    candidates.extend(["origin/main", "origin/master"])
+    for cand in dict.fromkeys(candidates):
+        verified = _git_run(
+            repo_root,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            f"{cand}^{{commit}}",
+            check=False,
+        )
+        if verified.returncode == 0:
+            return cand
+    return None
+
+
+def _is_git_ancestor(repo_root: Path, commit: str, ref: str) -> bool:
+    """Returns True when commit is an ancestor of ref in repo_root."""
+    res = _git_run(
+        repo_root, "merge-base", "--is-ancestor", "--", f"{commit}^{{commit}}", ref, check=False
+    )
+    return res.returncode == 0
+
+
+def _verify_single_skill_provenance(
+    repo_root: Path, skill_md: Path, base_ref: str | None, *, is_shallow: bool
+) -> None:
+    """Validates covered_sha256, base-branch ancestry, and fail-closed checks for one skill."""
     import yaml
 
-    from ccba_harness.verifier import _is_git_shallow_repo, check_harness_git_provenance
+    from ccba_harness.verifier import check_harness_git_provenance
+
+    fm = yaml.safe_load(skill_md.read_text(encoding="utf-8").split("---", 2)[1])
+    sync_commit = str(fm["sync_commit"])
+    covered_paths = list(fm["covered_paths"])
+    covered_sha256 = dict(fm["covered_sha256"])
+
+    assert set(covered_sha256.keys()) == set(covered_paths), skill_md.parent.name
+    assert (
+        check_harness_git_provenance(
+            repo_root, sync_commit, covered_paths, expected_sha256=covered_sha256
+        )
+        == []
+    ), f"Drift in {skill_md.parent.name}"
+
+    if base_ref is not None:
+        assert _is_git_ancestor(repo_root, sync_commit, base_ref), (
+            f"{skill_md.parent.name} sync_commit {sync_commit} is not an ancestor of {base_ref}; "
+            f"anchor sync_commit to {base_ref} (e.g. git merge-base {base_ref} HEAD) and update covered_sha256."
+        )
+
+    tampered = {**covered_sha256, covered_paths[0]: "0" * 64}
+    assert check_harness_git_provenance(
+        repo_root, sync_commit, covered_paths, expected_sha256=tampered
+    ) == [covered_paths[0]]
+
+    if not is_shallow:
+        bad_sha = "deadbeef" * 5
+        assert check_harness_git_provenance(
+            repo_root, bad_sha, covered_paths, expected_sha256=covered_sha256
+        ) == [f"UNVERIFIABLE_SYNC_COMMIT:{bad_sha}"]
+
+
+def test_all_verify_ccba_harnesses_enforce_reachable_provenance_and_sha256() -> None:
+    """Verifies all verify-ccba-* skills declare covered_sha256 and anchor sync_commit on base."""
+    from ccba_harness.verifier import _is_git_shallow_repo
 
     repo_root = Path(__file__).resolve().parents[2]
     skill_files = sorted(
@@ -201,32 +286,66 @@ def test_all_verify_ccba_harnesses_enforce_reachable_provenance_and_sha256() -> 
     )
     assert len(skill_files) >= 10
     is_shallow = _is_git_shallow_repo(repo_root)
+    base_ref = None if is_shallow else _resolve_base_branch_ref(repo_root)
+    if (
+        not is_shallow
+        and base_ref is None
+        and os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    ):
+        pytest.fail("Unable to resolve base branch ref on GitHub Actions")
 
     for skill_md in skill_files:
-        fm = yaml.safe_load(skill_md.read_text(encoding="utf-8").split("---", 2)[1])
-        sync_commit = str(fm["sync_commit"])
-        covered_paths = list(fm["covered_paths"])
-        covered_sha256 = dict(fm["covered_sha256"])
+        _verify_single_skill_provenance(repo_root, skill_md, base_ref, is_shallow=is_shallow)
 
-        assert set(covered_sha256.keys()) == set(covered_paths), skill_md.parent.name
-        assert (
-            check_harness_git_provenance(
-                repo_root, sync_commit, covered_paths, expected_sha256=covered_sha256
-            )
-            == []
-        ), f"Drift in {skill_md.parent.name}"
 
-        tampered = dict(covered_sha256)
-        tampered[covered_paths[0]] = "0" * 64
-        assert check_harness_git_provenance(
-            repo_root, sync_commit, covered_paths, expected_sha256=tampered
-        ) == [covered_paths[0]]
+def test_squash_merge_orphan_sync_commit_blocked_and_base_anchor_survives_fresh_clone(
+    tmp_path: Path,
+) -> None:
+    """Outside check: PR Commit 1 fails pre-merge & post-squash, while origin/main anchor passes."""
+    from ccba_harness.verifier import check_harness_git_provenance, compute_file_lf_sha256
 
-        if not is_shallow:
-            bad_sha = "deadbeef" * 5
-            assert check_harness_git_provenance(
-                repo_root, bad_sha, covered_paths, expected_sha256=covered_sha256
-            ) == [f"UNVERIFIABLE_SYNC_COMMIT:{bad_sha}"]
+    bare_origin = tmp_path / "origin.git"
+    dev = tmp_path / "dev"
+    fresh = tmp_path / "fresh"
+    _git_run(tmp_path, "init", "--bare", "-b", "main", str(bare_origin))
+    _git_run(tmp_path, "clone", "--no-local", str(bare_origin), str(dev))
+    _git_run(dev, "config", "user.email", "test@example.com")
+    _git_run(dev, "config", "user.name", "Test User")
+
+    target = dev / "covered.py"
+    target.write_text("V = 1\n", encoding="utf-8")
+    _git_run(dev, "add", "covered.py")
+    _git_run(dev, "commit", "-m", "base C0")
+    c0_sha = _git_run(dev, "rev-parse", "HEAD").stdout.strip()
+    _git_run(dev, "push", "-u", "origin", "main")
+
+    _git_run(dev, "checkout", "-b", "feat/pr")
+    target.write_text("V = 2\n", encoding="utf-8")
+    _git_run(dev, "add", "covered.py")
+    _git_run(dev, "commit", "-m", "pr C1")
+    c1_sha = _git_run(dev, "rev-parse", "HEAD").stdout.strip()
+    assert not _is_git_ancestor(dev, c1_sha, "origin/main")
+
+    _git_run(dev, "checkout", "main")
+    _git_run(dev, "merge", "--squash", "feat/pr")
+    _git_run(dev, "commit", "-m", "squash (#1)")
+    _git_run(dev, "branch", "-D", "feat/pr")
+    _git_run(dev, "push", "origin", "main")
+
+    sha_map = {"covered.py": compute_file_lf_sha256(target)}
+    assert _git_run(dev, "cat-file", "-e", f"{c1_sha}^{{commit}}", check=False).returncode == 0
+    assert check_harness_git_provenance(dev, c1_sha, ["covered.py"], expected_sha256=sha_map) == [
+        f"UNVERIFIABLE_SYNC_COMMIT:{c1_sha}"
+    ]
+
+    _git_run(tmp_path, "clone", "--no-local", str(bare_origin), str(fresh))
+    assert check_harness_git_provenance(fresh, c1_sha, ["covered.py"], expected_sha256=sha_map) == [
+        f"UNVERIFIABLE_SYNC_COMMIT:{c1_sha}"
+    ]
+    assert check_harness_git_provenance(dev, c0_sha, ["covered.py"], expected_sha256=sha_map) == []
+    assert (
+        check_harness_git_provenance(fresh, c0_sha, ["covered.py"], expected_sha256=sha_map) == []
+    )
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
