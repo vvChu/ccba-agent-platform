@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Kế Hoạch Triển Khai Issue `#842`: Mở Rộng Seam `ooxml_processor.v1` Hỗ Trợ `.xlsx`
 
-> **Ngày chốt Grilling:** `2026-11-22` | **Baseline Hub:** `main` @ `52b1a65b` (`Python 3.12.3`) | **Issue:** `#842` (`needs-info` $\to$ sẵn sàng triển khai khi có lệnh `proceed`)  
+> **Ngày chốt Grilling:** `2026-11-22` | **Baseline Hub:** `main` @ `52b1a65b` (`Python 3.12.3`) | **Issue:** `#842` (`CLOSED — COMPLETED (PR #848 @ deeae22d)`)  
 > **Biên lai Đối soát Seam ([ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md)):**
 > - `python scripts/governance/compile_catalog.py --in xlsx --out xlsx --json` $\rightarrow$ `status: "NO_MATCH"` (`count: 0`, `index_sha256: 84408980fb63f7f7f2d4a5f493411abf42c8e35217a36c491de454ee4ea4bc9b`)
 > - Seam hiện hữu mở rộng trực tiếp: `ooxml_processor.v1` ([seam-contracts.yaml](../../../seam-contracts.yaml#L19-L31), [packages/ccba-ooxml/src/ccba_ooxml/\_\_init\_\_.py](../../../packages/ccba-ooxml/src/ccba_ooxml/__init__.py), [exceptions.py](../../../packages/ccba-ooxml/src/ccba_ooxml/form_filler/exceptions.py), [calc.py](../../../packages/ccba-ooxml/src/ccba_ooxml/calc.py)).  
