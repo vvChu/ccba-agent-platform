@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Base-Ancestor Invariant Chặn `UNVERIFIABLE_SYNC_COMMIT` (`PR #1044`)
-## `fix(harness,governance)`: Neo `sync_commit` Trên `origin/main` & Kiểm Định Dangling ODB Sau `--squash`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Đồng Bộ Trạng Thái Decision Ledgers Đã Hoàn Tất (`PR #1053`)
+## `docs(knowledge)`: Đóng Trạng Thái Stale Cho Decision Ledgers `2026-11-30` & `2026-11-24` + Đồng Bộ `index.md`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-11`):**
+> - [#1053](https://github.com/vvChu/ccba-agent-platform/pull/1053) (`b4776d59`, `--squash --delete-branch` từ commit `c0cadd55`, branch `docs/close-stale-decision-ledgers` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage --logic-loc 5` (`TWO_WAY_DOOR`, `Categories: NONE`, `Streak: 0`, `Sampled: False`); `verify-patch --preset doc` (`3/3 PASS`); `validate_docs.py --changed` (`exit 0`); `verify-patch --preset ci` (`7/7 PASSED`); `audit_pr_comments.py --pr 1053` (`exit 0`, `CodeRabbit SKIPPED`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1053` MERGED (`b4776d59`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.12s`), Cổng 0.3 `PASS`, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `compile_catalog.py --check` OK.**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1053`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Cập Nhật | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Ledger Telemetry & Eval Hardening** | [`2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md`](../decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md#L3) | Chuyển trạng thái `[AWAITING_PROCEED ...]` $\to$ `[COMPLETED — PR #952 (d76b464f), PR #953 (394c2b25), PR #955 (3c1ee05a), PR #956 (9d68c746) & Spoke PR #316-#317 MERGED]`. | `verify-patch --preset doc`, `validate_docs.py` |
+| **2. Ledger Peer Collaboration `v2.6`** | [`2026-11-24_peer_collaboration_v26_grilling_resolution.md`](../decisions/2026-11-24_peer_collaboration_v26_grilling_resolution.md#L3) | Chuyển trạng thái `PR-1 MERGED (#902) — PR-2 IN_PROGRESS` $\to$ `COMPLETED — PR-1 (#902 @ e07cf8c4) & PR-2 (#903 @ fd4a52dd) MERGED`. | `verify-patch --preset doc`, `validate_docs.py` |
+| **3. Mục Lục Tri Thức Hub** | [`index.md`](../index.md#L52-L59) | Đồng bộ trạng thái `COMPLETED` cho 3 mục `2026-11-30`, `2026-11-26` (`PR #919/#920/#922`, Issue `#910 CLOSED`) và `2026-11-24` khớp thực tế trên `main`. | `verify-patch --preset ci`, `8/8` CI PASS |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Base-Ancestor Invariant Chặn `UNVERIFIABLE_SYNC_COMMIT` (`PR #1044`)
+### `fix(harness,governance)`: Neo `sync_commit` Trên `origin/main` & Kiểm Định Dangling ODB Sau `--squash`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-11`):**
 > - [#1044](https://github.com/vvChu/ccba-agent-platform/pull/1044) (`edda0929`, `--squash --delete-branch` từ commit `c107a4aa`, branch `fix/sync-commit-base-ancestor-invariant` đã xóa, `Peer-Reviewed-By: gemini-4-hydrogen-xhigh session=4537c105-94c5-4e61-9688-2fe0f9fb247b`)
