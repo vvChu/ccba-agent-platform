@@ -672,8 +672,9 @@ def check_harness_git_provenance(
                 drifted.append(rel_path)
 
     probe = subprocess.run(
-        ["git", "cat-file", "-e", f"{sync_commit}^{{commit}}"],
+        ["git", "merge-base", "--is-ancestor", "--", f"{sync_commit}^{{commit}}", "HEAD"],
         cwd=str(repo_root),
+        env=_git_clean_env(),
         capture_output=True,
         text=True,
         check=False,

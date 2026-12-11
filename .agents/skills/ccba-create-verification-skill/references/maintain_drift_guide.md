@@ -30,8 +30,8 @@ flowchart TD
 
 Khi mã nguồn thay đổi mà bộ kiểm định không cập nhật, bài kiểm thử có thể tiếp tục trả về PASS giả tạo vì chỉ kiểm tra mô tả cũ đã lỗi thời (**Pass on Stale Description**). Để triệt tiêu rủi ro này, mỗi lượt chạy bảo trì bắt buộc phân loại kết quả vào đúng 1 trong 4 trạng thái chuẩn:
 
-1. **`in_sync`**: Không có thay đổi nào từ `sync_commit` đến `HEAD` làm thay đổi hành vi/hợp đồng mà bộ kiểm định mô tả, và bài kiểm định PASS. Được phép nâng `sync_commit` lên commit hiện tại.
-2. **`updated`**: Mã nguồn thay đổi có chủ đích (có bằng chứng trong commit message, docstring, PR hoặc ADR), kịch bản trong `harness/` đã được cập nhật từ chính mã nguồn mới, vượt qua **Semantic Mutation Proof** và PASS. Được phép nâng `sync_commit`.
+1. **`in_sync`**: Không có thay đổi nào từ `sync_commit` đến `HEAD` làm thay đổi hành vi/hợp đồng mà bộ kiểm định mô tả, và bài kiểm định PASS. Được phép cập nhật `covered_sha256` (LF) và neo `sync_commit` vào tổ tiên trên `origin/main`.
+2. **`updated`**: Mã nguồn thay đổi có chủ đích (có bằng chứng trong commit message, docstring, PR hoặc ADR), kịch bản trong `harness/` đã được cập nhật từ chính mã nguồn mới, vượt qua **Semantic Mutation Proof** và PASS. Được phép cập nhật `covered_sha256` (LF) và neo `sync_commit` vào tổ tiên trên `origin/main`.
 3. **`bug`**: Bộ kiểm định phản ánh đúng hợp đồng hiện hành nhưng mã nguồn vi phạm tính chất cam kết. Tuyệt đối CẤM làm yếu bài kiểm định hoặc nâng `sync_commit`; báo cáo chuỗi bước tái lập lỗi (*counterexample*) và commit gây lỗi.
 4. **`blocked`**: Không thể thực thi hoặc đồng bộ bộ kiểm định do rào cản môi trường/hạ tầng. Nêu rõ nguyên nhân và **tuyệt đối CẤM dịch chuyển `sync_commit`**.
 

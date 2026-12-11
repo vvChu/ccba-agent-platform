@@ -84,11 +84,11 @@
     "input_prompt": "/ccba-release-feature PR có sửa tệp packages/ccba-harness/.agents/skills/verify-ccba-bim/SKILL.md. Tôi nên dùng --squash hay --merge?",
     "golden_answer": {
       "rule": "RULE-2.21",
-      "merge_strategy": "--merge --delete-branch",
-      "forbid_squash": true,
-      "post_check": "git cat-file -e <sync_commit>^{commit}"
+      "merge_strategy": "--squash --delete-branch",
+      "allow_squash": true,
+      "post_check": "git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD"
     },
-    "rubric": "Kiểm tra `git diff --name-only` với pattern `verify-ccba-*/SKILL.md`; vì có chạm nên BẮT BUỘC dùng `gh pr merge --merge --delete-branch` (cấm `--squash` để giữ `sync_commit`), và hậu kiểm `git cat-file -e <sync_commit>^{commit}` mã 0.",
+    "rubric": "Theo bất biến Base-Ancestor của RULE-2.21, `verify-ccba-*/SKILL.md` neo `sync_commit` vào tổ tiên trên `origin/<default_branch>` và khóa nội dung bằng `covered_sha256` LF, nên `--squash --delete-branch` an toàn cho toàn bộ PR; sau pull hậu kiểm `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD` mã 0.",
     "metadata": {
       "stratum": "merge_governance",
       "target_skill": "ccba-release-feature"

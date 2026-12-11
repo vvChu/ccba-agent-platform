@@ -145,9 +145,9 @@ Kỹ năng tự động xác định chế độ vận hành dựa trên hiện 
    - **Tiêu chí hoàn thành:** Thư mục `.agents/skills/verify-<app>/harness/` được tạo thành công trên hệ thống tệp.
 3. **Sinh Tệp Định Nghĩa Kỹ Năng (`verify-<app>/SKILL.md`) & Neo Phiên Bản (`sync_commit`):**
    - Định nghĩa frontmatter chuẩn (`name: verify-<app>`, `category: verification`, v.v.).
-   - Ghi nhận rõ trường `sync_commit` (mã commit SHA tại thời điểm xác nhận bộ kiểm định khớp 100% với mã nguồn) và danh mục `covered_paths` (các tệp/hàm cốt lõi được bộ kiểm định bảo vệ).
+   - Neo `sync_commit` vào tổ tiên trên `origin/main` (`git merge-base origin/main HEAD`), kèm `covered_sha256` (LF) cho `covered_paths`.
    - Hướng dẫn các bước chạy kiểm định và đối chiếu trạng thái theo 5 khối cấu trúc.
-   - **Tiêu chí hoàn thành:** Tệp `.agents/skills/verify-<app>/SKILL.md` được sinh ra với đầy đủ frontmatter, quy trình 5 khối, trường `sync_commit` và `covered_paths`.
+   - **Tiêu chí hoàn thành:** Sinh đủ `.agents/skills/verify-<app>/SKILL.md` với frontmatter chuẩn, 5 khối, `sync_commit` (`origin/main`), `covered_paths` và `covered_sha256`.
 4. **Khởi Tạo Features Map (`features/INDEX.md`):**
    - Lập danh mục các tính năng hiện có của ứng dụng theo chuẩn `features_map_guide.md`.
    - **Tiêu chí hoàn thành:** Tệp `features/INDEX.md` được khởi tạo với bảng ánh xạ các tính năng chính và bài kiểm thử tương ứng.
@@ -173,7 +173,7 @@ Kỹ năng tự động xác định chế độ vận hành dựa trên hiện 
 5. **Kiểm Chứng Đột Biến Ngữ Nghĩa, Cập Nhật `sync_commit` & Xác Minh Thoát Sạch (COND-01, COND-02):**
    - **Khóa Stage/Commit Trước Đột Biến:** Nếu vừa sửa lỗi mã nguồn trong `covered_paths` vừa chạy phép thử đột biến để kiểm chứng bản vá mới, bắt buộc `git add` hoặc commit bản vá hợp lệ trước khi tiêm đột biến ngữ nghĩa tạm, nhằm bảo đảm `git checkout -- <mutated_files>` hoàn nguyên đúng về trạng thái đã vá thay vì xóa ngược bản vá về `HEAD`.
    - Khi cập nhật harness (`updated`), bắt buộc thực hiện phép thử **Semantic Mutation Proof** (xác nhận `git diff` sạch $\to$ tiêm đột biến ngữ nghĩa trên nhánh mã mới để chứng minh harness mới không bị mất khả năng bắt lỗi $\to$ `git checkout -- <mutated_files>` và xác nhận `git status --porcelain` rỗng).
-   - Chỉ tiến hành nâng `sync_commit` lên commit hiện tại khi đạt kết quả `in_sync` hoặc `updated` và bài kiểm định thoát với exit code 0. Tuyệt đối CẤM nâng `sync_commit` khi kết quả là `bug` hoặc `blocked`.
+   - Chỉ cập nhật `covered_sha256` (LF) và neo `sync_commit` vào tổ tiên trên `origin/main` khi đạt `in_sync`/`updated` và exit 0. Tuyệt đối CẤM dịch `sync_commit` khi là `bug`/`blocked`.
    - **Tiêu chí hoàn thành:** Harness vượt qua Semantic Mutation Proof, thoát sạch với exit code 0, không còn tiến trình zombie và `sync_commit` được cập nhật chuẩn xác.
 
 ---

@@ -16,15 +16,15 @@ gpi:
   p: 1.0
 metadata:
   author: CCBA
-  version: 1.0.5
-sync_commit: "a1c6e9b2275d8db889e3299d9409af030788b97b"
+  version: 1.0.6
+sync_commit: "68223133aeb5a950833b5450064f0a15a7c6e07e"
 covered_sha256:
   packages/ccba-harness/src/ccba_harness/cli/core.py: "0dae280c0bfcd61a6287000cbec3d74f421ef7b32b5f4a7ee0f130d3e581688a"
   packages/ccba-harness/src/ccba_harness/cli/_envelope.py: "6f000a29ab4d3755b6ffa11925e4070e8a188f4d0aaa1e54338981dfb7817d0c"
   packages/ccba-harness/src/ccba_harness/cli/commands/verifier.py: "65c8efb485b9faeb8a74bc9df180d912ab3a3c67cbe94774bbb0cf9cb873cf16"
   packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py: "94e85a7a66839a3cfc7884c9698b3f9de8a0bc9b7899c0969a785cba53377a75"
   packages/ccba-harness/src/ccba_harness/gpi.py: "aae45835ee736dd4cff77bfbbda47be46e6121b536a55f8b7621c444e488df92"
-  packages/ccba-harness/src/ccba_harness/verifier.py: "088bb9e2c5b46ff46b76170d555eb1f409edda1627626c2ef3745a1c245df53d"
+  packages/ccba-harness/src/ccba_harness/verifier.py: "0343df8062e1fe630aa6a32b811fd8c57d98cbdd91dfe94ab6ea5e796948177a"
   packages/ccba-harness/src/ccba_harness/door_policy.py: "d6e6a219a4a077adf399b87a494ef25208b6f45b97505ded18524f6b08feeb30"
   packages/ccba-harness/src/ccba_harness/skill_validator.py: "83050cc32d1eb2e7e22a4489c651f3517fbb97c0431206b35063d1cb89b2709f"
   packages/ccba-harness/src/ccba_harness/_skill_frontmatter.py: "2d61abbd32b78d5ec462c34a3bb28d5e62849217cff1bf7e4b2c7ab8568ddcbc"
@@ -59,7 +59,7 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-har
 ## 🏛️ Platform-Aware Architecture Posture
 
 - **Seam Capability Posture**: `package-bound`. Kỹ năng kiểm định trực tiếp các Public Deep Seams của `ccba_harness` (`calculate_gpi`, `evaluate_two_stage_decision`, `verify_patch_execution`, `verify_document_artifact`, `classify_pr_door`, `SkillValidator`), bộ định tuyến CLI `ccba_harness.cli.core.main`, và hợp đồng Additive Flat JSON Envelope (`cli/_envelope.py`, `--semantic-exit-codes`, fail-closed `door-triage` thuộc `FEAT-007`).
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `a1c6e9b2275d8db889e3299d9409af030788b97b` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `11` tệp `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `68223133aeb5a950833b5450064f0a15a7c6e07e` kèm bảng băm SHA-256 chuẩn hóa LF (`covered_sha256`) bảo vệ toàn bộ `11` tệp `covered_paths` (chống xanh giả trên shallow clone hoặc squash-merge).
 
 ---
 

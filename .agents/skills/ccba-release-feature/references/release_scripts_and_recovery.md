@@ -117,8 +117,8 @@ gh api "repos/<owner>/<repo>/commits/<head_sha>/status" \
 
 ### 5.4. Merge PR qua REST (`RULE-2.21` compliant)
 
-- Nếu PR có chạm `verify-ccba-*/SKILL.md`: bắt buộc `-f merge_method=merge` (cấm `squash`).
-- Mặc định các PR khác: `-f merge_method=squash`.
+- Áp dụng thống nhất `-f merge_method=squash` (kể cả khi PR chạm `verify-ccba-*/SKILL.md` vì `sync_commit` đã neo tổ tiên `origin/<default_branch>` và khóa nội dung bằng `covered_sha256` LF).
+- Sau merge/pull hậu kiểm `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD` mã `0`.
 
 ```bash
 gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
