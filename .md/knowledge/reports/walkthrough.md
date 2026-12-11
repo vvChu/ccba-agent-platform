@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Consecutive `MODEL_REFUSAL` Guard & Ephemeral Turn-Budget Trailer (`PR #1036`)
-## `feat(ccba-harness)`: Chống Vòng Lặp Refusal Liên Tiếp Trên `:8045` & Giảm Auto-Synthesis Bảo Toàn KV-Cache
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Base-Ancestor Invariant Chặn `UNVERIFIABLE_SYNC_COMMIT` (`PR #1044`)
+## `fix(harness,governance)`: Neo `sync_commit` Trên `origin/main` & Kiểm Định Dangling ODB Sau `--squash`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-11`):**
+> - [#1044](https://github.com/vvChu/ccba-agent-platform/pull/1044) (`edda0929`, `--squash --delete-branch` từ commit `c107a4aa`, branch `fix/sync-commit-base-ancestor-invariant` đã xóa, `Peer-Reviewed-By: gemini-4-hydrogen-xhigh session=4537c105-94c5-4e61-9688-2fe0f9fb247b`)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q3`); ADR-0061 Audit Receipt (`compile_catalog.py --query check_harness_git_provenance`, `index_sha256: 4f877081...`); Peer Plan Audit 2 vòng (`grok-4.7`, Pass 1 `a265b54d` `REVISE_PLAN` $\to$ Pass 2 `dcc696df` **`APPROVE_PLAN`**, `8/8` `[ADOPT_AS_IS]`, Risk `2`, `0` blocking); Post-Impl `code_review` (`4537c105`, **`APPROVE`**, Risk `2`, `0` blocking); `door-triage` (`ONE_WAY_DOOR`, `Tradeoff Card` hợp lệ, `TOTAL_LOC=238`); `audit_pr_comments.py` Exit `0` (`CodeRabbit SKIPPED`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1044` MERGED (`edda0929`), `verify-patch --preset ci` (`7/7`), `verify-patch --preset skill` (`4/4`), `run_verify_harness.py` (`8/8`), TRIHT `12/12` packages + `root-tests` (`671 passed`), Semantic Mutation Proof (`MUTATED EXIT CODE: 1`, `3 failed`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 68223133^{commit} HEAD` = `0`, `test_verification_harness_dogfood.py` `20 passed`, `compile_catalog.py --check` OK).**
+
+---
+
+## 1. Tổng Kết Thay Đổi Kỹ Thuật — PR `#1044`
+
+| Thành Phần | Tệp Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **1. Provenance Seam (`HEAD` Ancestry)** | [`verifier.py`](../../../packages/ccba-harness/src/ccba_harness/verifier.py#L674-L680), [`test_verify_patch.py`](../../../packages/ccba-harness/tests/test_verify_patch.py#L506-L552) | Đổi `git cat-file -e` $\to$ `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD` kèm `env=_git_clean_env()` (`772/800` LOC), diệt xanh giả từ dangling commit trong ODB sau `--squash` mà vẫn giữ nguyên chữ ký Public Deep Seam. | `test_verify_patch.py`, Mutation Proof (`exit 1`) |
+| **2. Hub Base-Ref Gate & Outside-Check** | [`test_verification_harness_dogfood.py`](../../../tests/governance/test_verification_harness_dogfood.py#L190-L350) | Thêm `_resolve_base_branch_ref()` (duyệt `GITHUB_BASE_REF`, `origin/HEAD`, `origin/main`, `origin/master` qua `rev-parse --verify --quiet --end-of-options`, fail-closed trên `GITHUB_ACTIONS=true`), khóa mọi `verify-ccba-*/SKILL.md` có `sync_commit` là tổ tiên `origin/<base>`, và test `--squash` + `git clone --no-local`. | `20 passed` trên `main`, `8/8` CI PASS |
+| **3. Skills, Contracts, Evals & KB** | [`verify-ccba-harness/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L19-L62), [`ccba-create-verification-skill/SKILL.md`](../../../.agents/skills/ccba-create-verification-skill/SKILL.md#L146-L176), [`maintain_drift_guide.md`](../../../.agents/skills/ccba-create-verification-skill/references/maintain_drift_guide.md#L33-L34), [`ccba-release-feature/SKILL.md`](../../../.agents/skills/ccba-release-feature/SKILL.md#L86-L90), [`release_scripts_and_recovery.md`](../../../.agents/skills/ccba-release-feature/references/release_scripts_and_recovery.md#L118-L121), [`test_ccba_release_feature_contracts.py`](../../../tests/governance/test_ccba_release_feature_contracts.py#L35-L37), [`eval_release_feature.json`](../../../.agents/skills/ccba-eval-gate/test_cases/eval_release_feature.json#L81-L96), [`2026-12-11_sync_commit_base_ancestor_invariant_grilling_resolution.md`](../decisions/2026-12-11_sync_commit_base_ancestor_invariant_grilling_resolution.md) | Nâng `verify-ccba-harness v1.0.6` (`68223133` + `covered_sha256` `verifier.py`); đồng bộ Mode 1/2 & Drift Guide neo `origin/main`; gỡ ngoại lệ cũ cấm `--squash` trong `ccba-release-feature` kèm hậu kiểm `merge-base --is-ancestor`; biên dịch `3w`. | `verify-patch --preset skill` (`4/4`), `validate_docs.py` & `wiki_health_linter.py` (`0`) |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Consecutive `MODEL_REFUSAL` Guard & Ephemeral Turn-Budget Trailer (`PR #1036`)
+### `feat(ccba-harness)`: Chống Vòng Lặp Refusal Liên Tiếp Trên `:8045` & Giảm Auto-Synthesis Bảo Toàn KV-Cache
 
 > **Pull Request Đã Hợp Nhất (`2026-12-08`):**
 > - [#1036](https://github.com/vvChu/ccba-agent-platform/pull/1036) (`452ecd54`, `--merge` gồm `b87ba5d1` + `2b5d7ac4`, branch `feat/peer-refusal-guard-and-turn-budget` đã xóa, `Peer-Reviewed-By: grok session=b01c628c-0256-428c-8c41-33934ee67a59`)

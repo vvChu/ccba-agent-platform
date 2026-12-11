@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-11`  
 > **Baseline:** `ccba-agent-platform main @ 68223133`  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/governance/compile_catalog.py --in git --out verification --json` / `--query check_harness_git_provenance --json` $\rightarrow$ `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` $\rightarrow$ tái sử dụng trực tiếp Public Deep Seam `check_harness_git_provenance` tại [`verifier.py`](../../../packages/ccba-harness/src/ccba_harness/verifier.py#L654-L695) (`771 / 800` LOC, không tạo module hoặc seam mới).  
-> **Trạng thái:** `IMPLEMENTED & VERIFIED — Ready for PR` (Branch `fix/sync-commit-base-ancestor-invariant`)  
+> **Trạng thái:** `COMPLETED — PR #1044 @ edda0929` (merged `--squash --delete-branch`, verified post-merge on `main`)  
 > **Báo cáo Peer Plan Audit (`grok-4.7`):**
 > - **Pass 1 (`audit_plan`):** `a265b54d-0130-4cad-b5e1-014c91a7ca32` · Verdict: **`REVISE_PLAN`**, Risk: **`3`**, Blocking: **`4`** (`COND-BASE-REF`, `COND-MODE1-SHA`, `COND-PROSE-ANCHOR`, `COND-SQUASH-FIXTURE`), Advisory: **`2`** (`COND-DRIFT-GUIDE`, `COND-DOCS-COMPILE`) · `10` calls, `turn_count: 2`, `683,327` tokens (`464,640` cached), `347.34s`, `\$0.8052`.
 > - **Pass 2 (`signoff_diff`, `--fork-session`):** `dcc696df-28d1-4afb-aef5-a933994e5c75` · Verdict: **`APPROVE_PLAN`**, Risk: **`2`**, Blocking: **`0`**, Advisory: **`2`** (`COND-COMPILE-PATH`, `COND-GIT-IDENTITY`) · `4` calls, `turn_count: 3`, `554,185` tokens (`403,456` cached), `128.22s`, `\$0.5454`.
