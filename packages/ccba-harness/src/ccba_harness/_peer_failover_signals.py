@@ -506,6 +506,8 @@ _INTERNAL_OPT_KEYS: frozenset[str] = frozenset(
         "allow_local",
         "primary_model",
         "explicit_model",
+        "effective_profile",
+        "pre_reviewed_files_sha256",
     }
 )
 
@@ -522,6 +524,8 @@ def build_verdict_ctx(opts: Mapping[str, Any], is_fallback: bool) -> dict[str, A
         "explicit_model": bool(opts.get("explicit_model", False)),
         "primary_model": str(opts.get("primary_model") or ""),
         "allow_local": bool(opts.get("allow_local", True)),
+        "effective_profile": opts.get("effective_profile"),
+        "pre_reviewed_files_sha256": opts.get("pre_reviewed_files_sha256"),
     }
 
 

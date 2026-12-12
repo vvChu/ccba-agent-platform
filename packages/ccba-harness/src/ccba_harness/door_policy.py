@@ -576,8 +576,10 @@ def _parse_aware_iso_epoch(raw_ts: str | None) -> float | None:
     """Parse ISO-8601 timestamp requiring explicit timezone offset (rejects naive)."""
     if not raw_ts or not isinstance(raw_ts, str):
         return None
+    cleaned = raw_ts.strip()
+    norm = f"{cleaned[:-1]}+00:00" if cleaned[-1:] in ("Z", "z") else cleaned
     try:
-        dt = datetime.datetime.fromisoformat(raw_ts.strip().replace("Z", "+00:00"))
+        dt = datetime.datetime.fromisoformat(norm)
     except ValueError:
         return None
     if dt.tzinfo is None or dt.utcoffset() is None:
@@ -681,22 +683,32 @@ def _evaluate_verdict_candidate(
     by_sid: dict[str, tuple[Any, Any]],
     ambiguous_sids: set[str],
     now_ts: float,
+    target_files_sha256: dict[str, str] | None = None,
+    dirty_mtimes: dict[str, float] | None = None,
+    clean_commit_epochs: dict[str, float] | None = None,
 ) -> tuple[float, dict[str, Any]] | None:
     """Evaluates one parsed verdict against Post-Impl fail-closed and lineage invariants."""
-    if verdict.verdict not in _POST_IMPL_PASS_VERDICTS:
+    from ._door_evidence import verify_verdict_file_freshness  # noqa: PLC0415
+
+    if verdict.verdict not in _POST_IMPL_PASS_VERDICTS or any(
+        c.blocking for c in verdict.conditions
+    ):
         return None
-    if any(c.blocking for c in verdict.conditions):
-        return None
-    prompt_env = prompts.get(verdict.request_id)
-    if prompt_env is None:
+    if (prompt_env := prompts.get(verdict.request_id)) is None:
         return None
     resume_sid = (getattr(prompt_env, "resume_session_id", None) or "").strip()
     is_forked = bool(resume_sid and resume_sid.lower() != "new")
     sid = _extract_valid_telemetry_sid(verdict, prompt_env, is_forked=is_forked)
-    if sid is None or sid in ambiguous_sids:
-        return None
     ts_epoch = _parse_valid_node_epoch(verdict, prompt_env, since_epoch, now_ts)
-    if ts_epoch is None:
+    if sid is None or sid in ambiguous_sids or ts_epoch is None:
+        return None
+    if not verify_verdict_file_freshness(
+        verdict,
+        ts_epoch,
+        target_hashes=target_files_sha256,
+        dirty_mtimes=dirty_mtimes,
+        clean_commit_epochs=clean_commit_epochs,
+    ):
         return None
     if is_forked and not _verify_forked_lineage(
         sid, prompt_env, ts_epoch, by_sid, ambiguous_sids, since_epoch, now_ts
@@ -714,17 +726,14 @@ def _evaluate_verdict_candidate(
 
 
 def verify_post_impl_review_evidence(
-    peer_exchange_dir: Path, *, since_epoch: float | None = None
+    peer_exchange_dir: Path,
+    *,
+    since_epoch: float | None = None,
+    target_files_sha256: dict[str, str] | None = None,
+    dirty_mtimes: dict[str, float] | None = None,
+    clean_commit_epochs: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Verifies local pre-live Post-Impl peer review evidence using 6 fail-closed invariants.
-
-    Args:
-        peer_exchange_dir: Local `.md/peer_exchange` directory containing prompts and verdicts.
-        since_epoch: Optional minimum Unix epoch (from `--since-ref`) required on evidence.
-
-    Returns:
-        Dict with `valid` boolean, `matched_file`, `session_id`, and `reason` on failure.
-    """
+    """Verifies local pre-live Post-Impl peer review evidence using fail-closed invariants."""
     if not peer_exchange_dir.is_dir():
         return {
             "valid": False,
@@ -745,6 +754,9 @@ def verify_post_impl_review_evidence(
             by_sid=by_sid,
             ambiguous_sids=ambiguous_sids,
             now_ts=now_ts,
+            target_files_sha256=target_files_sha256,
+            dirty_mtimes=dirty_mtimes,
+            clean_commit_epochs=clean_commit_epochs,
         )
         if cand is not None and (best is None or cand[0] > best[0]):
             best = cand

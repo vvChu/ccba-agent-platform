@@ -11,12 +11,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
 
+from ._door_evidence import capture_pre_review_sha256
 from ._mutex import FileMutexLock
 from ._peer_refusal_guard import (
+    _check_signoff_triage_tags as _check_signoff_triage_tags,
     _env_float as _env_float,
     atomic_write_json,
     clear_model_refusals,
     record_model_refusal,
+    resolve_candidate_cooldown,
+    warn_future_envelope_timestamp,
 )
 
 # isort: skip_file
@@ -53,8 +57,6 @@ _LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _PREFIX_BOUNDARY_CHARS: tuple[str, ...] = ("-", ".", "_")
-_SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
-_LINE_ANCHOR_RE = re.compile(r"[\w./-]+\.\w+:\d+|#L\d+")
 
 
 def is_local_model(model: str) -> bool:
@@ -210,10 +212,11 @@ def populate_diag_out(
     )
 
 
-def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> str:
-    """Classify failed candidate, record quota cooldown if exhausted, and emit stderr diagnostic."""
-    sid = diag_out.get("session_id")
-    sess_root = diag_out.get("session_root")
+def handle_candidate_failure(
+    candidate: str, diag_out: dict[str, Any], *, profile: str | None = None
+) -> str:
+    """Classify failed candidate, record quota/refusal cooldown, and emit stderr diagnostic."""
+    sid, sess_root = diag_out.get("session_id"), diag_out.get("session_root")
     signals = (
         _extract_updates_failure_signals(sid, sess_root, candidate=candidate)
         if sid
@@ -233,15 +236,16 @@ def handle_candidate_failure(candidate: str, diag_out: dict[str, Any]) -> str:
     if reason == "QUOTA_EXHAUSTED":
         record_quota_cooldown(candidate, snippet)
     elif reason == "MODEL_REFUSAL":
-        record_model_refusal(candidate, cooldown_fn=record_quota_cooldown, reason=snippet)
+        record_model_refusal(
+            candidate, cooldown_fn=record_quota_cooldown, reason=snippet, profile=profile
+        )
     wasted = (
         f", wasted {signals.wasted_tokens} tok / ${signals.wasted_cost_usd:.4f}"
         if signals.wasted_tokens > 0
         else ""
     )
     sys.stderr.write(
-        f"[PEER-FAILOVER] {candidate} failed ({reason}{wasted}): "
-        f"{snippet[:DEFAULT_STDERR_SNIPPET_MAX_CHARS]}\n"
+        f"[PEER-FAILOVER] {candidate} failed ({reason}{wasted}): {snippet[:DEFAULT_STDERR_SNIPPET_MAX_CHARS]}\n"
     )
     sys.stderr.flush()
     return reason
@@ -263,6 +267,7 @@ def _load_validated_envelope(
             f"[PREFLIGHT-ENVELOPE-ERROR] Prompt '{prompt_path.name}' lacks valid YAML frontmatter (--- ... ---).\n"
         )
         return None
+    warn_future_envelope_timestamp(prompt_path, envelope)
     target_out = (
         resolve_path_against_root(output_file, workspace_root)
         if output_file
@@ -278,6 +283,7 @@ def _select_dispatch_candidates(
     explicit_model: bool,
     eff_resume: str | None,
     cwd: Path | None,
+    profile: str | None = None,
 ) -> list[str]:
     """Applies local size guard, logs cooldowns, filters candidates, and applies sticky affinity."""
     sized = _apply_local_size_guard(
@@ -287,13 +293,14 @@ def _select_dispatch_candidates(
         resume_session_id=eff_resume,
         cwd=cwd,
     )
-    _emit_cooldown_logs(sized, explicit_model=explicit_model)
+    _emit_cooldown_logs(sized, explicit_model=explicit_model, profile=profile)
     cands = filter_candidates_for_dispatch(
         raw_cands,
         prompt_bytes=prompt_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
         cwd=cwd,
+        profile=profile,
     )
     selected, _ = apply_session_sticky_affinity(
         cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd
@@ -315,15 +322,14 @@ def prepare_invoke_context(
     workspace_root: Path | None = None,
 ) -> tuple[Path, dict[str, Any], list[str], str] | None:
     """Validate prompt envelope and resolve target path, CLI options, and filtered candidates."""
-    from .peer import DEFAULT_GROK_SPEC, PROFILE_SPECS
-    from .peer import _resolve_grok_profile_options, _resolve_target_models
+    from . import peer as _peer
 
     if not (loaded := _load_validated_envelope(prompt_path, output_file, workspace_root)):
         return None
     content, envelope, target_out = loaded
     eff_prof = str(profile or envelope.profile or "").strip() or None
-    spec = PROFILE_SPECS.get(str(eff_prof), DEFAULT_GROK_SPEC)
-    opts = _resolve_grok_profile_options(
+    spec = _peer.PROFILE_SPECS.get(str(eff_prof), _peer.DEFAULT_GROK_SPEC)
+    opts = _peer._resolve_grok_profile_options(
         spec,
         envelope,
         max_turns,
@@ -334,7 +340,11 @@ def prepare_invoke_context(
         prompt_path,
         effective_profile=eff_prof,
     )
-    raw_cands = _resolve_target_models(model, tier, spec)
+    opts["effective_profile"] = eff_prof
+    opts["pre_reviewed_files_sha256"] = capture_pre_review_sha256(
+        workspace_root, eff_prof, envelope, opts.get("system_prompt")
+    )
+    raw_cands = _peer._resolve_target_models(model, tier, spec)
     p_bytes = len(content.encode("utf-8")) if content else None
     exp, eff_resume = bool(model), opts.get("resume_session_id")
     _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
@@ -344,6 +354,7 @@ def prepare_invoke_context(
         explicit_model=exp,
         eff_resume=eff_resume,
         cwd=workspace_root,
+        profile=eff_prof,
     )
     return target_out, opts, cands, str(spec.get("model") or "")
 
@@ -483,40 +494,6 @@ def apply_session_sticky_affinity(
     return reordered, matched
 
 
-def _check_signoff_triage_tags(
-    prompt_path: Path,
-    content: str,
-    effective_profile: str | None,
-    eff_resume: str | None,
-) -> bool:
-    """Advisory non-blocking keyword check for 3-way triage tags on resumed signoff_diff prompts.
-
-    Placed in _peer_failover.py instead of _peer_telemetry.py (near 800-LOC cap) to preserve
-    headroom and avoid cross-module private imports.
-    """
-    if effective_profile != "signoff_diff" or not eff_resume:
-        return False
-    from ._peer_models import extract_frontmatter
-
-    _, body = extract_frontmatter(content)
-    if any(tag in body for tag in _SIGNOFF_TRIAGE_TAGS):
-        if not _LINE_ANCHOR_RE.search(body):
-            sys.stderr.write(
-                f"[WARN-SIGNOFF-MISSING-LINE-ANCHOR] Prompt '{prompt_path.name}' (signoff_diff) "
-                "has triage tags without file:line anchors (e.g. module.py:42 or #L42); "
-                "verify call-sites on codebase.\n"
-            )
-            sys.stderr.flush()
-        return False
-    sys.stderr.write(
-        f"[WARN-SIGNOFF-MISSING-TRIAGE] Prompt '{prompt_path.name}' (signoff_diff) lacks "
-        "3-way triage tags ([ADOPT_AS_IS] / [ADOPT_ADAPTED] / [REBUT_WITH_EVIDENCE]); "
-        "verify call-sites on code before sending.\n"
-    )
-    sys.stderr.flush()
-    return True
-
-
 def run_candidates_with_failover(
     candidates: list[str],
     primary_model: str,
@@ -524,6 +501,7 @@ def run_candidates_with_failover(
     dispatch_fn: Any,
     *,
     on_candidate_start: Any = None,
+    profile: str | None = None,
 ) -> bool:
     """Iterate candidate models, calling dispatch_fn(cand, diag_out, is_fb) until success."""
     sandbox_blocked = False
@@ -538,9 +516,9 @@ def run_candidates_with_failover(
         diag_out: dict[str, Any] = {}
         is_fb = (not explicit_model) and bool(primary_model) and (cand != primary_model)
         if dispatch_fn(cand, diag_out, is_fb):
-            clear_model_refusals(cand)
+            clear_model_refusals(cand, profile=profile)
             return True
-        if handle_candidate_failure(cand, diag_out) == "SANDBOX_PROXY_BLOCKED":
+        if handle_candidate_failure(cand, diag_out, profile=profile) == "SANDBOX_PROXY_BLOCKED":
             sandbox_blocked = True
             skipped = [c for c in candidates[idx + 1 :] if not _is_cloud_grok_model(c)]
             if skipped:
@@ -584,14 +562,18 @@ def _apply_local_size_guard(
 
 
 def _emit_cooldown_logs(
-    sized: list[str], *, explicit_model: bool, now: float | None = None
+    sized: list[str], *, explicit_model: bool, now: float | None = None, profile: str | None = None
 ) -> None:
     """Emit [PEER-COOLDOWN] diagnostics to stderr for active cooldown skips or fail-open."""
     if not sized or explicit_model or is_cooldown_ignored():
         return
     now_ts = time.time() if now is None else float(now)
     cooldowns = load_active_cooldowns(now=now_ts)
-    active = [(c, cooldowns[c]) for c in sized if c in cooldowns]
+    active = [
+        (c, rec)
+        for c in sized
+        if (rec := resolve_candidate_cooldown(cooldowns, c, profile)[0]) is not None
+    ]
     if not active:
         return
     if len(active) == len(sized):
@@ -618,6 +600,7 @@ def filter_candidates_for_dispatch(
     resume_session_id: str | None = None,
     session_root: Path | None = None,
     cwd: Path | None = None,
+    profile: str | None = None,
 ) -> list[str]:
     """Filter candidate models by prompt/resume size guards and active cooldowns."""
     sized = _apply_local_size_guard(
@@ -631,7 +614,9 @@ def filter_candidates_for_dispatch(
     if not sized or explicit_model or is_cooldown_ignored():
         return sized
     cooldowns = load_active_cooldowns(now=now)
-    return [c for c in sized if c not in cooldowns] or sized
+    return [
+        c for c in sized if resolve_candidate_cooldown(cooldowns, c, profile)[0] is None
+    ] or sized
 
 
 def format_summary_model_suffix(actual_model: str, spec_primary: str) -> str:

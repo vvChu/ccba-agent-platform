@@ -611,3 +611,54 @@ def test_door_triage_post_impl_review_priority_and_exit_codes(
     assert rc_pass_def == 0 and rc_pass_sem == 4
     assert out_pass["error"]["code"] == "HUMAN_APPROVAL_REQUIRED"
     assert out_pass["post_impl_review_evidence"]["valid"] is True
+
+
+def test_door_triage_cli_blocks_stale_evidence_on_dirty_git_repo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """door-triage --require-post-impl-review rejects legacy verdict when tracked file is dirty."""
+    import subprocess
+
+    for args in (
+        ["init"],
+        ["config", "user.email", "t@e.com"],
+        ["config", "user.name", "T"],
+    ):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    wf = wf_dir / "ci.yml"
+    wf.write_text("name: ci\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "commit", "-m", "init"], check=True, capture_output=True
+    )
+    wf.write_text("name: ci-modified\n", encoding="utf-8")
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    (pe_dir / "prompt_grok_review_old.md").write_text(
+        "---\nrequest_id: req-old\nfrom_agent: antigravity\nto_agent: grok\nrequest_type: review\n"
+        "profile: code_review\nsubject: Old\ntimestamp: '2020-01-01T00:00:00+00:00'\n"
+        "output_path: .md/peer_exchange/grok_review_old.md\n---\nOld\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_review_old.md").write_text(
+        "---\nrequest_id: req-old\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+        "timestamp: '2020-01-01T00:01:00+00:00'\n"
+        "telemetry:\n  session_id: sess-old\n  primary_model: grok-4.7\n---\nOK\n",
+        encoding="utf-8",
+    )
+    rc = run_door_triage_cli(
+        [
+            ".github/workflows/ci.yml",
+            "--root",
+            str(tmp_path),
+            "--repo-visibility",
+            "private",
+            "--require-post-impl-review",
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1 and out["error"]["code"] == "POST_IMPL_REVIEW_MISSING"

@@ -826,3 +826,391 @@ def test_verify_post_impl_rejects_lineage_stale_root_cycle_ambiguous_and_combine
             resume_session_id=f"sess-n{hop - 1}",
         )
     assert verify_post_impl_review_evidence(pe_deep, since_epoch=since_epoch)["valid"] is False
+
+
+def _git(repo: Path, *args: str) -> str:
+    """Run git command inside a test temp repo."""
+    import subprocess
+
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    )
+    return proc.stdout.strip()
+
+
+def _init_git_repo(repo: Path) -> None:
+    """Initialize a minimal git repo with a clean initial commit."""
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
+    _git(repo, "add", "a.py", "b.py")
+    _git(repo, "commit", "-m", "init")
+
+
+def test_door_evidence_stale_dirty_and_committed_bypass_blocked(tmp_path: Path) -> None:
+    """Dirty working-tree edit and post-review commit both reject stale verdicts."""
+    import time
+
+    from ccba_harness._door_evidence import resolve_changed_files_freshness
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    _init_git_repo(tmp_path)
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    # Old legacy verdict stamped after init commit but before dirty edit
+    _write_pe_pair(
+        pe_dir,
+        "old",
+        "req-old",
+        profile="code_review",
+        verdict="APPROVE",
+        session_id="sess-old",
+        prompt_ts="2020-01-01T00:00:00+00:00",
+        verdict_ts="2020-01-01T00:01:00+00:00",
+        resume_session_id="new",
+    )
+    (tmp_path / "a.py").write_text("x = 2\n", encoding="utf-8")
+    time.sleep(0.02)
+    since_ep, hashes, dirty_m, clean_ep, err = resolve_changed_files_freshness(
+        tmp_path, ["a.py"], since_ref="HEAD"
+    )
+    assert err is None and "a.py" in dirty_m
+    res = verify_post_impl_review_evidence(
+        pe_dir,
+        since_epoch=since_ep,
+        target_files_sha256=hashes,
+        dirty_mtimes=dirty_m,
+        clean_commit_epochs=clean_ep,
+    )
+    assert res["valid"] is False
+
+    # Post-review commit on b.py even when --since-ref points to older HEAD~1
+    _git(tmp_path, "add", "a.py")
+    _git(tmp_path, "commit", "-m", "c2")
+    _git(tmp_path, "commit", "--allow-empty", "-m", "c3")
+    since_ep2, hashes2, dirty_m2, clean_ep2, _ = resolve_changed_files_freshness(
+        tmp_path, ["a.py"], since_ref="HEAD~2"
+    )
+    assert "a.py" in clean_ep2
+    res2 = verify_post_impl_review_evidence(
+        pe_dir,
+        since_epoch=since_ep2,
+        target_files_sha256=hashes2,
+        dirty_mtimes=dirty_m2,
+        clean_commit_epochs=clean_ep2,
+    )
+    assert res2["valid"] is False
+
+
+def test_door_evidence_sha_snapshot_toctou_and_clock_shift(tmp_path: Path) -> None:
+    """Matching SHA passes across commit; empty `{}` TOCTOU intersection blocks dirty edits."""
+    import datetime
+
+    from ccba_harness._door_evidence import (
+        attach_post_review_sha256,
+        capture_pre_review_sha256,
+        resolve_changed_files_freshness,
+    )
+    from ccba_harness._peer_models import PeerPromptEnvelope, PeerVerdictBlock
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "a.py").write_text("x = 2\n", encoding="utf-8")
+    env = PeerPromptEnvelope(
+        request_id="req-sha",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="code_review",
+        subject="SHA test",
+        output_path=".md/peer_exchange/grok_sha.md",
+    )
+    pre = capture_pre_review_sha256(tmp_path, "code_review", env)
+    assert pre is not None and "a.py" in pre
+    # Simulate mid-review edit -> pre != post -> intersection `{}` (NOT None!)
+    (tmp_path / "a.py").write_text("x = 3\n", encoding="utf-8")
+    verdict = PeerVerdictBlock(
+        request_id="req-sha",
+        verdict="APPROVE",
+        timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    )
+    attach_post_review_sha256(
+        verdict, tmp_path, tmp_path / "p.md", "", {"pre_reviewed_files_sha256": pre}
+    )
+    assert verdict.reviewed_files_sha256 == {}
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    (pe_dir / "prompt_grok_sha.md").write_text(
+        f"---\nrequest_id: req-sha\nfrom_agent: antigravity\nto_agent: grok\n"
+        f"request_type: review\nprofile: code_review\nsubject: S\ntimestamp: '{now_iso}'\n"
+        f"output_path: .md/peer_exchange/grok_sha.md\n---\nS\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_sha.md").write_text(
+        f"---\nrequest_id: req-sha\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+        f"timestamp: '{now_iso}'\nreviewed_files_sha256: {{}}\n"
+        f"telemetry:\n  session_id: sess-toctou\n  primary_model: grok-4.7\n---\nOK\n",
+        encoding="utf-8",
+    )
+    _, h, dm, ce, _ = resolve_changed_files_freshness(tmp_path, ["a.py"])
+    assert (
+        verify_post_impl_review_evidence(
+            pe_dir, target_files_sha256=h, dirty_mtimes=dm, clean_commit_epochs=ce
+        )["valid"]
+        is False
+    )
+
+    # Now stamp real SHA and commit after review -> passes despite dirty_mtimes/commit clock!
+    import yaml
+
+    sha_a = h["a.py"]
+    (pe_dir / "grok_sha.md").write_text(
+        "---\n"
+        + yaml.dump(
+            {
+                "request_id": "req-sha",
+                "verdict": "APPROVE",
+                "risk_score": 1,
+                "conditions": [],
+                "timestamp": "2020-01-01T00:00:00+00:00",
+                "reviewed_files_sha256": {"a.py": sha_a},
+                "telemetry": {"session_id": "sess-ok-sha", "primary_model": "grok-4.7"},
+            },
+            sort_keys=False,
+        )
+        + "---\nOK\n",
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", "a.py")
+    _git(tmp_path, "commit", "-m", "commit-after-review")
+    _, h2, dm2, ce2, _ = resolve_changed_files_freshness(tmp_path, ["a.py"])
+    ok = verify_post_impl_review_evidence(
+        pe_dir, target_files_sha256=h2, dirty_mtimes=dm2, clean_commit_epochs=ce2
+    )
+    assert ok["valid"] is True and ok["session_id"] == "sess-ok-sha"
+
+
+def test_door_evidence_porcelain_rename_copy_delete_and_consensus(tmp_path: Path) -> None:
+    """Porcelain -z handles R/C/D tokens; deleted files stamp __DELETED__; consensus keeps `{}`."""
+    import datetime
+
+    from ccba_harness._door_evidence import (
+        DELETED_FILE_SENTINEL,
+        _parse_porcelain_z,
+        resolve_changed_files_freshness,
+        snapshot_reviewed_files_sha256,
+    )
+    from ccba_harness._peer_co_review import render_consensus_report_markdown, synthesize_verdicts
+    from ccba_harness._peer_models import PeerVerdictBlock, parse_verdict_from_md
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").unlink()
+    (tmp_path / "c.py").write_text("z = 1\n", encoding="utf-8")
+    raw_z = "R  new_a.py\x00a.py\x00C  copy_b.py\x00c.py\x00 D b.py\x00"
+    dirty, deleted = _parse_porcelain_z(tmp_path, raw_z)
+    assert {"new_a.py", "a.py", "copy_b.py", "b.py"}.issubset(dirty)
+    assert "a.py" in deleted and "b.py" in deleted and "c.py" not in deleted
+
+    # Real git mv + snapshot -> __DELETED__ allows passing door-triage on old deleted path
+    _git(tmp_path, "checkout", "--", "a.py", "b.py")
+    (tmp_path / "c.py").unlink()
+    _git(tmp_path, "mv", "a.py", "a_renamed.py")
+    snap = snapshot_reviewed_files_sha256(tmp_path)
+    assert snap is not None and snap.get("a.py") == DELETED_FILE_SENTINEL
+    assert "a_renamed.py" in snap and snap["a_renamed.py"] != DELETED_FILE_SENTINEL
+
+    # Consensus intersection preserves `{}` and serializes it
+    v1 = PeerVerdictBlock(
+        request_id="req-c", verdict="APPROVE", reviewed_files_sha256={"x.py": "1"}
+    )
+    v2 = PeerVerdictBlock(
+        request_id="req-c", verdict="APPROVE", reviewed_files_sha256={"x.py": "2"}
+    )
+    rep = synthesize_verdicts(
+        "req-c", {"code_review": v1, "arch_audit": v2}, ["code_review", "arch_audit"]
+    )
+    assert rep.reviewed_files_sha256 == {}
+    md = render_consensus_report_markdown(rep)
+    parsed = parse_verdict_from_md(md)
+    assert parsed is not None and parsed.reviewed_files_sha256 == {}
+
+    # None from any worker propagates to None
+    v3 = PeerVerdictBlock(request_id="req-c", verdict="APPROVE", reviewed_files_sha256=None)
+    rep_none = synthesize_verdicts(
+        "req-c", {"code_review": v1, "arch_audit": v3}, ["code_review", "arch_audit"]
+    )
+    assert rep_none.reviewed_files_sha256 is None
+
+    # Leaf-only enforcement on signoff_diff lineage (parent code_review had older ts)
+    pe_lin = tmp_path / ".md" / "peer_exchange"
+    pe_lin.mkdir(parents=True)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    _write_pe_pair(
+        pe_lin,
+        "root_cr",
+        "req-l0",
+        profile="code_review",
+        verdict="APPROVE_WITH_CONDITIONS",
+        blocking=True,
+        session_id="sess-l0",
+        prompt_ts="2020-01-01T00:00:00+00:00",
+        verdict_ts="2020-01-01T00:01:00+00:00",
+        resume_session_id="new",
+    )
+    import yaml
+
+    _, h_del, dm_del, ce_del, _ = resolve_changed_files_freshness(tmp_path, ["a.py"])
+    (pe_lin / "prompt_leaf.md").write_text(
+        f"---\nrequest_id: req-l1\nfrom_agent: antigravity\nto_agent: grok\nrequest_type: verify\n"
+        f"profile: signoff_diff\nresume_session_id: sess-l0\nsubject: L1\ntimestamp: '{now_iso}'\n"
+        f"output_path: .md/peer_exchange/grok_leaf.md\n---\nL1\n",
+        encoding="utf-8",
+    )
+    (pe_lin / "grok_leaf.md").write_text(
+        "---\n"
+        + yaml.dump(
+            {
+                "request_id": "req-l1",
+                "verdict": "APPROVE",
+                "risk_score": 1,
+                "conditions": [],
+                "timestamp": now_iso,
+                "reviewed_files_sha256": {"a.py": snap["a.py"]},
+                "telemetry": {"session_id": "sess-l1", "primary_model": "grok-4.7"},
+            },
+            sort_keys=False,
+        )
+        + "---\nOK\n",
+        encoding="utf-8",
+    )
+    res_lin = verify_post_impl_review_evidence(
+        pe_lin, target_files_sha256=h_del, dirty_mtimes=dm_del, clean_commit_epochs=ce_del
+    )
+    assert res_lin["valid"] is True and res_lin["session_id"] == "sess-l1"
+
+
+def test_door_evidence_untracked_dir_and_model_forged_sha_stripped(tmp_path: Path) -> None:
+    """New files in new untracked dirs & ignored files fail closed; model-forged SHA is stripped."""
+    from ccba_harness._door_evidence import (
+        attach_post_review_sha256,
+        resolve_changed_files_freshness,
+        snapshot_reviewed_files_sha256,
+    )
+    from ccba_harness._peer_models import PeerVerdictBlock
+    from ccba_harness.door_policy import _parse_aware_iso_epoch, verify_post_impl_review_evidence
+
+    _init_git_repo(tmp_path)
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    _write_pe_pair(
+        pe_dir,
+        "old",
+        "req-old",
+        profile="code_review",
+        verdict="APPROVE",
+        session_id="sess-old-newdir",
+        prompt_ts="2020-01-01T00:00:00+00:00",
+        verdict_ts="2020-01-01T00:01:00+00:00",
+        resume_session_id="new",
+    )
+
+    # Brand-new untracked directory + file
+    new_dir = tmp_path / "newdir"
+    new_dir.mkdir()
+    (new_dir / "foo.py").write_text("print('new')\n", encoding="utf-8")
+    snap = snapshot_reviewed_files_sha256(tmp_path)
+    assert snap is not None and "newdir/foo.py" in snap
+
+    since_ep, hashes, dirty_m, clean_ep, err = resolve_changed_files_freshness(
+        tmp_path, ["newdir/foo.py"]
+    )
+    assert err is None and "newdir/foo.py" in dirty_m and "newdir/foo.py" in hashes
+    assert (
+        verify_post_impl_review_evidence(
+            pe_dir,
+            since_epoch=since_ep,
+            target_files_sha256=hashes,
+            dirty_mtimes=dirty_m,
+            clean_commit_epochs=clean_ep,
+        )["valid"]
+        is False
+    )
+
+    # Gitignored existing file also falls back to dirty_mtimes (never skipped)
+    (tmp_path / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
+    (tmp_path / "ignored.py").write_text("secret = 1\n", encoding="utf-8")
+    _, _, ig_dirty, _, _ = resolve_changed_files_freshness(tmp_path, ["ignored.py"])
+    assert "ignored.py" in ig_dirty
+
+    # Model-emitted reviewed_files_sha256 is stripped when pre_sha is None (COND-02)
+    v = PeerVerdictBlock(
+        request_id="req-x",
+        verdict="APPROVE",
+        reviewed_files_sha256={"newdir/foo.py": hashes["newdir/foo.py"]},
+    )
+    attach_post_review_sha256(
+        v, tmp_path, tmp_path / "p.md", "", {"pre_reviewed_files_sha256": None}
+    )
+    assert v.reviewed_files_sha256 is None
+
+    # Lowercase z normalized cleanly (COND-03)
+    assert _parse_aware_iso_epoch("2026-12-12T01:00:00z") is not None
+
+
+def test_door_evidence_fails_closed_when_git_status_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git status timeout/error fails closed on freshness and door-triage CLI (COND-04)."""
+    import json
+
+    from ccba_harness._door_evidence import resolve_changed_files_freshness
+    from ccba_harness.cli.commands.architecture import run_door_triage_cli
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "a.py").write_text("x = 2\n", encoding="utf-8")
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    _write_pe_pair(
+        pe_dir,
+        "stale",
+        "req-stale",
+        profile="code_review",
+        verdict="APPROVE",
+        session_id="sess-stale-giterr",
+        prompt_ts="2020-01-01T00:00:00+00:00",
+        verdict_ts="2020-01-01T00:01:00+00:00",
+        resume_session_id="new",
+    )
+
+    monkeypatch.setattr(
+        "ccba_harness._door_evidence._run_git_ro",
+        lambda _root, args: "true\n" if "rev-parse" in args else None,
+    )
+    _, hashes, dirty_m, clean_ep, err = resolve_changed_files_freshness(tmp_path, ["a.py"])
+    assert err == "git status failed; cannot verify freshness"
+    assert hashes == {} and dirty_m == {} and clean_ep == {}
+
+    rc = run_door_triage_cli(
+        [
+            "a.py",
+            "--root",
+            str(tmp_path),
+            "--repo-visibility",
+            "private",
+            "--wave-mode",
+            "pre-live",
+            "--require-post-impl-review",
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert out["error"]["code"] == "POST_IMPL_REVIEW_MISSING"
+    assert out["post_impl_review_evidence"]["valid"] is False
+    assert "git status failed" in out["post_impl_review_evidence"]["reason"]

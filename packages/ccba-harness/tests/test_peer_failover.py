@@ -2206,3 +2206,69 @@ def test_record_quota_cooldown_ttl_override_and_zero_guard(
     assert record_quota_cooldown("long-m", "429", now=t0, ttl_override=14400.0) is True
     assert record_quota_cooldown("long-m", "refusal", now=t0 + 10.0, ttl_override=900.0) is True
     assert load_active_cooldowns(now=t0 + 10.0)["long-m"]["expires_at"] == t0 + 14400.0
+
+
+def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dry-run handles opts['effective_profile'] without TypeError and scopes cooldowns per profile."""
+    import datetime
+
+    from ccba_harness._peer_failover import record_quota_cooldown
+    from ccba_harness._peer_refusal_guard import format_dry_run_diag_lines, refusal_scope_key
+    from ccba_harness.cli.commands.peer import (
+        _resolve_dry_run_chain_and_lines,
+        run_peer_co_review_cli,
+        run_peer_dispatch_cli,
+    )
+
+    cd_file = tmp_path / "cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    record_quota_cooldown(
+        refusal_scope_key("claude-opus-5-5-high", "code_review"),
+        "refusal",
+        ttl_override=900.0,
+    )
+    _, alias_lines = _resolve_dry_run_chain_and_lines(
+        ["grok-4.7", "claude-opus-5-5-high"], None, False, None, profile="review"
+    )
+    assert any("claude-opus-5-5-high [code_review]" in ln for ln in alias_lines)
+    assert format_dry_run_diag_lines([], [], 1, None, ["a"], None, "review") == []
+
+    future_ts = (
+        datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    prompt = tmp_path / "prompt_grok_review_x.md"
+    prompt.write_text(
+        f"---\nrequest_id: req-dry\nfrom_agent: antigravity\nto_agent: grok\nrequest_type: review\n"
+        f"profile: code_review\nsubject: Dry\ntimestamp: '{future_ts}'\n"
+        f"output_path: .md/peer_exchange/grok_review_x.md\n---\nBody\n",
+        encoding="utf-8",
+    )
+    assert (
+        run_peer_dispatch_cli(["--prompt-file", str(prompt), "--dry-run", "--root", str(tmp_path)])
+        == 0
+    )
+    cap1 = capsys.readouterr()
+    assert "[WARN-PROMPT-FUTURE-TIMESTAMP]" in cap1.err
+    assert "claude-opus-5-5-high [code_review]" in cap1.out
+
+    assert (
+        run_peer_co_review_cli(["--prompt-file", str(prompt), "--dry-run", "--root", str(tmp_path)])
+        == 0
+    )
+    cap2 = capsys.readouterr()
+    assert "[WARN-PROMPT-FUTURE-TIMESTAMP]" in cap2.err
+    assert "Active Cooldowns (code_review): claude-opus-5-5-high [code_review]" in cap2.out
+    assert "Effective Chain (code_review): grok-4.7 -> gemini-4-hydrogen-xhigh" in cap2.out
+    assert "Active Cooldowns (arch_audit):" not in cap2.out
+
+    # With global grok-4.7 cooldown, arch_audit still picks claude-opus-5-5-high while code_review skips it
+    record_quota_cooldown("grok-4.7", "429", ttl_override=900.0)
+    assert (
+        run_peer_co_review_cli(["--prompt-file", str(prompt), "--dry-run", "--root", str(tmp_path)])
+        == 0
+    )
+    cap3 = capsys.readouterr()
+    assert "Effective Chain (arch_audit): claude-opus-5-5-high -> gemini-4-carbon-high" in cap3.out
+    assert "Effective Chain (code_review): gemini-4-hydrogen-xhigh -> local-coder" in cap3.out

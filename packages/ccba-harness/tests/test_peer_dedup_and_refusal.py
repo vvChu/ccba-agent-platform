@@ -596,3 +596,108 @@ def test_resolve_refusal_strikes_path_contract(
 
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     assert resolve_refusal_strikes_path() == Path.home() / ".grok" / ".ccba_refusal_strikes.json"
+
+
+def test_profile_scoped_refusal_isolation_and_max_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Profile-scoped refusal strikes/cooldowns isolate code_review from audit_plan."""
+    from ccba_harness._peer_failover import (
+        filter_candidates_for_dispatch,
+        load_active_cooldowns,
+        record_quota_cooldown,
+        run_candidates_with_failover,
+    )
+    from ccba_harness._peer_refusal_guard import (
+        clear_model_refusals,
+        record_model_refusal,
+        refusal_scope_key,
+        resolve_candidate_cooldown,
+    )
+
+    assert (
+        refusal_scope_key("claude-opus-5-5-high", "review") == "claude-opus-5-5-high::code_review"
+    )
+    cd_file = tmp_path / "cooldown.json"
+    rf_file = tmp_path / "refusals.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
+    t0 = 1_700_000_000.0
+
+    # 1 strike on code_review; audit_plan success MUST NOT clear code_review strike
+    assert record_model_refusal(
+        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, now=t0, profile="code_review"
+    ) == (1, False)
+    clear_model_refusals("claude-opus-5-5-high", profile="audit_plan")
+    assert "claude-opus-5-5-high::code_review" in json.loads(rf_file.read_text(encoding="utf-8"))
+
+    # 2nd strike on code_review triggers refusal cooldown ONLY for ::code_review
+    assert record_model_refusal(
+        "claude-opus-5-5-high",
+        cooldown_fn=record_quota_cooldown,
+        now=t0 + 5.0,
+        profile="code_review",
+    ) == (2, True)
+    c_cr = filter_candidates_for_dispatch(
+        ["claude-opus-5-5-high", "gemini-4-hydrogen-xhigh"],
+        prompt_bytes=100,
+        explicit_model=False,
+        now=t0 + 10.0,
+        profile="code_review",
+    )
+    c_ap = filter_candidates_for_dispatch(
+        ["claude-opus-5-5-high", "gemini-4-carbon-high"],
+        prompt_bytes=100,
+        explicit_model=False,
+        now=t0 + 10.0,
+        profile="audit_plan",
+    )
+    assert c_cr == ["gemini-4-hydrogen-xhigh"]
+    assert c_ap[0] == "claude-opus-5-5-high"
+
+    # Global quota cooldown still skips across all profiles and picks max(expires_at)
+    record_quota_cooldown("claude-opus-5-5-high", "429", now=t0 + 10.0, ttl_override=14400.0)
+    cds = load_active_cooldowns(now=t0 + 20.0)
+    rec, mkey = resolve_candidate_cooldown(cds, "claude-opus-5-5-high", "code_review")
+    assert rec is not None and mkey == "claude-opus-5-5-high" and rec["expires_at"] == t0 + 14410.0
+    assert run_candidates_with_failover(
+        ["gemini-4-carbon-high"], "grok-4.7", False, lambda _c, _d, _fb: True, profile="audit_plan"
+    )
+    _ = capsys.readouterr()
+
+
+def test_warn_future_envelope_timestamp_python310_z_and_threshold(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Future timestamp >60s emits [WARN-PROMPT-FUTURE-TIMESTAMP] with Z normalization."""
+    import datetime
+
+    from ccba_harness._peer_models import PeerPromptEnvelope
+    from ccba_harness._peer_refusal_guard import warn_future_envelope_timestamp
+
+    now_ts = 1_700_000_000.0
+    future_z = datetime.datetime.fromtimestamp(now_ts + 180, tz=datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    env = PeerPromptEnvelope(
+        request_id="req-ts",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        subject="TS",
+        timestamp=future_z,
+        output_path=".md/peer_exchange/grok_ts.md",
+    )
+    assert warn_future_envelope_timestamp(tmp_path / "p.md", env, now=now_ts) is True
+    assert "[WARN-PROMPT-FUTURE-TIMESTAMP]" in capsys.readouterr().err
+
+    near_z = datetime.datetime.fromtimestamp(now_ts + 30, tz=datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    assert (
+        warn_future_envelope_timestamp(
+            tmp_path / "p.md", env.model_copy(update={"timestamp": near_z}), now=now_ts
+        )
+        is False
+    )
+    assert capsys.readouterr().err == ""

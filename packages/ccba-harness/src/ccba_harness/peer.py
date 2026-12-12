@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ._door_evidence import attach_post_review_sha256
 from ._mutex import FileMutexLock
 
 # fmt: off
@@ -337,6 +338,7 @@ def _finalize_grok_verdict_and_telemetry(
     *,
     same_family_fallback: bool | None = None,
     verdict_ctx: dict[str, Any] | None = None,
+    cwd: Path | None = None,
 ) -> bool:
     """Validates parsed verdict or anchor patch, attaches session telemetry, and writes output_file."""
     verdict = parse_verdict_from_md(stdout_text)
@@ -366,6 +368,7 @@ def _finalize_grok_verdict_and_telemetry(
 
     _attach_verdict_lineage(verdict, prompt_path, prompt_content)
     _apply_verdict_guardrails(verdict, candidate_model, verdict_ctx, same_family_fallback)
+    attach_post_review_sha256(verdict, cwd, prompt_path, prompt_content, verdict_ctx)
     _, body = extract_frontmatter(stdout_text)
     atomic_write_text(output_file, render_verdict_header(verdict) + "\n" + body.lstrip())
     return True
@@ -460,6 +463,7 @@ def _run_single_grok_attempt(
             parent_session_id,
             same_family_fallback=same_family_fallback,
             verdict_ctx=verdict_ctx,
+            cwd=cwd,
         )
     except Exception:
         return False
@@ -594,6 +598,7 @@ def _run_failover_with_mirror(
             on_candidate_start=lambda c: sync_peer_exchange_dirs(
                 prompt_path.parent, target_out.parent, active_model=c
             ),
+            profile=opts.get("effective_profile"),
         )
         if ok:
             mirror_worktree_peer_artifacts(eff_cwd, prompt_path, target_out)

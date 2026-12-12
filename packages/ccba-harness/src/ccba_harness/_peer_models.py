@@ -337,6 +337,7 @@ class PeerVerdictBlock(BaseModel):
     effort: EffortType | None = None
     summary: str = ""
     timestamp: str | None = None
+    reviewed_files_sha256: dict[str, str] | None = None
     telemetry: PeerVerdictTelemetry | CombinedTelemetry | None = None
 
     @field_validator("conversation_id", "task_id", mode="before")
@@ -422,6 +423,7 @@ class PeerConsensusReport(BaseModel):
     failed_profiles: list[str] = Field(default_factory=list)
     individual_verdicts: dict[str, PeerVerdictBlock] = Field(default_factory=dict)
     conditions: list[PeerCondition] = Field(default_factory=list)
+    reviewed_files_sha256: dict[str, str] | None = None
     combined_telemetry: CombinedTelemetry | None = None
     created_at: str = Field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()

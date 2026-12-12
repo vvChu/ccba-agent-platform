@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -15,6 +17,9 @@ from ._mutex import FileMutexLock
 DEFAULT_REFUSAL_WINDOW_SECONDS = 1800.0
 DEFAULT_REFUSAL_THRESHOLD = 2
 DEFAULT_REFUSAL_COOLDOWN_SECONDS = 900.0
+DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS = 60.0
+_SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
+_LINE_ANCHOR_RE = re.compile(r"[\w./-]+\.\w+:\d+|#L\d+")
 
 
 def _env_float(name: str, default: float) -> float:
@@ -86,19 +91,80 @@ def _load_pruned_strikes(path: Path, now_ts: float, window_sec: float) -> dict[s
     return pruned
 
 
+def refusal_scope_key(model: str, profile: str | None = None) -> str:
+    """Build profile-scoped refusal key `<model>::<canonical_profile>` or global `<model>`."""
+    m = str(model or "").strip()
+    if not m:
+        return ""
+    raw_p = str(profile or "").strip().lower()
+    if not raw_p:
+        return m
+    from ._peer_frontmatter import _PROFILE_ALIASES  # noqa: PLC0415
+
+    canon_p = _PROFILE_ALIASES.get(raw_p, raw_p)
+    return f"{m}::{canon_p}"
+
+
+def resolve_candidate_cooldown(
+    cooldowns: dict[str, dict[str, Any]],
+    candidate: str,
+    profile: str | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return `(record, matched_key)` picking max `expires_at` across global and profile keys."""
+    scope_key = refusal_scope_key(candidate, profile)
+    keys = [candidate] if not scope_key or scope_key == candidate else [candidate, scope_key]
+    matches = [(k, cooldowns[k]) for k in keys if k in cooldowns and isinstance(cooldowns[k], dict)]
+    if not matches:
+        return None, None
+    best_key, best_rec = max(matches, key=lambda item: float(item[1].get("expires_at", 0.0) or 0.0))
+    return best_rec, best_key
+
+
+def warn_future_envelope_timestamp(
+    prompt_path: Path,
+    envelope: Any,
+    *,
+    now: float | None = None,
+    threshold_seconds: float = DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS,
+) -> bool:
+    """Emit non-blocking stderr warning when prompt envelope timestamp exceeds system clock."""
+    raw_ts = str(getattr(envelope, "timestamp", None) or "").strip()
+    if not raw_ts:
+        return False
+    norm = f"{raw_ts[:-1]}+00:00" if raw_ts[-1:] in ("Z", "z") else raw_ts
+    try:
+        dt = datetime.datetime.fromisoformat(norm)
+    except ValueError:
+        return False
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return False
+    now_ts = time.time() if now is None else float(now)
+    ahead = dt.timestamp() - now_ts
+    if ahead > threshold_seconds:
+        sys.stderr.write(
+            f"[WARN-PROMPT-FUTURE-TIMESTAMP] Prompt '{prompt_path.name}' timestamp "
+            f"'{raw_ts}' is {int(ahead)}s ahead of system clock; use real current time.\n"
+        )
+        sys.stderr.flush()
+        return True
+    return False
+
+
 def record_model_refusal(
     model: str,
     *,
     cooldown_fn: Callable[..., bool],
     reason: str = "",
     now: float | None = None,
+    profile: str | None = None,
 ) -> tuple[int, bool]:
     """Record a MODEL_REFUSAL strike and trigger short cooldown after consecutive hits."""
     window_sec = _env_float("CCBA_PEER_REFUSAL_WINDOW", DEFAULT_REFUSAL_WINDOW_SECONDS)
     threshold = _env_int("CCBA_PEER_REFUSAL_THRESHOLD", DEFAULT_REFUSAL_THRESHOLD)
     cooldown_ttl = _env_float("CCBA_PEER_REFUSAL_COOLDOWN", DEFAULT_REFUSAL_COOLDOWN_SECONDS)
     path = resolve_refusal_strikes_path()
-    if path is None or not model or window_sec <= 0 or threshold <= 0 or cooldown_ttl <= 0:
+    scope_key = refusal_scope_key(model, profile)
+    if path is None or not scope_key or window_sec <= 0 or threshold <= 0 or cooldown_ttl <= 0:
         return 0, False
     now_ts = time.time() if now is None else float(now)
     lock_path = path.with_name(f"{path.name}.lock")
@@ -106,38 +172,102 @@ def record_model_refusal(
         path.parent.mkdir(parents=True, exist_ok=True)
         with FileMutexLock(lock_path, timeout=5.0):
             strikes = _load_pruned_strikes(path, now_ts, window_sec)
-            strikes.setdefault(model, []).append(now_ts)
-            count = len(strikes[model])
+            strikes.setdefault(scope_key, []).append(now_ts)
+            count = len(strikes[scope_key])
             atomic_write_json(path, strikes)
-        if count >= threshold and cooldown_fn(model, reason, now=now_ts, ttl_override=cooldown_ttl):
+        if count >= threshold and cooldown_fn(
+            scope_key, reason, now=now_ts, ttl_override=cooldown_ttl
+        ):
             with FileMutexLock(lock_path, timeout=5.0):
                 strikes = _load_pruned_strikes(path, now_ts, window_sec)
-                strikes.pop(model, None)
+                strikes.pop(scope_key, None)
                 atomic_write_json(path, strikes)
             sys.stderr.write(
-                f"[PEER-REFUSAL-COOLDOWN] {model} hit {count} consecutive MODEL_REFUSAL(s) "
+                f"[PEER-REFUSAL-COOLDOWN] {scope_key} hit {count} consecutive MODEL_REFUSAL(s) "
                 f"within {int(window_sec)}s; cooling down for {int(cooldown_ttl)}s.\n"
             )
             sys.stderr.flush()
             return count, True
         return count, False
     except (OSError, ValueError, TypeError) as exc:
-        sys.stderr.write(f"[WARN] Refusal guard failed open for {model}: {exc}\n")
+        sys.stderr.write(f"[WARN] Refusal guard failed open for {scope_key}: {exc}\n")
         sys.stderr.flush()
         return 0, False
 
 
-def clear_model_refusals(model: str) -> None:
+def clear_model_refusals(model: str, *, profile: str | None = None) -> None:
     """Clear stored MODEL_REFUSAL strikes after a candidate succeeds."""
     path = resolve_refusal_strikes_path()
-    if path is None or not model or not path.is_file():
+    scope_key = refusal_scope_key(model, profile)
+    if path is None or not scope_key or not path.is_file():
         return
     try:
         with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
             raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and model in raw:
-                raw.pop(model, None)
+            if isinstance(raw, dict) and scope_key in raw:
+                raw.pop(scope_key, None)
                 atomic_write_json(path, raw)
     except (OSError, ValueError, TypeError) as exc:
-        sys.stderr.write(f"[WARN] Refusal guard clear failed open for {model}: {exc}\n")
+        sys.stderr.write(f"[WARN] Refusal guard clear failed open for {scope_key}: {exc}\n")
         sys.stderr.flush()
+
+
+def _check_signoff_triage_tags(
+    prompt_path: Path,
+    content: str,
+    effective_profile: str | None,
+    eff_resume: str | None,
+) -> bool:
+    """Advisory non-blocking keyword check for 3-way triage tags on resumed signoff_diff prompts."""
+    if effective_profile != "signoff_diff" or not eff_resume:
+        return False
+    from ._peer_models import extract_frontmatter
+
+    _, body = extract_frontmatter(content)
+    if any(tag in body for tag in _SIGNOFF_TRIAGE_TAGS):
+        if not _LINE_ANCHOR_RE.search(body):
+            sys.stderr.write(
+                f"[WARN-SIGNOFF-MISSING-LINE-ANCHOR] Prompt '{prompt_path.name}' (signoff_diff) "
+                "has triage tags without file:line anchors (e.g. module.py:42 or #L42); "
+                "verify call-sites on codebase.\n"
+            )
+            sys.stderr.flush()
+        return False
+    sys.stderr.write(
+        f"[WARN-SIGNOFF-MISSING-TRIAGE] Prompt '{prompt_path.name}' (signoff_diff) lacks "
+        "3-way triage tags ([ADOPT_AS_IS] / [ADOPT_ADAPTED] / [REBUT_WITH_EVIDENCE]); "
+        "verify call-sites on code before sending.\n"
+    )
+    sys.stderr.flush()
+    return True
+
+
+def format_dry_run_diag_lines(
+    dropped: list[str],
+    active_cd: list[tuple[str, dict[str, Any], str]],
+    sized_count: int,
+    sticky_model: str | None,
+    effective: list[str],
+    eff_resume: str | None,
+    profile: str | None,
+) -> list[str]:
+    """Build formatted `[DRY-RUN]` diagnostic lines for size-guard, cooldowns, and sticky."""
+    if not dropped and not active_cd and not sticky_model:
+        return []
+    lines: list[str] = []
+    if dropped:
+        lines.append(f"[DRY-RUN] Size-Guard Dropped: {', '.join(dropped)}")
+    if active_cd:
+        now = time.time()
+        cd_parts = []
+        for m, rec, mkey in active_cd:
+            rem = max(0, int(float(rec.get("expires_at", 0.0)) - now))
+            canon_tag = mkey.split("::", 1)[1] if "::" in mkey else (profile or "")
+            tag = f" [{canon_tag}]" if (canon_tag and mkey != m) else ""
+            cd_parts.append(f"{m}{tag} ({rem}s)")
+        suffix = " [FAIL-OPEN]" if len(active_cd) == sized_count else ""
+        lines.append(f"[DRY-RUN] Active Cooldowns: {', '.join(cd_parts)}{suffix}")
+    if sticky_model:
+        lines.append(f"[DRY-RUN] Session-Sticky: {sticky_model} (resumed {(eff_resume or '')[:8]})")
+    lines.append(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
+    return lines
