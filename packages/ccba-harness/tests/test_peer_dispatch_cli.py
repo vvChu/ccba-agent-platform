@@ -649,6 +649,79 @@ def test_peer_dispatch_dry_run_aligns_model_and_command_with_session_sticky(
     assert "[DRY-RUN] Effective Chain:" not in out_exp
 
 
+def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify signoff_diff sticks to Tier-3 parent on Tier 1-2 cooldown and recovers when cleared."""
+    import json
+
+    from ccba_harness._peer_failover import record_quota_cooldown
+
+    sess_root = tmp_path / "sessions"
+    sid = "99999999-9999-9999-9999-999999999999"
+    (sdir := sess_root / "proj" / sid).mkdir(parents=True)
+    (sdir / "usage.json").write_text(
+        json.dumps({"session": {"primaryModelId": "gemini-4-hydrogen-xhigh"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+
+    cd_both = tmp_path / "cd_both.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_both))
+    record_quota_cooldown("grok-4.7", "429 free-usage-exhausted")
+    record_quota_cooldown("claude-opus-5-5-high", "stop_reason=refusal")
+
+    prompt = tmp_path / "prompt_tier3_sticky.md"
+    envelope = PeerPromptEnvelope(
+        request_id="req-dry-tier3-sticky-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="verify",
+        profile="signoff_diff",
+        subject="Dry run Tier-3 sticky",
+        timestamp="2026-12-13T06:25:00+07:00",
+        output_path="out_tier3_sticky.md",
+    )
+    prompt.write_text(render_prompt_header(envelope) + "Delta\n", encoding="utf-8")
+
+    ret = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            sid,
+            "--dry-run",
+        ]
+    )
+    assert ret == 0
+    out = capsys.readouterr().out
+    assert "[DRY-RUN] Model: gemini-4-hydrogen-xhigh" in out
+    assert "[DRY-RUN] Session-Sticky: gemini-4-hydrogen-xhigh (resumed 99999999)" in out
+    assert "[DRY-RUN] Effective Chain: gemini-4-hydrogen-xhigh -> gemini-4-carbon-high" in out
+
+    # Clearing grok-4.7 cooldown recovers directly to Tier 1 without sticking to gemini-*
+    cd_opus_only = tmp_path / "cd_opus_only.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_opus_only))
+    record_quota_cooldown("claude-opus-5-5-high", "stop_reason=refusal")
+
+    ret_rec = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--resume",
+            sid,
+            "--dry-run",
+        ]
+    )
+    assert ret_rec == 0
+    out_rec = capsys.readouterr().out
+    assert "[DRY-RUN] Model: grok-4.7" in out_rec
+    assert "[DRY-RUN] Session-Sticky:" not in out_rec
+
+
 def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

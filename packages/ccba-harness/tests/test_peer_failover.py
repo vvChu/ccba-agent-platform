@@ -1252,6 +1252,62 @@ def test_session_sticky_affinity_tier12_recovery_prefix_and_isolation(
     assert resolve_parent_session_model(sid_claude, session_root=None) is None
 
 
+def test_session_sticky_affinity_same_tier3_when_tier12_exhausted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Promote Tier-3 same-family parent model only when Tier 1-2 candidates are unavailable."""
+    from ccba_harness._peer_failover import apply_session_sticky_affinity
+
+    sess_root = tmp_path / "grok_sessions"
+
+    def _write_usage(sid: str, model_id: str) -> None:
+        base = sess_root / "proj" / sid
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "usage.json").write_text(
+            json.dumps(
+                {
+                    "sessionId": sid,
+                    "session": {"primaryModelId": model_id},
+                    "turns": [{"turnNumber": 1, "primaryModelId": model_id}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    sid_hydro = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    _write_usage(sid_hydro, "gemini-4-hydrogen-xhigh")
+
+    # 1. Tier 1-2 exhausted (candidates[0] is gemini-*) -> stick to parent gemini-4-hydrogen-xhigh
+    tier3_only = ["gemini-4-carbon-high", "gemini-4-hydrogen-xhigh"]
+    reordered, sticky = apply_session_sticky_affinity(
+        tier3_only, sid_hydro, explicit_model=False, session_root=sess_root, emit_log=True
+    )
+    assert sticky == "gemini-4-hydrogen-xhigh"
+    assert reordered == ["gemini-4-hydrogen-xhigh", "gemini-4-carbon-high"]
+    assert "[PEER-STICKY] Preferring gemini-4-hydrogen-xhigh" in capsys.readouterr().err
+
+    # 2. Tier 1 available (candidates[0] is grok-4.7) -> do NOT stick, recover to Tier 1
+    with_tier1 = ["grok-4.7", "gemini-4-carbon-high", "gemini-4-hydrogen-xhigh"]
+    assert apply_session_sticky_affinity(
+        with_tier1, sid_hydro, explicit_model=False, session_root=sess_root
+    ) == (with_tier1, None)
+
+    # 3. Parent gemini-* not in profile candidates -> do NOT stick or inject
+    sid_neon = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    _write_usage(sid_neon, "gemini-4-neon-xhigh")
+    assert apply_session_sticky_affinity(
+        tier3_only, sid_neon, explicit_model=False, session_root=sess_root
+    ) == (tier3_only, None)
+
+    # 4. Tier 4 local parent remains strictly non-sticky even when candidates[0] is local
+    sid_local = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    _write_usage(sid_local, "qwen-local")
+    local_cands = ["local-coder", "qwen-local"]
+    assert apply_session_sticky_affinity(
+        local_cands, sid_local, explicit_model=False, session_root=sess_root
+    ) == (local_cands, None)
+
+
 def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
