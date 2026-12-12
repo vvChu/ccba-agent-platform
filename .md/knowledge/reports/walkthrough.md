@@ -1,5 +1,26 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Làm Rõ Điều Kiện Reload MCP `peer-mcp` (`PR #1072`)
-## `docs(peer)`: Làm Rõ Yêu Cầu Reload/Restart MCP Khi Sửa `peer_mcp.py` & Helper Import Trực Tiếp
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bổ Sung Rule Redaction Cookie SharePoint `SPOIDCRL` (`PR #1074`)
+## `feat(maskara)`: Mở Rộng Rule `sharepoint-auth-cookie` Nhận Diện & Che Giấu `SPOIDCRL` (Cùng `FedAuth`/`rtFa`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-13`):**
+> - [#1074](https://github.com/vvChu/ccba-agent-platform/pull/1074) (`7077f677`, `--squash` từ `83e0be33`, branch `feat/maskara-sharepoint-spoidcrl-cookie` đã xóa local & remote; hoàn thiện phần `SPOIDCRL` sau `FedAuth`/`rtFa` ở [PR #1062](https://github.com/vvChu/ccba-agent-platform/pull/1062) `11aeb631`)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage --enforce-tradeoff-card` (`ONE_WAY_DOOR`, `AUTHZ_SECURITY`, `Tradeoff Card` hợp lệ); `audit_pr_comments.py --repo vvChu/ccba-agent-platform --pr 1074` Exit `0` (`CodeRabbit SKIPPED`); `sanitize_review_diff.py --check` (`PASS`); `compile_catalog.py --check` (`OK`); `mypy` (`OK`, `0` lỗi); `validate_skills.py --enforce-gpi` (`OK`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1074` MERGED (`7077f677`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-maskara` `0.35s`, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.69s`), Cổng 0.3 `PASS`, `pytest packages/ccba-maskara/tests/ -q` (`30 passed`), `run_verify_maskara.py` (`6 passed`), `verify-patch --preset ci` (`7/7 PASS`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 646cf2d7^{commit} HEAD` = `0`, `compile_catalog.py --check` OK).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1074`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Mở rộng rule `sharepoint-auth-cookie`** | [`_rules.py`](../../../packages/ccba-maskara/src/ccba_maskara/_rules.py#L89-L95) | Bổ sung `SPOIDCRL` vào pattern `(?:FedAuth\|rtFa\|SPOIDCRL)` và tên rule `"SharePoint auth cookie (FedAuth/rtFa/SPOIDCRL)"` trong `REGEX_PATTERNS`, kế thừa trực tiếp `_VALUE_GROUP_RULE_IDS`, `is_safe_or_template`, `3` redaction dialects (`maskara`, `bracket_suffix`, `bracket_prefix`) và `_miner_catalog._redact_sensitive_fallback` (Seam `maskara_scanner.v1`). | `pytest`, `run_verify_maskara.py`, `8/8` CI |
+| **Unit Tests & Provenance** | [`test_secret_patterns.py`](../../../packages/ccba-maskara/tests/test_secret_patterns.py#L288-L353), [`verify-ccba-maskara/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md#L25) | Bổ sung ca kiểm thử `SPOIDCRL` kết hợp `FedAuth`/`rtFa` trên `Cookie:`, `Set-Cookie`, YAML/JSON (`(?i)`), Playwright `storageState` (1 dòng & nhiều dòng), đủ `3` dialects và các ca loại trừ văn xuôi/dấu lược/giá trị ngắn/template/placeholder; cập nhật LF SHA-256 `covered_sha256` cho `_rules.py`. | `30 passed`, `6 passed`, `validate_skills.py` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Làm Rõ Điều Kiện Reload MCP `peer-mcp` (`PR #1072`)
+### `docs(peer)`: Làm Rõ Yêu Cầu Reload/Restart MCP Khi Sửa `peer_mcp.py` & Helper Import Trực Tiếp
 
 > **Pull Request Đã Hợp Nhất (`2026-12-12`):**
 > - [#1072](https://github.com/vvChu/ccba-agent-platform/pull/1072) (`fbbc9dfb`, `--squash --delete-branch` từ `3d0b0c5d`, branch `docs/clarify-peer-mcp-restart-note` đã xóa)
