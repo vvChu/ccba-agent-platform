@@ -87,10 +87,10 @@ REGEX_PATTERNS: dict[str, dict[str, Any]] = {
         ),
     },
     "sharepoint-auth-cookie": {
-        "name": "SharePoint auth cookie (FedAuth/rtFa)",
+        "name": "SharePoint auth cookie (FedAuth/rtFa/SPOIDCRL)",
         "severity": "critical",
         "pattern": re.compile(
-            r"""(?i)\b(?:FedAuth|rtFa)["']?(?:[ \t]*[:=][ \t]*|,[ \t\r\n]{0,40}["']value["'][ \t]*:[ \t]*)["']?([A-Za-z0-9+/=._%-]{16,})"""
+            r"""(?i)\b(?:FedAuth|rtFa|SPOIDCRL)["']?(?:[ \t]*[:=][ \t]*|,[ \t\r\n]{0,40}["']value["'][ \t]*:[ \t]*)["']?([A-Za-z0-9+/=._%-]{16,})"""
         ),
     },
 }
