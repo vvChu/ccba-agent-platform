@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M100 — Kiểm Toán Peer Review (df65fe9f) & Hardening Door-Triage (PR #1065)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_door_evidence.py](../../packages/ccba-harness/src/ccba_harness/_door_evidence.py), [../../packages/ccba-harness/src/ccba_harness/door_policy.py](../../packages/ccba-harness/src/ccba_harness/door_policy.py)
+- **Summary**: Kiểm toán hoạt động peer review tại phiên `df65fe9f-fdf4-4e4a-8339-792088b84440`, hoàn tất `/ccba-grilling` & Peer Plan Audit 2 vòng (`APPROVE_PLAN` `d092f504`), hợp nhất [PR #1065](https://github.com/vvChu/ccba-agent-platform/pull/1065) (`d41808ed`, token-boundary `AUTHZ_SECURITY`, `resolve_git_base_ref`, `tools/<subpkg>`, loại `"tests"` khỏi streak, suy diễn `door_type` trong `_parse_git_log_merges`, đồng bộ `verify-ccba-harness` `covered_sha256`, `8/8` CI PASS & TRIHT `12/12` targets PASS), ghi nhận Mục 100 vào `session_learnings_history.md` và giữ nguyên `session_learnings.md` (`10,228 B <= 10,240 B`, `305` steps, `99` turns, `6,819,752` tokens, `0` `ERROR` / `0` `TOOL_EXCEPTION`).
+
 ## [2026-12-12] [synthesize] | Tổng Kết Phiên M99 — Nghiên Cứu Duyệt Intranet IDOP & Micro-PR Maskara FedAuth/rtFa (PR #1062 & #1063)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [research_and_studies/research-idop-intranet-agent-traversal.md](research_and_studies/research-idop-intranet-agent-traversal.md), [index.md](index.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
