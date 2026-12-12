@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Nhận Diện & Che Giấu Cookie Phiên SharePoint (`PR #1062`)
-## `feat(maskara)`: Bổ Sung Rule `sharepoint-auth-cookie` (`FedAuth`/`rtFa`) Vào `ccba-maskara`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Lan Truyền `SIGTERM` (`COND-05`), Tách Helper `peer.py` & Đồng Bộ Guardrails (`PR #1069`)
+## `fix(harness)`: Lan Truyền `SIGTERM` Xuống Nhóm `grok` Con, Giải Phóng LOC `peer.py` & Đồng Bộ `execution_coordination_guardrails.md`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-12`):**
+> - [#1069](https://github.com/vvChu/ccba-agent-platform/pull/1069) (`7e4b8cd8`, `--squash --delete-branch` từ `958f7619`, branch `fix/hub-debt-cond05-sigterm-guardrails-sync` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage --enforce-tradeoff-card --require-post-impl-review` (`ONE_WAY_DOOR`, `HUB_CONSTITUTION`, `Tradeoff Card` hợp lệ); Peer Plan Audit Pass 2 (`926fe07b`, `APPROVE_PLAN`, `risk_score: 1`, `blocking: 0`); Post-Impl `code_review` (`34f2b0e0`, `FINAL_ACCEPT`, `risk_score: 1`, `blocking: 0`, `gemini-4-hydrogen-xhigh`); `audit_pr_comments.py 1069` Exit `0` (`CodeRabbit SKIPPED`); `sanitize_review_diff.py --check` (`PASS`); `compile_catalog.py --check` (`OK`); `mypy` (`0` lỗi / `433` files); `validate_skills.py --enforce-gpi` (`OK`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1069` MERGED (`7e4b8cd8`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `16.81s`, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.52s`), Cổng 0.3 `PASS`, `pytest packages/ccba-harness/tests/test_peer*.py tests/test_agent_execution_guardrails.py` (`217 passed in 5.70s`, gồm 4 Outside Check real-OS `SIGTERM`/`killpg`), `verify-patch --preset code` (`3/3 PASS`), `verify-patch --preset ci` (`7/7 PASS`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `compile_catalog.py --check` sau merge OK.**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1069`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Xử lý `COND-05` (`SIGTERM`)** | [`_peer_progress.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_progress.py#L71-L265), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L372-L389), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L399-L436), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L515-L530), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py#L401-L418) | Thêm lock-free `_ACTIVE_PROCS`, `peer_sigterm_guard` (main thread, reset `_SHUTDOWN_EVENT` ở cả entry/exit ngoài cùng), `track_active_grok_proc_spawn` (defer `SIGTERM` suốt `Popen`), `_safe_get_pgid` (chụp `pgid` + fallback `killpg(pid, 0)`), `_is_proc_alive` (`waitpid(WNOHANG)`), và `_terminate_targets` (`grace_timeout=0.5s` $\to$ `SIGKILL` trước timer `2.0s` của `peer_mcp`), exit `143` và cắt failover/auto-synthesis/rglob/sync khi shutdown. | `217 passed`, `mypy`, `8/8` CI |
+| **Tách helper `peer.py` (`648 -> 614 LOC`)** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py#L57-L103), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L55-L60) | Chuyển `atomic_write_bytes`, `atomic_write_text`, `safe_read_and_hash` sang module lá `_peer_refusal_guard.py` (`354 LOC`) kèm PEP-484 `as` re-exports tại `peer.py` (giữ nguyên `peer.__all__` và toàn bộ module `< 650 LOC`). | `pytest`, `mypy`, `verify-patch` |
+| **Đồng bộ Guardrails & Tests** | [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md#L144-L152), [`test_peer_progress.py`](../../../packages/ccba-harness/tests/test_peer_progress.py#L315-L540) | Đồng bộ `signoff_diff` `<= 4t`, `MODEL_REFUSAL` toàn cục `<model>` Strike-1/`1800s`, `[TURN BUDGET]`/`[SIGNOFF BUDGET]`, `[WARN-WORKSPACE-ESCAPE]`, `[WARN-FORK-CHAIN-BLOAT]`, 3 kênh progress, `COND-05` `SIGTERM` (`23,196 B <= 24,576 B`); thêm unit tests + 4 Outside Check real-OS `SIGTERM`/`killpg`. | `217 passed`, `12/12` TRIHT |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Nhận Diện & Che Giấu Cookie Phiên SharePoint (`PR #1062`)
+### `feat(maskara)`: Bổ Sung Rule `sharepoint-auth-cookie` (`FedAuth`/`rtFa`) Vào `ccba-maskara`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-12`):**
 > - [#1062](https://github.com/vvChu/ccba-agent-platform/pull/1062) (`11aeb631`, `--squash` từ `687b1e2b`, branch `feat/maskara-sharepoint-cookies` đã xóa)
