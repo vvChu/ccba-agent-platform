@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Sửa Lỗi Build Non-Editable Wheel `ccba-ooxml` (`PR #1059`)
-## `fix(ooxml)`: Gỡ `[tool.hatch.build.targets.wheel.force-include]` Trùng Lặp & Bổ Sung `[tool.uv] cache-keys`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Nhận Diện & Che Giấu Cookie Phiên SharePoint (`PR #1062`)
+## `feat(maskara)`: Bổ Sung Rule `sharepoint-auth-cookie` (`FedAuth`/`rtFa`) Vào `ccba-maskara`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-12`):**
+> - [#1062](https://github.com/vvChu/ccba-agent-platform/pull/1062) (`11aeb631`, `--squash` từ `687b1e2b`, branch `feat/maskara-sharepoint-cookies` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage --enforce-tradeoff-card` (`ONE_WAY_DOOR`, `AUTHZ_SECURITY`, streak `6`, `Tradeoff Card` hợp lệ); `audit_pr_comments.py --pr 1062` Exit `0` (`CodeRabbit SKIPPED`); `sanitize_review_diff.py --check` (`PASS`); `compile_catalog.py --check` (`OK`); `check_dependency_contracts.py` (`OK`, 580 files); `mypy` (`OK`, 7 source files); `validate_skills.py --enforce-gpi` (`OK`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1062` MERGED (`11aeb631`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-maskara` `0.30s`, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.85s`), Cổng 0.3 `PASS`, `pytest packages/ccba-maskara/tests -q` (`30 passed`), `run_verify_maskara.py` (`6 passed`), `verify-patch --preset code --target packages/ccba-maskara` (`4/4 passed`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 646cf2d7^{commit} HEAD` = `0`, `compile_catalog.py --check` OK).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1062`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Rule `sharepoint-auth-cookie`** | [`_rules.py`](../../../packages/ccba-maskara/src/ccba_maskara/_rules.py#L89-L95) | Bổ sung rule `sharepoint-auth-cookie` (`severity: critical`) vào `REGEX_PATTERNS` phát hiện giá trị cookie `FedAuth` và `rtFa` ($\ge 16$ ký tự) trên HTTP headers, JSON/YAML và Playwright `storageState` (1 dòng & nhiều dòng), giữ nguyên `PII_REGEX_PATTERNS`. | `pytest`, `run_verify_maskara.py`, `8/8` CI |
+| **Value-Group Redaction & Fallback** | [`_scanner.py`](../../../packages/ccba-maskara/src/ccba_maskara/_scanner.py#L30-L50), [`_miner_catalog.py`](../../../packages/ccba-harness/src/ccba_harness/evals/_miner_catalog.py#L291) | Đưa `sharepoint-auth-cookie` vào `_VALUE_GROUP_RULE_IDS` (trích `group(1)` giữ prefix cookie và qua `is_safe_or_template`), hỗ trợ đủ 3 dialects (`maskara`, `bracket_suffix`, `bracket_prefix`) và đồng bộ `_redact_sensitive_fallback`. | `pytest`, `mypy`, `ruff` |
+| **Unit Tests & Provenance** | [`test_secret_patterns.py`](../../../packages/ccba-maskara/tests/test_secret_patterns.py#L288-L331), [`verify-ccba-maskara/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md#L21-L26) | Thêm 2 ca kiểm thử (`test_sharepoint_auth_cookie_detection_and_redaction`, `test_sharepoint_auth_cookie_safe_and_prose_exclusions`) và cập nhật LF SHA-256 `covered_sha256` cho `_scanner.py`, `_rules.py`. | `30 passed`, `6 passed`, `validate_skills.py` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Sửa Lỗi Build Non-Editable Wheel `ccba-ooxml` (`PR #1059`)
+### `fix(ooxml)`: Gỡ `[tool.hatch.build.targets.wheel.force-include]` Trùng Lặp & Bổ Sung `[tool.uv] cache-keys`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-12`):**
 > - [#1059](https://github.com/vvChu/ccba-agent-platform/pull/1059) (`047b9363`, `--squash --delete-branch` từ `ea9dd915`, branch `fix/ooxml-remove-duplicate-force-include` đã xóa)
