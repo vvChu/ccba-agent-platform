@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -51,6 +52,55 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def atomic_write_bytes(target: Path, data: bytes, max_retries: int = 3) -> None:
+    """Writes binary data to target file atomically using a temporary file with retry (ADR-0065)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = target.with_suffix(f"{target.suffix}.tmp_{os.getpid()}_{time.time_ns()}")
+    mode = None
+    if target.exists():
+        try:
+            mode = target.stat().st_mode
+        except OSError:
+            pass
+    try:
+        temp_file.write_bytes(data)
+        if mode is not None:
+            try:
+                os.chmod(temp_file, mode)
+            except OSError:
+                pass
+        for attempt in range(max_retries):
+            try:
+                temp_file.replace(target)
+                break
+            except (PermissionError, OSError):
+                if attempt == max_retries - 1:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    except Exception:
+        if temp_file.exists():
+            temp_file.unlink(missing_ok=True)
+        raise
+
+
+def atomic_write_text(target: Path, content: str, max_retries: int = 3) -> None:
+    """Writes UTF-8 text content to target file atomically via atomic_write_bytes (ADR-0063)."""
+    atomic_write_bytes(target, content.encode("utf-8"), max_retries=max_retries)
+
+
+def safe_read_and_hash(path: Path, max_retries: int = 3) -> tuple[str | None, str | None]:
+    """Safely reads file content and computes SHA-256 with retry against partial writes."""
+    for attempt in range(max_retries):
+        try:
+            content = path.read_text(encoding="utf-8")
+            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            return content, digest
+        except (OSError, UnicodeDecodeError):
+            if attempt < max_retries - 1:
+                time.sleep(0.05)
+    return None, None
 
 
 def resolve_refusal_strikes_path() -> Path | None:

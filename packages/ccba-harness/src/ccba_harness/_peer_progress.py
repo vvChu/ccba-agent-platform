@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,12 @@ _COOLDOWN_REASON_RE = re.compile(
     r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:\s*[^)]*(\).*)$"
 )
 _LIVE_PROGRESS_THREAD_LOCK = threading.Lock()
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[Any], int | None]] = {}
+_SHUTDOWN_EVENT = threading.Event()
+_SIGTERM_GUARD_DEPTH = 0
+_SPAWN_DEFER_DEPTH = 0
+_PENDING_SIGTERM_EXIT: int | None = None
+_HANDLING_SIGTERM = False
 
 
 def _safe_write_stderr(text: str) -> None:
@@ -52,37 +58,206 @@ def _safe_write_stderr(text: str) -> None:
         sys.stderr.flush()
 
 
-def _terminate_proc_tree(proc: subprocess.Popen[Any]) -> None:
-    """Terminates a process and its child process group safely (COND-03 / ADR-0065)."""
-    pid = proc.pid
+def is_peer_shutdown_requested() -> bool:
+    """Return True when main-thread SIGTERM shutdown has been triggered."""
+    return _SHUTDOWN_EVENT.is_set()
+
+
+def wait_peer_shutdown(timeout: float) -> bool:
+    """Wait up to timeout seconds for SIGTERM shutdown; returns True if signaled."""
+    return _SHUTDOWN_EVENT.wait(timeout=max(0.0, timeout))
+
+
+def _safe_get_pgid(pid: Any) -> int | None:
+    """Return POSIX process group ID if pid is an isolated child group, else None."""
+    if (
+        sys.platform == "win32"
+        or not isinstance(pid, int)
+        or pid <= 0
+        or not hasattr(os, "getpgid")
+    ):
+        return None
+    my_pgrp = os.getpgrp() if hasattr(os, "getpgrp") else -1
     try:
-        if sys.platform == "win32":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        elif hasattr(os, "killpg") and hasattr(os, "getpgid"):
-            try:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-            except OSError:
-                proc.terminate()
-        else:
-            proc.terminate()
-        proc.wait(timeout=2.0)
-    except Exception:
-        try:
-            if sys.platform != "win32" and hasattr(os, "killpg") and hasattr(os, "getpgid"):
-                try:
-                    os.killpg(os.getpgid(pid), signal.SIGKILL)
-                except OSError:
-                    proc.kill()
-            else:
-                proc.kill()
-            proc.wait(timeout=2.0)
-        except Exception:
-            pass
+        pgid = os.getpgid(pid)
+        return pgid if pgid > 1 and pgid != my_pgrp else None
+    except OSError:
+        if pid > 1 and pid != my_pgrp and hasattr(os, "killpg"):
+            with contextlib.suppress(OSError):
+                os.killpg(pid, 0)
+                return pid
+        return None
+
+
+def _is_group_alive(pgid: int | None) -> bool:
+    """Return True when a POSIX process group still contains at least one live process."""
+    if pgid is None or sys.platform == "win32" or not hasattr(os, "killpg"):
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except OSError as exc:
+        return isinstance(exc, PermissionError)
+
+
+def _is_proc_alive(proc: subprocess.Popen[Any], pgid: int | None) -> bool:
+    """Probe process and process-group liveness without blocking on _waitpid_lock."""
+    if proc.poll() is not None:
+        return _is_group_alive(pgid)
+    pid = getattr(proc, "pid", None)
+    if sys.platform == "win32" or not isinstance(pid, int) or pid <= 0:
+        return True
+    try:
+        wpid, status = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return _is_group_alive(pgid)
+    except OSError:
+        return True if pgid is None else _is_group_alive(pgid)
+    if wpid == pid:
+        if getattr(proc, "returncode", None) is None and hasattr(os, "waitstatus_to_exitcode"):
+            with contextlib.suppress(ValueError):
+                proc.returncode = os.waitstatus_to_exitcode(status)
+        return _is_group_alive(pgid)
+    return True
+
+
+def _send_signal_to_proc(proc: subprocess.Popen[Any], pgid: int | None, sig: int) -> None:
+    """Send termination signal to process group when isolated, else directly to proc."""
+    if sys.platform == "win32":
+        cmd = ["taskkill", "/F", "/T", "/PID", str(proc.pid)]
+        with contextlib.suppress(Exception):
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return
+    if pgid is not None and hasattr(os, "killpg"):
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, sig)
+            return
+    with contextlib.suppress(OSError):
+        proc.terminate() if sig == int(getattr(signal, "SIGTERM", 15)) else proc.kill()
+
+
+def _terminate_targets(
+    targets: list[tuple[subprocess.Popen[Any], int | None]],
+    grace_timeout: float,
+    wait_timeout: float,
+) -> None:
+    """Send SIGTERM in parallel to targets, poll up to grace_timeout, then escalate SIGKILL."""
+    if not targets:
+        return
+    sigterm = int(getattr(signal, "SIGTERM", 15))
+    sigkill = int(getattr(signal, "SIGKILL", sigterm))
+    for proc, pgid in targets:
+        _send_signal_to_proc(proc, pgid, sigterm)
+    deadline = time.monotonic() + max(0.0, grace_timeout)
+    alive = list(targets)
+    while alive and time.monotonic() < deadline:
+        time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+        alive = [(p, pg) for p, pg in alive if _is_proc_alive(p, pg)]
+    for proc, pgid in alive:
+        _send_signal_to_proc(proc, pgid, sigkill)
+    for proc, _ in targets:
+        with contextlib.suppress(Exception):
+            proc.wait(timeout=wait_timeout)
+
+
+def _terminate_proc_tree(proc: subprocess.Popen[Any], *, grace_timeout: float = 2.0) -> None:
+    """Terminates a process and its child process group safely (COND-03 / COND-05 / ADR-0065)."""
+    pgid = _safe_get_pgid(getattr(proc, "pid", None))
+    _terminate_targets([(proc, pgid)], grace_timeout=grace_timeout, wait_timeout=0.5)
+
+
+def _terminate_active_grok_procs(grace_timeout: float = 0.5) -> None:
+    """Terminate all active tracked child process groups in parallel within grace_timeout."""
+    items: list[tuple[subprocess.Popen[Any], int | None]] = []
+    for _ in range(3):
+        with contextlib.suppress(RuntimeError):
+            items = list(_ACTIVE_PROCS.values())
+            break
+    targets = [(proc, pgid) for proc, pgid in items if _is_proc_alive(proc, pgid)]
+    _terminate_targets(targets, grace_timeout=grace_timeout, wait_timeout=0.2)
+
+
+def _reset_sigterm_state() -> None:
+    """Reset module-level SIGTERM guard state on outermost guard entry/exit."""
+    global _SPAWN_DEFER_DEPTH, _PENDING_SIGTERM_EXIT, _HANDLING_SIGTERM
+    _SHUTDOWN_EVENT.clear()
+    _HANDLING_SIGTERM = False
+    _PENDING_SIGTERM_EXIT = None
+    _SPAWN_DEFER_DEPTH = 0
+
+
+@contextlib.contextmanager
+def track_active_grok_proc_spawn(
+    spawn_fn: Callable[[], subprocess.Popen[Any]],
+    *,
+    grace_timeout: float = 0.5,
+) -> Iterator[subprocess.Popen[Any] | None]:
+    """Spawn and register a child Popen with main-thread SIGTERM deferral until tracked."""
+    global _SPAWN_DEFER_DEPTH, _PENDING_SIGTERM_EXIT
+    if is_peer_shutdown_requested():
+        yield None
+        return
+    is_main = threading.current_thread() is threading.main_thread()
+    proc: subprocess.Popen[Any] | None = None
+    if is_main:
+        _SPAWN_DEFER_DEPTH += 1
+    try:
+        proc = spawn_fn()
+        _ACTIVE_PROCS[id(proc)] = (proc, _safe_get_pgid(getattr(proc, "pid", None)))
+    finally:
+        if is_main:
+            _SPAWN_DEFER_DEPTH = max(0, _SPAWN_DEFER_DEPTH - 1)
+    pending_exit = _PENDING_SIGTERM_EXIT if (is_main and _SPAWN_DEFER_DEPTH == 0) else None
+    if pending_exit is not None or is_peer_shutdown_requested():
+        _ACTIVE_PROCS.pop(id(proc), None)
+        _terminate_proc_tree(proc, grace_timeout=grace_timeout)
+        if pending_exit is not None:
+            _PENDING_SIGTERM_EXIT = None
+            raise SystemExit(pending_exit)
+        yield None
+        return
+    try:
+        yield proc
+    finally:
+        _ACTIVE_PROCS.pop(id(proc), None)
+
+
+@contextlib.contextmanager
+def peer_sigterm_guard(*, grace_timeout: float = 0.5) -> Iterator[None]:
+    """Propagate main-thread SIGTERM to all active tracked grok child process groups."""
+    global _SIGTERM_GUARD_DEPTH
+    is_main = threading.current_thread() is threading.main_thread()
+    if sys.platform == "win32" or not hasattr(signal, "SIGTERM") or not is_main:
+        yield
+        return
+    is_outer = _SIGTERM_GUARD_DEPTH == 0
+    prev_handler: Any = None
+    if is_outer:
+        _reset_sigterm_state()
+        prev_handler = signal.getsignal(signal.SIGTERM)
+
+        def _on_sigterm(signum: int, _frame: Any) -> None:
+            global _HANDLING_SIGTERM, _PENDING_SIGTERM_EXIT
+            if _HANDLING_SIGTERM:
+                return
+            _HANDLING_SIGTERM = True
+            _SHUTDOWN_EVENT.set()
+            _terminate_active_grok_procs(grace_timeout=grace_timeout)
+            if _SPAWN_DEFER_DEPTH > 0:
+                _PENDING_SIGTERM_EXIT = 128 + int(signum)
+                return
+            raise SystemExit(128 + int(signum))
+
+        signal.signal(signal.SIGTERM, _on_sigterm)
+    _SIGTERM_GUARD_DEPTH += 1
+    try:
+        yield
+    finally:
+        _SIGTERM_GUARD_DEPTH = max(0, _SIGTERM_GUARD_DEPTH - 1)
+        if is_outer:
+            with contextlib.suppress(Exception):
+                signal.signal(signal.SIGTERM, prev_handler)
+            _reset_sigterm_state()
 
 
 def _parse_event_timestamp(raw_ts: Any, fallback_mtime: float) -> float:
@@ -466,16 +641,7 @@ def build_stderr_progress_handler(
         with step_lock:
             step_count += 1
             prog = step_count
-        send_notification(
-            {
-                "jsonrpc": "2.0",
-                "method": "notifications/progress",
-                "params": {
-                    "progressToken": progress_token,
-                    "progress": prog,
-                    "message": cleaned[:300],
-                },
-            }
-        )
+        params = {"progressToken": progress_token, "progress": prog, "message": cleaned[:300]}
+        send_notification({"jsonrpc": "2.0", "method": "notifications/progress", "params": params})
 
     return _on_stderr_line

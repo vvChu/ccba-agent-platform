@@ -13,6 +13,7 @@ from urllib.parse import quote as _url_quote
 
 from ._door_evidence import capture_pre_review_sha256
 from ._mutex import FileMutexLock
+from ._peer_progress import is_peer_shutdown_requested
 from ._peer_refusal_guard import (
     _check_signoff_triage_tags as _check_signoff_triage_tags,
     _env_float as _env_float,
@@ -511,6 +512,8 @@ def run_candidates_with_failover(
     """Iterate candidate models, calling dispatch_fn(cand, diag_out, is_fb) until success."""
     sandbox_blocked = False
     for idx, cand in enumerate(candidates):
+        if is_peer_shutdown_requested():
+            return False
         if sandbox_blocked and not _is_cloud_grok_model(cand):
             continue
         if on_candidate_start is not None:
@@ -523,6 +526,8 @@ def run_candidates_with_failover(
         if dispatch_fn(cand, diag_out, is_fb):
             clear_model_refusals(cand, profile=profile)
             return True
+        if is_peer_shutdown_requested():
+            return False
         if handle_candidate_failure(cand, diag_out, profile=profile) == "SANDBOX_PROXY_BLOCKED":
             sandbox_blocked = True
             skipped = [c for c in candidates[idx + 1 :] if not _is_cloud_grok_model(c)]

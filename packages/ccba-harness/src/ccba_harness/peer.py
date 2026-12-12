@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import os
 import subprocess
@@ -46,7 +45,18 @@ from ._peer_models import (
     render_verdict_header, resolve_spoke_slug_from_path,
 )
 from ._peer_dedup import execute_grok_invoke
-from ._peer_progress import extract_cmd_model, warn_if_workspace_escaped
+from ._peer_progress import (
+    extract_cmd_model,
+    is_peer_shutdown_requested,
+    peer_sigterm_guard,
+    track_active_grok_proc_spawn,
+    warn_if_workspace_escaped,
+)
+from ._peer_refusal_guard import (
+    atomic_write_bytes as atomic_write_bytes,
+    atomic_write_text as atomic_write_text,
+    safe_read_and_hash as safe_read_and_hash,
+)
 from ._peer_sync import (
     PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues,
     infer_workspace_root_from_prompt, load_cache, mirror_worktree_peer_artifacts, save_cache,
@@ -112,55 +122,6 @@ def flush_pending_peer_triggers(timeout: float = 5.0) -> None:
         remaining = max(0.001, deadline - time.time())
         thread.join(timeout=remaining)
     _PENDING_THREADS.clear()
-
-
-def atomic_write_bytes(target: Path, data: bytes, max_retries: int = 3) -> None:
-    """Writes binary data to target file atomically using a temporary file with retry (ADR-0065)."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temp_file = target.with_suffix(f"{target.suffix}.tmp_{os.getpid()}_{time.time_ns()}")
-    mode = None
-    if target.exists():
-        try:
-            mode = target.stat().st_mode
-        except OSError:
-            pass
-    try:
-        temp_file.write_bytes(data)
-        if mode is not None:
-            try:
-                os.chmod(temp_file, mode)
-            except OSError:
-                pass
-        for attempt in range(max_retries):
-            try:
-                temp_file.replace(target)
-                break
-            except (PermissionError, OSError):
-                if attempt == max_retries - 1:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
-    except Exception:
-        if temp_file.exists():
-            temp_file.unlink(missing_ok=True)
-        raise
-
-
-def atomic_write_text(target: Path, content: str, max_retries: int = 3) -> None:
-    """Writes UTF-8 text content to target file atomically via atomic_write_bytes (ADR-0063)."""
-    atomic_write_bytes(target, content.encode("utf-8"), max_retries=max_retries)
-
-
-def safe_read_and_hash(path: Path, max_retries: int = 3) -> tuple[str | None, str | None]:
-    """Safely reads file content and computes SHA-256 with retry against partial writes."""
-    for attempt in range(max_retries):
-        try:
-            content = path.read_text(encoding="utf-8")
-            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-            return content, digest
-        except (OSError, UnicodeDecodeError):
-            if attempt < max_retries - 1:
-                time.sleep(0.05)
-    return None, None
 
 
 def run_sync_cycle(
@@ -408,20 +369,23 @@ def _spawn_and_poll_grok(
             popen_kw["cwd"] = str(cwd)
         if sys.platform != "win32":
             popen_kw["start_new_session"] = True
-        proc = subprocess.Popen(cmd, **popen_kw)
-        stdout_text, ok = _poll_grok_process_with_watchdog(
-            proc,
-            temp_out,
-            output_file,
-            start_time,
-            timeout,
-            session_id,
-            _check_valid_output_file,
-            candidate_model=extract_cmd_model(cmd),
-        )
-        populate_diag_out(
-            diag_out, temp_err, stdout_text, proc, start_time, timeout, ok, session_id
-        )
+        with track_active_grok_proc_spawn(lambda: subprocess.Popen(cmd, **popen_kw)) as proc:
+            if proc is None:
+                return "", False
+            stdout_text, ok = _poll_grok_process_with_watchdog(
+                proc,
+                temp_out,
+                output_file,
+                start_time,
+                timeout,
+                session_id,
+                _check_valid_output_file,
+                candidate_model=extract_cmd_model(cmd),
+            )
+            if not is_peer_shutdown_requested():
+                populate_diag_out(
+                    diag_out, temp_err, stdout_text, proc, start_time, timeout, ok, session_id
+                )
         return stdout_text, ok
 
 
@@ -449,7 +413,7 @@ def _run_single_grok_attempt(
         stdout_text, ok = _spawn_and_poll_grok(
             cmd, output_file, start_time, timeout, session_id, **kw
         )
-        if synthesize_turns <= 1:
+        if synthesize_turns <= 1 and not is_peer_shutdown_requested():
             warn_if_workspace_escaped(session_id, cwd)
         if not ok:
             return False
@@ -548,7 +512,7 @@ def _dispatch_grok_candidate(
     )
     if diag_out is not None and not diag_out.get("session_id"):
         diag_out["session_id"] = eff_sid
-    if ok or is_synth or not is_max_turns_exhausted(eff_sid):
+    if ok or is_synth or is_peer_shutdown_requested() or not is_max_turns_exhausted(eff_sid):
         return ok
     synth_opts = {
         **_build_synthesis_opts(opts, eff_sid),
@@ -612,7 +576,8 @@ def _run_failover_with_mirror(
             mirror_worktree_peer_artifacts(eff_cwd, prompt_path, target_out)
         return ok
     finally:
-        sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
+        if not is_peer_shutdown_requested():
+            sync_peer_exchange_dirs(prompt_path.parent, target_out.parent)
 
 
 def invoke_grok_cli(
@@ -631,18 +596,19 @@ def invoke_grok_cli(
     force: bool = False,
 ) -> bool:
     """Invokes Grok CLI with Level-2 execution profile mapping and budget guardrails (ADR-0063 / ADR-0064)."""
-    return execute_grok_invoke(
-        prompt_path,
-        model,
-        profile,
-        tier,
-        max_turns,
-        timeout,
-        worktree,
-        no_tools,
-        resume_session_id,
-        fork_session,
-        output_file,
-        workspace_root,
-        force,
-    )
+    with peer_sigterm_guard():
+        return execute_grok_invoke(
+            prompt_path,
+            model,
+            profile,
+            tier,
+            max_turns,
+            timeout,
+            worktree,
+            no_tools,
+            resume_session_id,
+            fork_session,
+            output_file,
+            workspace_root,
+            force,
+        )

@@ -4,21 +4,30 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 
 from ccba_harness._peer_profiles import PROFILE_SPECS
 from ccba_harness._peer_progress import (
     PeerProgressTracker,
+    _terminate_proc_tree,
     append_live_progress_line,
     detect_workspace_escape_paths,
     extract_cmd_model,
+    is_peer_shutdown_requested,
     is_progress_line,
+    peer_sigterm_guard,
     resolve_live_progress_log_path,
     sanitize_progress_log_line,
+    track_active_grok_proc_spawn,
     warn_if_workspace_escaped,
 )
 from ccba_harness._peer_refusal_guard import warn_fork_chain_bloat
@@ -274,3 +283,258 @@ def test_fork_chain_bloat_warning_and_signoff_effective_profile_wiring(
     finally:
         if tmp_p is not None:
             tmp_p.unlink(missing_ok=True)
+
+
+def _assert_pid_gone(pid: int, timeout: float = 1.5) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.02)
+    pytest.fail(f"Process {pid} remained alive after {timeout}s")
+
+
+def _wait_ready_pids(ready_file: Path, expected_count: int, timeout: float = 5.0) -> list[int]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if ready_file.is_file():
+            lines = [
+                ln.strip()
+                for ln in ready_file.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            if len(lines) >= expected_count:
+                return [int(ln) for ln in lines[:expected_count]]
+        time.sleep(0.02)
+    pytest.fail(f"Timed out waiting for {expected_count} PIDs in {ready_file}")
+
+
+@pytest.mark.fast
+def test_peer_io_helpers_reexported_from_refusal_guard() -> None:
+    """Verify D2 helper extraction preserves identical symbols on ccba_harness.peer."""
+    from ccba_harness import _peer_refusal_guard as refusal
+    from ccba_harness import peer
+
+    assert peer.atomic_write_bytes is refusal.atomic_write_bytes
+    assert peer.atomic_write_text is refusal.atomic_write_text
+    assert peer.safe_read_and_hash is refusal.safe_read_and_hash
+    for sym in ("atomic_write_bytes", "atomic_write_text", "safe_read_and_hash"):
+        assert hasattr(peer, sym)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM/killpg only")
+def test_sigterm_guard_cleanup_spawn_deferral_and_thread_safety() -> None:
+    """Verify COND-01 outermost _SHUTDOWN_EVENT cleanup, COND-02 spawn deferral, and non-main no-op."""
+    import ccba_harness._peer_progress as pp
+
+    prev = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as exc_info:
+        with peer_sigterm_guard(grace_timeout=0.1):
+            with peer_sigterm_guard(grace_timeout=0.1):
+                os.kill(os.getpid(), signal.SIGTERM)
+    assert exc_info.value.code == 143
+    assert is_peer_shutdown_requested() is False
+    assert signal.getsignal(signal.SIGTERM) is prev
+
+    # Spawn-deferral holds SIGTERM across spawn_fn, terminates spawned proc, then raises 143
+    spawned: list[subprocess.Popen[str]] = []
+
+    def _defer_spawn() -> subprocess.Popen[str]:
+        os.kill(os.getpid(), signal.SIGTERM)
+        p = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        spawned.append(p)
+        return p
+
+    with pytest.raises(SystemExit) as exc_defer:
+        with peer_sigterm_guard(grace_timeout=0.2):
+            with track_active_grok_proc_spawn(_defer_spawn, grace_timeout=0.2):
+                pytest.fail("track_active_grok_proc_spawn should have raised SystemExit(143)")
+    assert exc_defer.value.code == 143
+    assert len(spawned) == 1
+    _assert_pid_gone(spawned[0].pid)
+    assert is_peer_shutdown_requested() is False
+    assert pp._SPAWN_DEFER_DEPTH == 0
+
+    # OSError inside spawn_fn restores _SPAWN_DEFER_DEPTH cleanly
+    def _failing_spawn() -> subprocess.Popen[str]:
+        raise OSError("boom")
+
+    with peer_sigterm_guard(grace_timeout=0.1):
+        with pytest.raises(OSError, match="boom"):
+            with track_active_grok_proc_spawn(_failing_spawn):
+                pass
+        assert pp._SPAWN_DEFER_DEPTH == 0
+
+    # Non-main thread peer_sigterm_guard is a safe no-op
+    errs: list[Exception] = []
+
+    def _worker() -> None:
+        try:
+            with peer_sigterm_guard(grace_timeout=0.1):
+                pass
+        except Exception as exc:  # pragma: no cover
+            errs.append(exc)
+
+    t = threading.Thread(target=_worker)
+    t.start()
+    t.join(timeout=2.0)
+    assert not errs
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM/killpg only")
+@pytest.mark.parametrize("ignore_sigterm", [False, True])
+def test_outside_check_real_os_sigterm_kills_detached_child_before_2s(
+    tmp_path: Path, ignore_sigterm: bool
+) -> None:
+    """Outside check: real killpg(SIGTERM) terminates start_new_session=True child < 1.8s."""
+    ready = tmp_path / "ready.txt"
+    child_code = (
+        "import os, pathlib, signal, sys, time; "
+        f"signal.signal(signal.SIGTERM, signal.SIG_IGN) if {ignore_sigterm!r} else None; "
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    parent_script = dedent("""
+        import subprocess, sys, time
+        from ccba_harness._peer_progress import peer_sigterm_guard, track_active_grok_proc_spawn
+        cmd = [sys.executable, "-c", sys.argv[1], sys.argv[2]]
+        with peer_sigterm_guard(grace_timeout=0.3):
+            with track_active_grok_proc_spawn(
+                lambda: subprocess.Popen(
+                    cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                ),
+                grace_timeout=0.3,
+            ) as proc:
+                if proc is not None:
+                    time.sleep(30)
+    """)
+    src_root = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "PYTHONPATH": src_root}
+    parent = subprocess.Popen(
+        [sys.executable, "-c", parent_script, child_code, str(ready)],
+        start_new_session=True,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        child_pid = _wait_ready_pids(ready, 1)[0]
+        t0 = time.monotonic()
+        os.killpg(os.getpgid(parent.pid), signal.SIGTERM)
+        rc = parent.wait(timeout=1.8)
+        elapsed = time.monotonic() - t0
+        assert rc == 143
+        assert elapsed < 1.8
+        _assert_pid_gone(child_pid)
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=1.0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM/killpg only")
+def test_outside_check_terminate_proc_tree_sweeps_grandchild_after_leader_exits(
+    tmp_path: Path,
+) -> None:
+    """COND-02: saved pgid sweeps surviving SIG_IGN grandchild after session leader exits."""
+    ready = tmp_path / "grandchild.txt"
+    gc_code = (
+        "import os, pathlib, signal, sys, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    leader_code = (
+        "import os, subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]], "
+        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "os._exit(0)"
+    )
+    leader = subprocess.Popen(
+        [sys.executable, "-c", leader_code, gc_code, str(ready)],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    gc_pid = _wait_ready_pids(ready, 1)[0]
+    deadline = time.monotonic() + 2.0
+    while leader.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert leader.poll() is not None
+    os.kill(gc_pid, 0)  # Grandchild still alive after leader exited
+    _terminate_proc_tree(leader, grace_timeout=0.15)
+    _assert_pid_gone(gc_pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM/killpg only")
+def test_outside_check_parallel_co_review_sigterm_kills_all_children_no_failover(
+    tmp_path: Path,
+) -> None:
+    """Outside check: SIGTERM during parallel workers kills all children and skips fallback candidate."""
+    ready = tmp_path / "pids.txt"
+    fallback_marker = tmp_path / "fallback_ran.txt"
+    script = dedent("""
+        import pathlib, subprocess, sys, threading
+        from concurrent.futures import ThreadPoolExecutor
+        from ccba_harness._peer_failover import run_candidates_with_failover
+        from ccba_harness._peer_progress import (
+            peer_sigterm_guard, track_active_grok_proc_spawn, wait_peer_shutdown,
+        )
+        ready, fb_mark = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+        lock = threading.Lock()
+        child_code = "import time; time.sleep(30)"
+
+        def dispatch(cand, _diag, _fb):
+            if cand != "c1":
+                fb_mark.write_text(cand, encoding="utf-8")
+                return False
+            with track_active_grok_proc_spawn(
+                lambda: subprocess.Popen(
+                    [sys.executable, "-c", child_code],
+                    start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            ) as p:
+                if p is None:
+                    return False
+                with lock:
+                    with ready.open("a", encoding="utf-8") as fh:
+                        fh.write(f"{p.pid}\\n")
+                while p.poll() is None and not wait_peer_shutdown(0.1):
+                    pass
+            return False
+
+        with peer_sigterm_guard(grace_timeout=0.3):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futs = [pool.submit(run_candidates_with_failover, ["c1", "c2"], "c1", False, dispatch) for _ in range(2)]
+                [f.result() for f in futs]
+    """)
+    src_root = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "PYTHONPATH": src_root}
+    parent = subprocess.Popen(
+        [sys.executable, "-c", script, str(ready), str(fallback_marker)],
+        start_new_session=True,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        pids = _wait_ready_pids(ready, 2)
+        t0 = time.monotonic()
+        os.killpg(os.getpgid(parent.pid), signal.SIGTERM)
+        rc = parent.wait(timeout=1.8)
+        assert rc == 143
+        assert (time.monotonic() - t0) < 1.8
+        for pid in pids:
+            _assert_pid_gone(pid)
+        assert not fallback_marker.exists()
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=1.0)

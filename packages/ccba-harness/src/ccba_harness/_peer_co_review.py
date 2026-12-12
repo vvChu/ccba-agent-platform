@@ -28,6 +28,7 @@ from ._peer_models import (
     render_prompt_header,
 )
 from ._peer_profiles import PROFILE_SPECS, VERDICT_LATTICE_RANK, VerdictType
+from ._peer_progress import peer_sigterm_guard
 
 
 def _merge_profile_conditions(
@@ -397,21 +398,22 @@ def orchestrate_peer_co_review(
     temp_dir_obj = tempfile.TemporaryDirectory(prefix=f"peer_co_review_{envelope.request_id[:8]}_")
     temp_dir = Path(temp_dir_obj.name)
     try:
-        with contextlib.suppress(OSError):
-            os.chmod(temp_dir, 0o700)
-        start_time = time.time()
-        tasks = _prepare_co_review_tasks(profiles, envelope, content or "", temp_dir)
-        workers_count = max_workers if max_workers is not None else min(len(profiles), 4)
-        verdicts = _run_co_review_workers(
-            tasks, workers_count, timeout, worktree, workspace_root=eff_root
-        )
-        report = synthesize_verdicts(
-            request_id=envelope.request_id,
-            verdicts=verdicts,
-            expected_profiles=profiles,
-            duration_seconds=time.time() - start_time,
-        )
-        _finalize_co_review_report(prompt_path, output_file, eff_root, report)
-        return report
+        with peer_sigterm_guard():
+            with contextlib.suppress(OSError):
+                os.chmod(temp_dir, 0o700)
+            start_time = time.time()
+            tasks = _prepare_co_review_tasks(profiles, envelope, content or "", temp_dir)
+            workers_count = max_workers if max_workers is not None else min(len(profiles), 4)
+            verdicts = _run_co_review_workers(
+                tasks, workers_count, timeout, worktree, workspace_root=eff_root
+            )
+            report = synthesize_verdicts(
+                request_id=envelope.request_id,
+                verdicts=verdicts,
+                expected_profiles=profiles,
+                duration_seconds=time.time() - start_time,
+            )
+            _finalize_co_review_report(prompt_path, output_file, eff_root, report)
+            return report
     finally:
         temp_dir_obj.cleanup()
