@@ -677,3 +677,183 @@ def test_mcp_pre_spawn_cancellation_skips_popen_and_prunes_workers(tmp_path: Pat
         srv.join(timeout=3.0)
 
     assert len(popen_calls) == 1
+
+
+@pytest.mark.fast
+def test_mcp_streams_monotonic_progress_notifications_and_suppresses_after_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify notifications/progress streaming with progressToken, XDG log, and cancel safety."""
+    xdg = tmp_path / "xdg_state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    monkeypatch.delenv("CCBA_PEER_PROGRESS_LOG", raising=False)
+    log_file = tmp_path / "progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_file))
+
+    real_popen = subprocess.Popen
+
+    def streaming_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        assert kwargs["env"]["PYTHONUNBUFFERED"] == "1"
+        script = (
+            "import sys\n"
+            "sys.stderr.write('[PEER-PROGRESS] model=grok-4.7 state=turn_started\\n')\n"
+            "sys.stderr.write('noise ignored by progress filter\\n')\n"
+            "sys.stderr.write('[PEER-FAILOVER] grok-4.7 failed (TIMEOUT): secret detail\\n')\n"
+            "sys.stderr.flush()\n"
+            "print('[OK] done')\n"
+        )
+        return real_popen(
+            [sys.executable, "-c", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            start_new_session=kwargs.get("start_new_session", False),
+        )
+
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    messages: list[dict[str, Any]] = []
+    with patch("ccba_harness.cli.commands.peer_mcp.subprocess.Popen", side_effect=streaming_popen):
+        in_s = os.fdopen(r_in, "r", encoding="utf-8")
+        out_s = os.fdopen(w_out, "w", encoding="utf-8")
+        srv = threading.Thread(target=serve_peer_mcp, kwargs={"stdin": in_s, "stdout": out_s})
+        srv.start()
+        with (
+            os.fdopen(w_in, "w", encoding="utf-8") as w,
+            os.fdopen(r_out, "r", encoding="utf-8") as r,
+        ):
+            w.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "p-tok",
+                        "method": "tools/call",
+                        "params": {
+                            "name": "peer_dispatch",
+                            "arguments": {"prompt_file": "p.md"},
+                            "_meta": {"progressToken": "tok-42"},
+                        },
+                    }
+                )
+                + "\n"
+            )
+            w.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "no-tok",
+                        "method": "tools/call",
+                        "params": {
+                            "name": "peer_dispatch",
+                            "arguments": {"prompt_file": "p.md"},
+                        },
+                    }
+                )
+                + "\n"
+            )
+            w.flush()
+            for _ in range(4):
+                messages.append(json.loads(r.readline()))
+            w.close()
+        srv.join(timeout=3.0)
+        out_s.close()
+
+    notifs = [m for m in messages if m.get("method") == "notifications/progress"]
+    assert len(notifs) == 2
+    assert [n["params"]["progress"] for n in notifs] == [1, 2]
+    assert all(n["params"]["progressToken"] == "tok-42" for n in notifs)
+    assert "[PEER-PROGRESS]" in notifs[0]["params"]["message"]
+    assert "[PEER-FAILOVER]" in notifs[1]["params"]["message"]
+
+    replies = {m["id"]: m for m in messages if "id" in m}
+    assert set(replies) == {"p-tok", "no-tok"}
+    assert "noise ignored by progress filter" in replies["p-tok"]["result"]["content"][0]["text"]
+    persisted = log_file.read_text(encoding="utf-8")
+    assert "[mcp:peer_dispatch]" in persisted
+    assert "secret detail" not in persisted
+
+
+@pytest.mark.fast
+def test_mcp_suppresses_progress_notifications_after_cancel() -> None:
+    """Cancelled requests must emit zero notifications/progress after notifications/cancelled."""
+    from ccba_harness._peer_progress import build_stderr_progress_handler
+    from ccba_harness.cli.commands.peer_mcp import _CancelRegistry
+
+    sent: list[dict[str, Any]] = []
+    reg = _CancelRegistry()
+    cb = build_stderr_progress_handler(
+        "peer_dispatch", "tok-c", sent.append, lambda: reg.is_cancelled("req-c")
+    )
+    cb("[PEER-PROGRESS] model=grok-4.7 state=turn_started")
+    assert len(sent) == 1
+    reg.cancel("req-c")
+    cb("[PEER-PROGRESS] model=grok-4.7 state=streaming_text")
+    assert len(sent) == 1
+
+
+@pytest.mark.fast
+def test_mcp_drain_skips_stderr_close_when_reader_thread_stays_alive() -> None:
+    """If stderr reader thread outlives join timeout, finally skips proc.stderr.close() cleanly."""
+    from unittest.mock import MagicMock
+
+    from ccba_harness.cli.commands.peer_mcp import _drain_proc_streams
+
+    proc = MagicMock()
+    proc.stdout.read.return_value = "done\n"
+    proc.wait.return_value = 0
+    unblock = threading.Event()
+
+    def _blocking_readline() -> str:
+        unblock.wait(timeout=4.0)
+        return ""
+
+    proc.stderr.readline.side_effect = _blocking_readline
+    with patch("ccba_harness.cli.commands.peer_mcp.threading.Thread.join"):
+        rc, out_t, _ = _drain_proc_streams(proc, None)
+    try:
+        assert rc == 0 and out_t == "done\n"
+        proc.stdout.close.assert_called_once()
+        proc.stderr.close.assert_not_called()
+    finally:
+        unblock.set()
+
+
+@pytest.mark.fast
+def test_mcp_stderr_callback_error_does_not_deadlock_64kb_pipe() -> None:
+    """Callback errors inside on_stderr_line must never halt draining proc.stderr (>64KB)."""
+    from ccba_harness.cli.commands.peer_mcp import _CALL_CTX, _run_cli_subprocess
+
+    real_popen = subprocess.Popen
+
+    def noisy_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        script = (
+            "import sys\n"
+            "sys.stderr.write('[PEER-PROGRESS] ' + ('x' * 75000) + '\\n')\n"
+            "sys.stderr.flush()\n"
+            "print('stdout ok')\n"
+        )
+        return real_popen(
+            [sys.executable, "-c", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            start_new_session=kwargs.get("start_new_session", False),
+        )
+
+    def broken_cb(_line: str) -> None:
+        raise RuntimeError("callback failure")
+
+    with patch("ccba_harness.cli.commands.peer_mcp.subprocess.Popen", side_effect=noisy_popen):
+        _CALL_CTX.on_stderr_line = broken_cb
+        try:
+            rc, out_t, err_t = _run_cli_subprocess("peer-dispatch", ["--help"])
+        finally:
+            _CALL_CTX.on_stderr_line = None
+
+    assert rc == 0
+    assert out_t.strip() == "stdout ok"
+    assert len(err_t) > 70000

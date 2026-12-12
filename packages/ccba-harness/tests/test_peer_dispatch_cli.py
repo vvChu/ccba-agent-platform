@@ -197,7 +197,7 @@ def test_peer_dispatch_cli_deep_spec_audit_and_signoff_diff_resume(tmp_path, cap
     assert "[WARN-SIGNOFF-MISSING-TRIAGE]" in captured.err
     assert "[WARN-SIGNOFF-MISSING-TRIAGE]" not in out
     assert "[DRY-RUN] Profile: signoff_diff" in out
-    assert "[DRY-RUN] Max Turns: 8" in out
+    assert "[DRY-RUN] Max Turns: 4" in out
     assert "--output-format json" in out
     assert "--resume 01a148d0-ac92-7ef2-a970-efb8c8fe1aed --fork-session" in out
     assert "--verbatim" in out

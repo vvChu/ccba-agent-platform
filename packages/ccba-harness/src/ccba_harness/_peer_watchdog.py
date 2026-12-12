@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import os
-import signal
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -38,6 +35,15 @@ from ._peer_profiles import (
     RequestType,
     VerdictType,
     inject_turn_budget_guidance,
+)
+from ._peer_progress import (  # noqa: F401
+    PeerProgressTracker,
+)
+from ._peer_progress import (
+    _parse_event_timestamp as _parse_event_timestamp,
+)
+from ._peer_progress import (
+    _terminate_proc_tree as _terminate_proc_tree,
 )
 
 __all__ = [
@@ -125,78 +131,32 @@ def _unwrap_and_recover_stdout(
     return text, eff_sid
 
 
-def _terminate_proc_tree(proc: subprocess.Popen[Any]) -> None:
-    """Terminates a process and its child process group safely (COND-03 / ADR-0065)."""
-    pid = proc.pid
-    try:
-        if sys.platform == "win32":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        elif hasattr(os, "killpg") and hasattr(os, "getpgid"):
-            try:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-            except OSError:
-                proc.terminate()
-        else:
-            proc.terminate()
-        proc.wait(timeout=2.0)
-    except Exception:
-        try:
-            if sys.platform != "win32" and hasattr(os, "killpg") and hasattr(os, "getpgid"):
-                try:
-                    os.killpg(os.getpgid(pid), signal.SIGKILL)
-                except OSError:
-                    proc.kill()
-            else:
-                proc.kill()
-            proc.wait(timeout=2.0)
-        except Exception:
-            pass
-
-
-def _parse_event_timestamp(raw_ts: Any, fallback_mtime: float) -> float:
-    """Parses ISO-8601 or numeric timestamp from an events.jsonl record."""
-    if isinstance(raw_ts, (int, float)):
-        return float(raw_ts) if raw_ts < 1e11 else float(raw_ts) / 1000.0
-    if isinstance(raw_ts, str) and raw_ts.strip():
-        try:
-            return datetime.datetime.fromisoformat(
-                raw_ts.strip().replace("Z", "+00:00")
-            ).timestamp()
-        except ValueError:
-            pass
-    return fallback_mtime
-
-
 def inspect_session_liveness(
     session_id: str,
     session_root: Path | None = None,
     min_timestamp: float | None = None,
+    *,
+    events_path: Path | None = None,
 ) -> tuple[str | None, float | None]:
-    """Inspects the latest event in ~/.grok/sessions/**/<session_id>/events.jsonl.
-
-    Args:
-        session_id: UUID of the active Grok session.
-        session_root: Optional override root directory for sessions.
-        min_timestamp: Optional lower-bound epoch timestamp for current-turn events.
-
-    Returns:
-        Tuple of (state_string 'type:phase_or_outcome', age_seconds) or (None, None).
-    """
+    """Inspects the latest event in ~/.grok/sessions/**/<session_id>/events.jsonl."""
     if not session_id:
         return None, None
-    env_root = os.getenv("CCBA_PEER_SESSION_ROOT", "").strip()
-    root = session_root or (Path(env_root) if env_root else (Path.home() / ".grok" / "sessions"))
-    if not root.exists():
-        return None, None
+    candidates: list[Path] = []
+    if events_path is not None and events_path.is_file():
+        candidates = [events_path]
+    else:
+        env_root = os.getenv("CCBA_PEER_SESSION_ROOT", "").strip()
+        root = session_root or (
+            Path(env_root) if env_root else (Path.home() / ".grok" / "sessions")
+        )
+        if not root.exists():
+            return None, None
+        try:
+            candidates = [p for p in root.rglob(f"{session_id}/events.jsonl") if p.is_file()]
+        except Exception:
+            return None, None
     try:
-        for p in root.rglob(f"{session_id}/events.jsonl"):
-            if not p.is_file():
-                continue
+        for p in candidates:
             lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
             for raw in reversed(lines):
                 cleaned = raw.strip(" \t\r\n\x00")
@@ -319,7 +279,12 @@ def prepare_effective_prompt_file(
         and prompt_path.exists()
     ):
         raw = prompt_path.read_text(encoding="utf-8", errors="replace")
-        rendered = inject_turn_budget_guidance(raw, max_turns, tools_enabled=True)
+        rendered = inject_turn_budget_guidance(
+            raw,
+            max_turns,
+            tools_enabled=True,
+            profile=opts.get("effective_profile"),
+        )
         if rendered != raw:
             fd, tmp_name = tempfile.mkstemp(prefix="grok_budget_", suffix=".md")
             tmp_path = Path(tmp_name)
@@ -406,6 +371,16 @@ def _should_abort_liveness_state(
     return False
 
 
+def _read_finished_proc_stdout(proc: subprocess.Popen[Any], temp_out: Any) -> str:
+    """Read stdout from temp_out or fallback communicate() after process completion."""
+    temp_out.seek(0)
+    stdout_text = temp_out.read()
+    if not stdout_text and hasattr(proc, "communicate"):
+        comm_out, _ = proc.communicate()
+        stdout_text = comm_out or ""
+    return str(stdout_text or "")
+
+
 def _poll_grok_process_with_watchdog(
     proc: subprocess.Popen[Any],
     temp_out: Any,
@@ -414,24 +389,25 @@ def _poll_grok_process_with_watchdog(
     timeout: float,
     session_id: str | None,
     has_valid_output_fn: Callable[[Path], str | None],
+    *,
+    candidate_model: str = "unknown",
 ) -> tuple[str, bool]:
-    """Polls Grok CLI subprocess with liveness-aware grace window and stall fail-fast."""
+    """Polls Grok CLI subprocess with liveness-aware grace window, progress, and stall fail-fast."""
     deadline, grace_granted = start_time + timeout, False
     stream_states = ("phase_changed:streaming_text", "phase_changed:streaming_reasoning")
+    tracker = PeerProgressTracker(session_id, candidate_model, start_time)
     while True:
         if proc.poll() is not None:
-            temp_out.seek(0)
-            stdout_text = temp_out.read()
-            if not stdout_text and hasattr(proc, "communicate"):
-                comm_out, _ = proc.communicate()
-                stdout_text = comm_out or ""
-            return stdout_text, True
+            return _read_finished_proc_stdout(proc, temp_out), True
         if output_file.exists() and output_file.stat().st_mtime >= start_time:
-            valid_content = has_valid_output_fn(output_file)
-            if valid_content:
+            if valid_content := has_valid_output_fn(output_file):
                 _terminate_proc_tree(proc)
                 return valid_content, True
-        last_state, age_s = inspect_session_liveness(session_id or "", min_timestamp=start_time)
+        ev_path = tracker.resolve_events_path()
+        last_state, age_s = inspect_session_liveness(
+            session_id or "", min_timestamp=start_time, events_path=ev_path
+        )
+        tracker.poll(last_state, age_s)
         if last_state and age_s is not None:
             if _should_abort_liveness_state(last_state, age_s, session_id):
                 _terminate_proc_tree(proc)
@@ -440,7 +416,7 @@ def _poll_grok_process_with_watchdog(
                 temp_out.seek(0)
                 stdout_text = temp_out.read()
                 _terminate_proc_tree(proc)
-                return stdout_text, True
+                return str(stdout_text or ""), True
         if time.time() >= deadline:
             if (
                 not grace_granted
@@ -656,4 +632,5 @@ def _resolve_grok_profile_options(
         "verbatim": bool(spec.get("verbatim", False)),
         "disable_web_search": bool(spec.get("disable_web_search", False)),
         "output_format": str(spec.get("output_format") or "plain"),
+        "effective_profile": "signoff_diff" if is_signoff else effective_profile,
     }

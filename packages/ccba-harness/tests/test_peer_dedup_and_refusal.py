@@ -321,7 +321,7 @@ def test_dedup_receipt_pruning_and_mcp_force_flag(
 def test_model_refusal_fail_fast_classification_and_edge_cases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Verify MODEL_REFUSAL skips Auto-Synthesis, avoids cooldown, and covers C5/C6 edge cases."""
+    """Verify MODEL_REFUSAL skips Auto-Synthesis, triggers Strike-1 cooldown, and covers C5/C6."""
     sroot = tmp_path / "sessions"
     sdir = sroot / "proj" / "sid-refusal"
     sdir.mkdir(parents=True)
@@ -375,8 +375,11 @@ def test_model_refusal_fail_fast_classification_and_edge_cases(
         "session_root": sroot,
     }
     assert handle_candidate_failure("claude-opus-5-5-high", diag) == "MODEL_REFUSAL"
-    assert not cooldown_file.exists()
-    assert "(MODEL_REFUSAL, wasted 1010 tok" in capsys.readouterr().err
+    assert cooldown_file.exists()
+    assert "claude-opus-5-5-high" in json.loads(cooldown_file.read_text(encoding="utf-8"))
+    err = capsys.readouterr().err
+    assert "[PEER-REFUSAL-COOLDOWN]" in err
+    assert "(MODEL_REFUSAL, wasted 1010 tok" in err
 
     # C6(a): refusal + turn_ended(outcome="error") -> still False & MODEL_REFUSAL
     (sdir / "events.jsonl").write_text(
@@ -473,7 +476,7 @@ def test_dedup_exempts_agentic_code_drops_corrupt_receipt_and_caps_untracked(
 def test_consecutive_model_refusal_strikes_and_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Strike 1 skips cooldown; strike 2 within 30m sets 15m cooldown and resets; expiry prunes."""
+    """Default Strike 1 sets 30m global cooldown; threshold=2 exercises window pruning."""
     from ccba_harness._peer_failover import load_active_cooldowns, record_quota_cooldown
     from ccba_harness._peer_refusal_guard import record_model_refusal
 
@@ -482,21 +485,20 @@ def test_consecutive_model_refusal_strikes_and_cooldown(
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
     monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
     monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_REFUSAL_THRESHOLD", raising=False)
+    monkeypatch.delenv("CCBA_PEER_REFUSAL_COOLDOWN", raising=False)
 
     t0 = 1_700_000_000.0
     assert record_model_refusal(
         "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, reason="refusal", now=t0
-    ) == (1, False)
-    assert not load_active_cooldowns(now=t0)
-    assert record_model_refusal(
-        "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, reason="refusal", now=t0 + 60.0
-    ) == (2, True)
+    ) == (1, True)
     assert "[PEER-REFUSAL-COOLDOWN]" in capsys.readouterr().err
-    active = load_active_cooldowns(now=t0 + 60.0)
-    assert active["claude-opus-5-5-high"]["expires_at"] == t0 + 960.0
+    active = load_active_cooldowns(now=t0)
+    assert active["claude-opus-5-5-high"]["expires_at"] == t0 + 1800.0
     assert "claude-opus-5-5-high" not in json.loads(rf_file.read_text(encoding="utf-8"))
 
-    # Window expiry (1801s later) prunes earlier strike -> strike 1 again
+    # Multi-strike threshold=2 + window expiry (1801s later) prunes earlier strike
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_THRESHOLD", "2")
     assert record_model_refusal("m2", cooldown_fn=record_quota_cooldown, now=t0) == (1, False)
     assert record_model_refusal("m2", cooldown_fn=record_quota_cooldown, now=t0 + 1801.0) == (
         1,
@@ -516,6 +518,7 @@ def test_refusal_guard_prune_clear_success_and_disabled_knobs(
     rf_file = tmp_path / "refusals.json"
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
     monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
+    monkeypatch.setenv("CCBA_PEER_REFUSAL_THRESHOLD", "2")
     t0 = 1_700_000_000.0
     rf_file.write_text(
         json.dumps({"stale": [t0 - 5000.0], "bad": "oops", "bools": [True]}), encoding="utf-8"
@@ -601,7 +604,7 @@ def test_resolve_refusal_strikes_path_contract(
 def test_profile_scoped_refusal_isolation_and_max_expiry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Profile-scoped refusal strikes/cooldowns isolate code_review from audit_plan."""
+    """New refusal cooldowns apply globally across profiles while legacy ::profile keys remain readable."""
     from ccba_harness._peer_failover import (
         filter_candidates_for_dispatch,
         load_active_cooldowns,
@@ -624,38 +627,32 @@ def test_profile_scoped_refusal_isolation_and_max_expiry(
     monkeypatch.setenv("CCBA_PEER_REFUSAL_FILE", str(rf_file))
     t0 = 1_700_000_000.0
 
-    # 1 strike on code_review; audit_plan success MUST NOT clear code_review strike
+    # Strike 1 on code_review triggers global cooldown blocking audit_plan & signoff_diff too
     assert record_model_refusal(
         "claude-opus-5-5-high", cooldown_fn=record_quota_cooldown, now=t0, profile="code_review"
-    ) == (1, False)
-    clear_model_refusals("claude-opus-5-5-high", profile="audit_plan")
-    assert "claude-opus-5-5-high::code_review" in json.loads(rf_file.read_text(encoding="utf-8"))
+    ) == (1, True)
+    for prof, fallback in (
+        ("code_review", "gemini-4-hydrogen-xhigh"),
+        ("audit_plan", "gemini-4-carbon-high"),
+        ("signoff_diff", "gemini-4-carbon-high"),
+    ):
+        filtered = filter_candidates_for_dispatch(
+            ["claude-opus-5-5-high", fallback],
+            prompt_bytes=100,
+            explicit_model=False,
+            now=t0 + 10.0,
+            profile=prof,
+        )
+        assert filtered == [fallback]
 
-    # 2nd strike on code_review triggers refusal cooldown ONLY for ::code_review
-    assert record_model_refusal(
-        "claude-opus-5-5-high",
-        cooldown_fn=record_quota_cooldown,
-        now=t0 + 5.0,
-        profile="code_review",
-    ) == (2, True)
-    c_cr = filter_candidates_for_dispatch(
-        ["claude-opus-5-5-high", "gemini-4-hydrogen-xhigh"],
-        prompt_bytes=100,
-        explicit_model=False,
-        now=t0 + 10.0,
-        profile="code_review",
-    )
-    c_ap = filter_candidates_for_dispatch(
-        ["claude-opus-5-5-high", "gemini-4-carbon-high"],
-        prompt_bytes=100,
-        explicit_model=False,
-        now=t0 + 10.0,
-        profile="audit_plan",
-    )
-    assert c_cr == ["gemini-4-hydrogen-xhigh"]
-    assert c_ap[0] == "claude-opus-5-5-high"
+    # Legacy ::profile strikes/cooldowns still clear on dual-key clear & pick max(expires_at)
+    rf_file.write_text(json.dumps({"m-leg": [t0], "m-leg::code_review": [t0]}), encoding="utf-8")
+    clear_model_refusals("m-leg", profile="code_review")
+    assert json.loads(rf_file.read_text(encoding="utf-8")) == {}
 
-    # Global quota cooldown still skips across all profiles and picks max(expires_at)
+    record_quota_cooldown(
+        "claude-opus-5-5-high::code_review", "refusal", now=t0, ttl_override=3600.0
+    )
     record_quota_cooldown("claude-opus-5-5-high", "429", now=t0 + 10.0, ttl_override=14400.0)
     cds = load_active_cooldowns(now=t0 + 20.0)
     rec, mkey = resolve_candidate_cooldown(cds, "claude-opus-5-5-high", "code_review")

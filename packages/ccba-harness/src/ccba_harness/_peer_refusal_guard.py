@@ -15,8 +15,9 @@ from typing import Any
 from ._mutex import FileMutexLock
 
 DEFAULT_REFUSAL_WINDOW_SECONDS = 1800.0
-DEFAULT_REFUSAL_THRESHOLD = 2
-DEFAULT_REFUSAL_COOLDOWN_SECONDS = 900.0
+DEFAULT_REFUSAL_THRESHOLD = 1
+DEFAULT_REFUSAL_COOLDOWN_SECONDS = 1800.0
+DEFAULT_FORK_BLOAT_WARN_TOKENS = 100_000
 DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS = 60.0
 _SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
 _LINE_ANCHOR_RE = re.compile(r"[\w./-]+\.\w+:\d+|#L\d+")
@@ -158,12 +159,13 @@ def record_model_refusal(
     now: float | None = None,
     profile: str | None = None,
 ) -> tuple[int, bool]:
-    """Record a MODEL_REFUSAL strike and trigger short cooldown after consecutive hits."""
+    """Record a MODEL_REFUSAL strike globally per model and trigger cross-profile cooldown."""
+    del profile  # New refusal strikes/cooldowns are scoped globally by <model>.
     window_sec = _env_float("CCBA_PEER_REFUSAL_WINDOW", DEFAULT_REFUSAL_WINDOW_SECONDS)
     threshold = _env_int("CCBA_PEER_REFUSAL_THRESHOLD", DEFAULT_REFUSAL_THRESHOLD)
     cooldown_ttl = _env_float("CCBA_PEER_REFUSAL_COOLDOWN", DEFAULT_REFUSAL_COOLDOWN_SECONDS)
     path = resolve_refusal_strikes_path()
-    scope_key = refusal_scope_key(model, profile)
+    scope_key = str(model or "").strip()
     if path is None or not scope_key or window_sec <= 0 or threshold <= 0 or cooldown_ttl <= 0:
         return 0, False
     now_ts = time.time() if now is None else float(now)
@@ -196,20 +198,49 @@ def record_model_refusal(
 
 
 def clear_model_refusals(model: str, *, profile: str | None = None) -> None:
-    """Clear stored MODEL_REFUSAL strikes after a candidate succeeds."""
+    """Clear global and legacy profile-scoped MODEL_REFUSAL strikes after success."""
     path = resolve_refusal_strikes_path()
-    scope_key = refusal_scope_key(model, profile)
-    if path is None or not scope_key or not path.is_file():
+    global_key = str(model or "").strip()
+    scoped_key = refusal_scope_key(model, profile)
+    keys = [k for k in dict.fromkeys((global_key, scoped_key)) if k]
+    if path is None or not keys or not path.is_file():
         return
     try:
         with FileMutexLock(path.with_name(f"{path.name}.lock"), timeout=5.0):
             raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and scope_key in raw:
-                raw.pop(scope_key, None)
+            if isinstance(raw, dict) and any(k in raw for k in keys):
+                for k in keys:
+                    raw.pop(k, None)
                 atomic_write_json(path, raw)
     except (OSError, ValueError, TypeError) as exc:
-        sys.stderr.write(f"[WARN] Refusal guard clear failed open for {scope_key}: {exc}\n")
+        sys.stderr.write(f"[WARN] Refusal guard clear failed open for {keys[0]}: {exc}\n")
         sys.stderr.flush()
+
+
+def warn_fork_chain_bloat(
+    prompt_path: Path,
+    resume_session_id: str | None,
+    estimated_tokens: int | None,
+    *,
+    threshold: int | None = None,
+) -> bool:
+    """Emit non-blocking stderr warning when a resumed parent session exceeds token threshold."""
+    if not resume_session_id or estimated_tokens is None:
+        return False
+    eff_threshold = (
+        _env_int("CCBA_PEER_FORK_BLOAT_WARN_TOKENS", DEFAULT_FORK_BLOAT_WARN_TOKENS)
+        if threshold is None
+        else int(threshold)
+    )
+    if eff_threshold <= 0 or estimated_tokens <= eff_threshold:
+        return False
+    sys.stderr.write(
+        f"[WARN-FORK-CHAIN-BLOAT] Prompt '{prompt_path.name}' resumes session "
+        f"{str(resume_session_id)[:8]} with ~{estimated_tokens} context tokens "
+        f"(> {eff_threshold}); consider a fresh code_review/audit_plan session if KV-cache expired.\n"
+    )
+    sys.stderr.flush()
+    return True
 
 
 def _check_signoff_triage_tags(

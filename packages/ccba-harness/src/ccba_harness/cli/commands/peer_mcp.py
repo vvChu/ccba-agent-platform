@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from ccba_harness._peer_progress import build_stderr_progress_handler, extract_progress_token
 from ccba_harness._peer_sync import infer_workspace_root_from_prompt, resolve_main_worktree_root
 
 _PACKAGE_SRC_DIR = Path(__file__).resolve().parents[3]
@@ -192,6 +193,7 @@ def _build_subprocess_env() -> dict[str, str]:
     """Build subprocess environment preserving proxy settings and prioritizing workspace src."""
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUNBUFFERED"] = "1"
     if (_PACKAGE_SRC_DIR / "ccba_harness").is_dir():
         src_str = str(_PACKAGE_SRC_DIR)
         parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
@@ -363,22 +365,53 @@ def _resolve_workspace_lock_key(arguments: Any) -> Path:
     return resolve_main_worktree_root(eff) or eff
 
 
+def _drain_proc_streams(
+    proc: subprocess.Popen[str],
+    on_stderr_line: Callable[[str], None] | None,
+) -> tuple[int, str, str]:
+    """Drain proc.stderr on a daemon thread while reading stdout to prevent 64KB pipe deadlocks."""
+    err_chunks: list[str] = []
+
+    def _drain_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for raw_line in iter(proc.stderr.readline, ""):
+            err_chunks.append(raw_line)
+            if on_stderr_line is not None:
+                with contextlib.suppress(Exception):
+                    on_stderr_line(raw_line)
+
+    t_err = threading.Thread(target=_drain_stderr, daemon=True)
+    t_err.start()
+    try:
+        out_text = proc.stdout.read() if proc.stdout is not None else ""
+        rc = int(proc.wait() or 0)
+        t_err.join(timeout=2.0)
+        return rc, out_text, "".join(err_chunks)
+    finally:
+        t_err.join(timeout=0.5)
+        if proc.stdout is not None:
+            with contextlib.suppress(OSError, ValueError):
+                proc.stdout.close()
+        if proc.stderr is not None and not t_err.is_alive():
+            with contextlib.suppress(OSError, ValueError):
+                proc.stderr.close()
+
+
 def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
     """Run `python -m ccba_harness <subcmd>` in a fresh subprocess so disk code edits take effect."""
     cmd, env = [sys.executable, "-m", "ccba_harness", subcmd, *argv], _build_subprocess_env()
     req_id = getattr(_CALL_CTX, "req_id", None)
     cancel_reg: _CancelRegistry | None = getattr(_CALL_CTX, "cancel_reg", None)
+    on_stderr_line: Callable[[str], None] | None = getattr(_CALL_CTX, "on_stderr_line", None)
     if cancel_reg is None:
-        proc = _popen(cmd, env)
-        out_text, err_text = proc.communicate()
-        return int(proc.returncode or 0), out_text or "", err_text or ""
+        return _drain_proc_streams(_popen(cmd, env), on_stderr_line)
 
     proc_or_none = cancel_reg.spawn_or_aborted(req_id, cmd, env)
     if proc_or_none is None:
         return 130, "", "[CANCELLED] Request cancelled before subprocess launch."
     try:
-        out_text, err_text = proc_or_none.communicate()
-        return int(proc_or_none.returncode or 0), out_text or "", err_text or ""
+        return _drain_proc_streams(proc_or_none, on_stderr_line)
     finally:
         cancel_reg.unregister(req_id)
 
@@ -390,6 +423,7 @@ def _execute_tool(
     req_id: Any = None,
     cancel_reg: _CancelRegistry | None = None,
     lock_ticket: tuple[Path, int] | None = None,
+    on_stderr_line: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     try:
         if name == "peer_dispatch":
@@ -406,6 +440,7 @@ def _execute_tool(
     def _run_guarded() -> tuple[int, str, str]:
         _CALL_CTX.req_id = req_id
         _CALL_CTX.cancel_reg = cancel_reg
+        _CALL_CTX.on_stderr_line = on_stderr_line
         try:
             return _run_cli_subprocess(subcmd, argv)
         except Exception as exc:
@@ -413,6 +448,7 @@ def _execute_tool(
         finally:
             _CALL_CTX.req_id = None
             _CALL_CTX.cancel_reg = None
+            _CALL_CTX.on_stderr_line = None
 
     if isinstance(lock_source, _WorkspaceLocks):
         key, tkt = lock_ticket or (_resolve_workspace_lock_key(arguments), None)
@@ -484,7 +520,7 @@ def _dispatch_jsonrpc_line(
     line: str,
     out_s: TextIO,
     write_lock: threading.Lock,
-    spawn_call: Callable[[Any, str, Any], None],
+    spawn_call: Callable[[Any, str, Any, str | int | None], None],
     on_cancel: Callable[[Any], None] | None = None,
 ) -> None:
     try:
@@ -509,7 +545,9 @@ def _dispatch_jsonrpc_line(
     elif (
         method == "tools/call" and isinstance(params, dict) and isinstance(params.get("name"), str)
     ):
-        spawn_call(req_id, params["name"], params.get("arguments", {}))
+        spawn_call(
+            req_id, params["name"], params.get("arguments", {}), extract_progress_token(params)
+        )
     else:
         code = -32602 if method == "tools/call" else -32601
         text = "Invalid params" if code == -32602 else f"Method not found: {method}"
@@ -528,12 +566,24 @@ def serve_peer_mcp(stdin: TextIO | None = None, stdout: TextIO | None = None) ->
 
     with _claim_stdio_wire(stdin, stdout) as (in_s, out_s):
 
-        def _spawn(req_id: Any, name: str, args: Any) -> None:
+        def _spawn(
+            req_id: Any, name: str, args: Any, progress_token: str | int | None = None
+        ) -> None:
             lock_key = _resolve_workspace_lock_key(args)
             lock_ticket = (lock_key, workspace_locks.reserve(lock_key))
+            done_event = threading.Event()
+            on_line = build_stderr_progress_handler(
+                name,
+                progress_token,
+                lambda payload: _send_jsonrpc(out_s, write_lock, payload),
+                lambda: cancel_reg.is_cancelled(req_id) or done_event.is_set(),
+            )
 
             def _worker() -> None:
-                res = _execute_tool(name, args, workspace_locks, req_id, cancel_reg, lock_ticket)
+                res = _execute_tool(
+                    name, args, workspace_locks, req_id, cancel_reg, lock_ticket, on_line
+                )
+                done_event.set()
                 if cancel_reg.consume_cancelled(req_id):
                     return
                 _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": req_id, "result": res})

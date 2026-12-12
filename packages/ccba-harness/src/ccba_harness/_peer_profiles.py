@@ -125,26 +125,49 @@ VERDICT_RESERVE_TURNS: int = 2
 
 BOUNDED_TOOL_BUDGET_PROMPT: str = (
     "You have read-only tools (read_file, grep, list_dir) to inspect cross-file invariants, "
-    "AST structures, and linters. Batch multiple parallel read_file/grep calls in the same turn "
-    "(target 3-5 files per turn to finish exploration within your turn budget), and rely on "
-    "supplied file:line anchors first. Budget your tool usage strictly: complete repository "
-    f"exploration with at least {VERDICT_RESERVE_TURNS} turns remaining before max_turns, "
+    "AST structures, and linters. Restrict every read_file/grep/list_dir target strictly inside "
+    "the active Workspace Path (prefer workspace-relative paths); NEVER search or read ancestor/"
+    "system paths outside the workspace (bare $HOME, /tmp, /usr, /etc) or dependency trees "
+    "(venv, .venv, site-packages, node_modules). Batch multiple parallel read_file/grep calls "
+    "in the same turn (target 3-5 files per turn to finish exploration within your turn budget), "
+    "and rely on supplied file:line anchors first. Budget your tool usage strictly: complete "
+    f"repository exploration with at least {VERDICT_RESERVE_TURNS} turns remaining before max_turns, "
     "and in your final synthesis turn (containing zero tool calls) emit your complete YAML "
     "frontmatter verdict enclosed in '---' with risk_score as an integer 1..5 and conditions "
     "items containing id, description, and blocking."
 )
 
 
-def inject_turn_budget_guidance(prompt_text: str, max_turns: int, *, tools_enabled: bool) -> str:
-    """Append an ephemeral [TURN BUDGET] user-turn trailer when tools and reserve turns apply."""
+def inject_turn_budget_guidance(
+    prompt_text: str,
+    max_turns: int,
+    *,
+    tools_enabled: bool,
+    profile: str | None = None,
+) -> str:
+    """Append an ephemeral [TURN BUDGET] or [SIGNOFF BUDGET] user-turn trailer."""
     if not tools_enabled or max_turns < 3:
         return prompt_text
     explore_cap = max_turns - VERDICT_RESERVE_TURNS
-    tool_cap = 25 if max_turns <= 10 else explore_cap * 4
+    if profile == "signoff_diff":
+        tool_cap = min(6, explore_cap * 3)
+        trailer = (
+            "\n\n[SIGNOFF BUDGET]\n"
+            f"- Hard limit: {max_turns} turns total (<= {explore_cap} tool-using turns, "
+            f"<= {tool_cap} total tool calls); verify ONLY cited COND-XX items and modified "
+            "anchors in <= 1 batched tool turn (or 0 calls if inline diff suffices), staying "
+            "strictly inside the active Workspace Path.\n"
+            f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
+            "emitting your complete YAML frontmatter verdict; do NOT re-audit unchanged files.\n"
+        )
+        return prompt_text.rstrip() + trailer
+    tool_cap = 15 if max_turns <= 10 else explore_cap * 4
     trailer = (
         "\n\n[TURN BUDGET]\n"
         f"- Hard limit: {max_turns} turns total (finish repository exploration in <= {explore_cap} "
         f"tool-using turns and <= {tool_cap} total tool calls by batching 3-5 parallel read_file/grep calls).\n"
+        "- Workspace-only: keep all read_file/grep/list_dir paths inside the active Workspace Path "
+        "(no bare $HOME, /tmp, /usr, venv, .venv, site-packages, or node_modules).\n"
         f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
         "emitting your complete YAML frontmatter verdict; do NOT rely on extra synthesis turns.\n"
     )
@@ -356,7 +379,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "gemini-4-hydrogen-xhigh",
             "local-coder",
         ],  # ccba:allow-raw-model
-        "max_turns": 8,
+        "max_turns": 4,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
         "deny": ["Bash", "Write", "Edit", "WebFetch"],
