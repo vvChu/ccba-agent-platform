@@ -1,5 +1,25 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hardening Cơ Chế Peer Review & Post-Impl Door-Triage (`PR #1056`)
-## `feat(harness)`: Chống Stale Verdict By-Pass (`A2`), Profile-Scoped Refusal Guard (`C1`) & Cảnh Báo Timestamp Tương Lai (`B1`)
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Sửa Lỗi Build Non-Editable Wheel `ccba-ooxml` (`PR #1059`)
+## `fix(ooxml)`: Gỡ `[tool.hatch.build.targets.wheel.force-include]` Trùng Lặp & Bổ Sung `[tool.uv] cache-keys`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-12`):**
+> - [#1059](https://github.com/vvChu/ccba-agent-platform/pull/1059) (`047b9363`, `--squash --delete-branch` từ `ea9dd915`, branch `fix/ooxml-remove-duplicate-force-include` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage --enforce-tradeoff-card` (`ONE_WAY_DOOR`, `DEPENDENCY_LICENSE`, `Tradeoff Card` hợp lệ); `audit_pr_comments.py --pr 1059` Exit `0` (`CodeRabbit SKIPPED`); `sanitize_review_diff.py --check` (`PASS`); `compile_catalog.py --check` (`OK`); `check_dependency_contracts.py` (`OK`, 580 files); `mypy packages/ccba-ooxml/src --follow-imports=silent` (`OK`, 69 files).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1059` MERGED (`047b9363`), `uv build --wheel` (`122` entries duy nhất, `7` templates, `42` schemas `.xsd`), `uv pip install --no-deps` vào venv tạm (`exit 0`), `uv tree --package ccba-ooxml --depth 0` (`exit 0`), `pytest packages/ccba-ooxml/tests -q` (`120 passed, 1 deselected`), `verify-patch --preset code` (`3/3 passed`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages, `root-tests`: `672 passed, 1 skipped, 10 deselected in 31.14s`), Cổng 0.3 `PASS`, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `compile_catalog.py --check` sau merge OK.**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1059`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Build Config & Cache Keys** | [`pyproject.toml`](../../../packages/ccba-ooxml/pyproject.toml#L29-L38) | Gỡ bảng `[tool.hatch.build.targets.wheel.force-include]` trùng lặp với `packages = ["src/ccba_ooxml"]` gây lỗi `ValueError: A second file is being added to the wheel archive at the same path: ccba_ooxml/templates/comments.xml`; bổ sung `[tool.uv] cache-keys` cho `pyproject.toml`, `src/ccba_ooxml/**/*.py`, `src/ccba_ooxml/templates/**/*`, và `src/ccba_ooxml/schemas/**/*.xsd` để tránh stale non-editable wheel cache. | `uv build --wheel`, `uv pip install --no-deps`, `pytest`, `8/8` CI |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Hardening Cơ Chế Peer Review & Post-Impl Door-Triage (`PR #1056`)
+### `feat(harness)`: Chống Stale Verdict By-Pass (`A2`), Profile-Scoped Refusal Guard (`C1`) & Cảnh Báo Timestamp Tương Lai (`B1`)
 
 > **Pull Request Đã Hợp Nhất (`2026-12-12`):**
 > - [#1056](https://github.com/vvChu/ccba-agent-platform/pull/1056) (`740c8cd9`, `--squash --delete-branch` từ `ca353089` + `7a25eea0`, branch `feat/peer-review-hardening` đã xóa, `Peer-Reviewed-By: claude-opus-5-5-high session=d065956c-8c90-4b88-bc84-789dab169bca`)
