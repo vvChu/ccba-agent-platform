@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M98 — Sửa Lỗi Build Non-Editable Wheel ccba-ooxml (PR #1059) & Walkthrough (PR #1060)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [../../packages/ccba-ooxml/pyproject.toml](../../packages/ccba-ooxml/pyproject.toml)
+- **Summary**: Hợp nhất [PR #1059](https://github.com/vvChu/ccba-agent-platform/pull/1059) (`047b9363`, gỡ `[tool.hatch.build.targets.wheel.force-include]` trùng lặp trong `packages/ccba-ooxml/pyproject.toml` và bổ sung `[tool.uv] cache-keys`, xác minh non-editable wheel `122` entries / `7` templates / `42` schemas, `120 passed`, TRIHT `12/12` packages + `672 passed` root-tests, `8/8` CI PASS) cùng Walkthrough [PR #1060](https://github.com/vvChu/ccba-agent-platform/pull/1060) (`e8d3c233`); ghi nhận Mục 98 vào `session_learnings_history.md` và giữ nguyên `session_learnings.md` (`10,228 B <= 10,240 B`, `150` steps, `58` turns, `1.67M` tokens, `0` `ERROR` / `0` `TOOL_EXCEPTION`).
+
 ## [2026-12-12] [synthesize] | Tổng Kết Phiên M97 — Hardening Peer Review (PR #1056), Walkthrough (PR #1057) & Cập Nhật RULE-2.21/RULE-4.20
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
