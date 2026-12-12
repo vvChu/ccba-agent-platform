@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bổ Sung Rule Redaction Cookie SharePoint `SPOIDCRL` (`PR #1074`)
-## `feat(maskara)`: Mở Rộng Rule `sharepoint-auth-cookie` Nhận Diện & Che Giấu `SPOIDCRL` (Cùng `FedAuth`/`rtFa`)
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bảo Toàn Tier-3 Session-Sticky Affinity Khi Tier 1–2 Cooldown (`PR #1075`)
+## `fix(harness)`: Giữ Sticky Model Tier 3 Trong `apply_session_sticky_affinity` Khi Toàn Bộ Tier 1–2 Đang Cooldown
+
+> **Pull Request Đã Hợp Nhất (`2026-12-13`):**
+> - [#1075](https://github.com/vvChu/ccba-agent-platform/pull/1075) (`09a11e83`, `--squash --delete-branch` từ `33fcb95d`, branch `fix/peer-same-tier3-sticky-affinity` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (Q1–Q3 Fast-Path); `door-triage` (`PAVED_ROAD`, `cumulative_streak: 1`, `post_impl_review_required: false`); `audit_pr_comments.py --pr 1075` Exit `0` (`CodeRabbit SKIPPED`); `mypy` (`0` lỗi / `ccba-harness`); `ruff check` & `ruff format --check` (`0` lỗi); Outside Check CLI `--dry-run` 2 kịch bản (Tier 1–2 cooldown $\to$ sticky `gemini-4-hydrogen-xhigh`, gỡ cooldown `grok-4.7` $\to$ phục hồi `grok-4.7`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1075` MERGED (`09a11e83`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `17.31s`, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.33s`), Cổng 0.3 `PASS`, `pytest packages/ccba-harness/tests -k peer -q` (`215 passed`), `verify-patch --preset code --target packages/ccba-harness` (`4/4 PASS`, `18.12s`), `verify-patch --preset doc --target .md/peer_exchange/PEER_HANDSHAKE.md` (`1/1 PASS`, `52.3ms`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `compile_catalog.py --check` sau merge OK.**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1075`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Same-Tier-3 Sticky Affinity** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L475-L507) | Cập nhật `apply_session_sticky_affinity` (`647` LOC $< 650$): cho phép giữ sticky `parent_model` nhóm same-family (`gemini-*`) khi `is_same_family_model(candidates[0]) == True` (toàn bộ Tier 1–2 đang cooldown/bị lọc) và model có trong `candidates`; giữ nguyên tự phục hồi Tier 1–2 khi khả dụng và cấm sticky Tier 4 Local. | `215 passed`, `mypy`, Outside Check, `8/8` CI |
+| **Unit & CLI Dry-Run Tests** | [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py#L1255-L1308), [`test_peer_dispatch_cli.py`](../../../packages/ccba-harness/tests/test_peer_dispatch_cli.py#L652-L722) | Thêm `test_session_sticky_affinity_same_tier3_when_tier12_exhausted` (4 ca biên) và `test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery` kiểm chứng `signoff_diff --resume --dry-run`. | `verify-patch --preset code` (`4/4`) |
+| **Đồng bộ tài liệu vận hành** | [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md#L66) | Cập nhật mục `Session-Sticky Model Affinity khi --resume` làm rõ ranh giới giữ sticky Tier 3 khi Tier 1–2 cạn và tự phục hồi Tier 1–2 khi hết cooldown. | `verify-patch --preset doc` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Bổ Sung Rule Redaction Cookie SharePoint `SPOIDCRL` (`PR #1074`)
+### `feat(maskara)`: Mở Rộng Rule `sharepoint-auth-cookie` Nhận Diện & Che Giấu `SPOIDCRL` (Cùng `FedAuth`/`rtFa`)
 
 > **Pull Request Đã Hợp Nhất (`2026-12-13`):**
 > - [#1074](https://github.com/vvChu/ccba-agent-platform/pull/1074) (`7077f677`, `--squash` từ `83e0be33`, branch `feat/maskara-sharepoint-spoidcrl-cookie` đã xóa local & remote; hoàn thiện phần `SPOIDCRL` sau `FedAuth`/`rtFa` ở [PR #1062](https://github.com/vvChu/ccba-agent-platform/pull/1062) `11aeb631`)
