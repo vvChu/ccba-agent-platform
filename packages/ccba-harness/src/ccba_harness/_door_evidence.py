@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -366,3 +367,62 @@ def verify_verdict_file_freshness(
         elif rel in c_epochs and ts_epoch < c_epochs[rel]:
             return False
     return True
+
+
+_AUTH_SECURITY_TOKENS: frozenset[str] = frozenset({"auth", "authn", "oauth", "oauth2"})
+_AUTH_TEST_FILE_SUFFIXES: tuple[str, ...] = (
+    "_test.py",
+    ".tests.ps1",
+    ".test.ts",
+    ".test.tsx",
+    ".test.js",
+    ".spec.ts",
+    ".spec.tsx",
+    ".spec.js",
+)
+
+
+def matches_non_test_auth_security(norm: str) -> bool:
+    """Return True when a non-test, non-markdown path contains a delimiter-bounded auth token."""
+    norm_l = norm.strip().replace("\\", "/").lstrip("/").lower()
+    if not norm_l or norm_l.endswith(".md"):
+        return False
+    name = PurePosixPath(norm_l).name
+    if (
+        "/tests/" in f"/{norm_l}"
+        or name.startswith("test_")
+        or name.endswith(_AUTH_TEST_FILE_SUFFIXES)
+    ):
+        return False
+    tokens = {tok for tok in re.split(r"[^a-z0-9]+", norm_l) if tok}
+    return bool(tokens & _AUTH_SECURITY_TOKENS)
+
+
+def _is_valid_git_commit_ref(root_dir: Path, ref: str) -> bool:
+    """Return True when ref is safe (non-flag) and resolves to a git commit object."""
+    if not ref or ref.startswith("-"):
+        return False
+    out = _run_git_ro(
+        root_dir, ("--no-optional-locks", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    )
+    return bool(out and out.strip())
+
+
+def resolve_git_base_ref(root_dir: Path, base_ref: str | None = None) -> str | None:
+    """Resolve the target branch commit ref for mainline merge history, failing closed."""
+    if base_ref is not None:
+        cand = base_ref.strip()
+        return cand if _is_valid_git_commit_ref(root_dir, cand) else None
+    sym_raw = _run_git_ro(
+        root_dir, ("--no-optional-locks", "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    )
+    sym = sym_raw.strip() if sym_raw else ""
+    raw_cands = [*([sym] if sym else []), "origin/main", "origin/master", "main", "master", "HEAD"]
+    seen: set[str] = set()
+    for cand in raw_cands:
+        if cand in seen:
+            continue
+        seen.add(cand)
+        if _is_valid_git_commit_ref(root_dir, cand):
+            return cand
+    return None

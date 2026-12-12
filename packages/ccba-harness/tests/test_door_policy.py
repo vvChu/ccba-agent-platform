@@ -1214,3 +1214,155 @@ def test_door_evidence_fails_closed_when_git_status_errors(
     assert out["error"]["code"] == "POST_IMPL_REVIEW_MISSING"
     assert out["post_impl_review_evidence"]["valid"] is False
     assert "git status failed" in out["post_impl_review_evidence"]["reason"]
+
+
+def test_auth_security_token_boundary_and_exclusions() -> None:
+    """AUTHZ_SECURITY matches delimiter-bounded auth/authn/oauth/oauth2 while excluding docs/tests."""
+    positives = [
+        "tools/auth/graph_auth.py",
+        "tools/auth/roster_policy.py",
+        "scripts/legal/drive_auth_helper.py",
+        "scripts/check_graph_auth.py",
+        "tools/scripts/connection/check-pnp-auth-capability.ps1",
+        "oauth_client.py",
+        "authn/middleware.py",
+        "tools/oauth2/flow.py",
+        "Tools/Auth/Graph_Auth.py",
+    ]
+    for path in positives:
+        assert OneWayDoorCategory.AUTHZ_SECURITY in match_one_way_categories([path]), path
+
+    negatives = [
+        ".agents/skills/ccba-build-skill/references/skill_authoring_guide.md",
+        "tools/governance/contract_authority.py",
+        "scripts/governance/check_coauthors.py",
+        "tests/test_graph_auth.py",
+        "Tests/Test_Graph_Auth.py",
+        "DOCS/AUTH.MD",
+        "tools/auth/auth_test.py",
+        "frontend/auth.spec.ts",
+    ]
+    for path in negatives:
+        assert match_one_way_categories([path]) == [], path
+
+
+def test_tools_subpackage_granularity_and_tests_streak_isolation() -> None:
+    """tools/<subpkg> isolates domain modules and tests/ does not bleed cumulative streak."""
+    assert extract_canonical_module("tools/auth/graph_auth.py") == "tools/auth"
+    assert extract_canonical_module("tools/etl/pipeline.py") == "tools/etl"
+
+    history = [
+        RecentMergeRecord(
+            pr_number=280,
+            merged_hours_ago=2.0,
+            touched_modules=["tests", "tools/etl"],
+            door_type="PAVED_ROAD",
+            taste_holder_approved=False,
+        ),
+        RecentMergeRecord(
+            pr_number=279,
+            merged_hours_ago=4.0,
+            touched_modules=["tests", "tools/etl"],
+            door_type="PAVED_ROAD",
+            taste_holder_approved=False,
+        ),
+    ]
+    bridge_res = classify_pr_door(
+        ["tools/bridge/worker.py", "tests/test_bridge.py"],
+        logic_loc=40,
+        recent_merges=history,
+    )
+    assert bridge_res.touched_modules == ["tests", "tools/bridge"]
+    assert bridge_res.cumulative_streak == 1
+    assert bridge_res.escalated_by_streak is False
+
+    test_only = classify_pr_door(["tests/test_foo.py"], logic_loc=20, recent_merges=history)
+    assert test_only.door_type == "PAVED_ROAD"
+    assert test_only.cumulative_streak == 0
+
+
+def test_git_base_ref_isolation_fail_closed_dangling_and_merge_commit(tmp_path: Path) -> None:
+    """load_recent_merges_from_git isolates main from feature commits, fails closed, and handles --no-ff."""
+    from ccba_harness._door_evidence import resolve_git_base_ref
+
+    _init_git_repo(tmp_path)
+    _git(tmp_path, "checkout", "-B", "main")
+    (tmp_path / "tools" / "bridge").mkdir(parents=True)
+    (tmp_path / "tests").mkdir(exist_ok=True)
+    (tmp_path / "tools" / "bridge" / "worker.py").write_text("v = 1\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_worker.py").write_text("assert True\n", encoding="utf-8")
+    _git(tmp_path, "add", "tools/bridge/worker.py", "tests/test_worker.py")
+    _git(tmp_path, "commit", "-m", "feat(bridge): base worker")
+
+    # --no-ff merge commit on main emits a single mainline record with merged files
+    _git(tmp_path, "checkout", "-b", "feat/sub-merge")
+    (tmp_path / "tools" / "bridge" / "helper.py").write_text("h = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "tools/bridge/helper.py")
+    _git(tmp_path, "commit", "-m", "feat(bridge): helper")
+    _git(tmp_path, "checkout", "main")
+    _git(tmp_path, "merge", "--no-ff", "feat/sub-merge", "-m", "merge sub-merge")
+
+    # Feature branch commits must NOT self-count toward main streak
+    _git(tmp_path, "checkout", "-b", "feat/t01")
+    for idx in range(3):
+        (tmp_path / "tools" / "bridge" / "worker.py").write_text(
+            f"v = {idx + 2}\n", encoding="utf-8"
+        )
+        _git(tmp_path, "add", "tools/bridge/worker.py")
+        _git(tmp_path, "commit", "-m", f"wip: commit {idx + 1}")
+
+    main_merges = load_recent_merges_from_git(tmp_path)
+    assert len(main_merges) == 3
+    assert "tools/bridge" in main_merges[0].touched_modules
+    res = classify_pr_door(
+        ["tools/bridge/worker.py", "tests/test_worker.py"],
+        logic_loc=30,
+        recent_merges=main_merges,
+    )
+    assert (
+        res.cumulative_streak == 3
+    )  # 2 mainline commits on main + current PR (feature commits ignored)
+
+    # Explicit invalid / flag-like base_ref fails closed
+    assert resolve_git_base_ref(tmp_path, base_ref="nonexistent-ref") is None
+    assert resolve_git_base_ref(tmp_path, base_ref="--output=/tmp/evil") is None
+    assert load_recent_merges_from_git(tmp_path, base_ref="--output=/tmp/evil") == []
+
+    # Dangling origin/HEAD falls through to origin/main
+    main_sha = _git(tmp_path, "rev-parse", "main")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", main_sha)
+    _git(tmp_path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    assert resolve_git_base_ref(tmp_path) == "origin/main"
+
+
+def test_mainline_one_way_door_commit_resets_streak_without_subject_tag(tmp_path: Path) -> None:
+    """A merged ONE_WAY_DOOR commit on main resets cumulative streak even without [taste-holder]."""
+    _init_git_repo(tmp_path)
+    _git(tmp_path, "checkout", "-B", "main")
+    pkg_dir = tmp_path / "packages" / "ccba-harness" / "src" / "ccba_harness"
+    pkg_dir.mkdir(parents=True)
+
+    (pkg_dir / "verifier.py").write_text("v = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "feat: paved 1")
+
+    (pkg_dir / "auth_guard.py").write_text("g = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "feat: add auth guard (#10)")
+
+    (pkg_dir / "verifier.py").write_text("v = 2\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "feat: paved 2")
+
+    merges = load_recent_merges_from_git(tmp_path)
+    assert merges[0].door_type == "PAVED_ROAD"
+    assert merges[1].door_type == "ONE_WAY_DOOR"
+    assert merges[2].door_type == "PAVED_ROAD"
+
+    res = classify_pr_door(
+        ["packages/ccba-harness/src/ccba_harness/verifier.py"],
+        logic_loc=30,
+        recent_merges=merges,
+    )
+    assert res.cumulative_streak == 2
+    assert res.escalated_by_streak is False

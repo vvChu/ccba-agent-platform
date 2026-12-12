@@ -19,6 +19,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ._door_evidence import matches_non_test_auth_security, resolve_git_base_ref
+from ._parameter_cleanliness import _run_git_ro
+
 DoorType = Literal["TWO_WAY_DOOR", "PAVED_ROAD", "ONE_WAY_DOOR"]
 RepoVisibility = Literal["private", "public"]
 WaveMode = Literal["standalone", "mid-wave", "pre-live"]
@@ -189,8 +192,8 @@ def extract_canonical_module(file_path: str) -> str:
         return "root"
     if parts[0] == "packages" and len(parts) >= 2:
         return f"packages/{parts[1]}"
-    if parts[0] == "scripts" and len(parts) >= 3:
-        return f"scripts/{parts[1]}"
+    if parts[0] in {"scripts", "tools"} and len(parts) >= 3:
+        return f"{parts[0]}/{parts[1]}"
     if parts[0] == ".agents" and len(parts) >= 3 and parts[1] == "skills":
         return f".agents/skills/{parts[2]}"
     if len(parts) == 1:
@@ -241,6 +244,8 @@ def match_one_way_categories(
             fnmatch.fnmatchcase(norm, pat) for pat in _DEPLOYER_POSTURE_AUTHZ_PATTERNS
         ):
             matched.add(OneWayDoorCategory.AUTHZ_SECURITY)
+        if matches_non_test_auth_security(norm):
+            matched.add(OneWayDoorCategory.AUTHZ_SECURITY)
 
     if diff_text and "__all__" in diff_text:
         matched.add(OneWayDoorCategory.PUBLIC_API_SEAM)
@@ -280,7 +285,7 @@ def compute_cumulative_streak(
     Returns:
         Total streak count including the current PR (1 + matching prior consecutive merges).
     """
-    code_modules = [m for m in touched_modules if m not in {".md", "docs", "root"}]
+    code_modules = [m for m in touched_modules if m not in {".md", "docs", "root", "tests"}]
     if not code_modules:
         return 0
 
@@ -309,20 +314,30 @@ def _parse_git_log_merges(raw_output: str, now_ts: float) -> list[RecentMergeRec
     curr_approved = False
     curr_files: list[str] = []
 
+    def _flush() -> None:
+        if not curr_files:
+            return
+        mods = sorted({extract_canonical_module(f) for f in curr_files})
+        door: DoorType = (
+            "TWO_WAY_DOOR"
+            if is_two_way_door_only(curr_files)
+            else ("ONE_WAY_DOOR" if match_one_way_categories(curr_files) else "PAVED_ROAD")
+        )
+        records.append(
+            RecentMergeRecord(
+                merged_hours_ago=curr_hours,
+                touched_modules=mods,
+                door_type=door,
+                taste_holder_approved=curr_approved,
+            )
+        )
+
     for raw_line in raw_output.splitlines():
         line = raw_line.strip()
         if not line:
             continue
         if "|" in line and line.split("|", 1)[0].isdigit():
-            if curr_files:
-                mods = sorted({extract_canonical_module(f) for f in curr_files})
-                records.append(
-                    RecentMergeRecord(
-                        merged_hours_ago=curr_hours,
-                        touched_modules=mods,
-                        taste_holder_approved=curr_approved,
-                    )
-                )
+            _flush()
             ts_str, subj = line.split("|", 1)
             curr_hours = max(0.0, (now_ts - float(ts_str)) / 3600.0)
             curr_approved = "[taste-holder]" in subj.lower() or "approved-by:" in subj.lower()
@@ -330,42 +345,43 @@ def _parse_git_log_merges(raw_output: str, now_ts: float) -> list[RecentMergeRec
         else:
             curr_files.append(line)
 
-    if curr_files:
-        mods = sorted({extract_canonical_module(f) for f in curr_files})
-        records.append(
-            RecentMergeRecord(
-                merged_hours_ago=curr_hours,
-                touched_modules=mods,
-                taste_holder_approved=curr_approved,
-            )
-        )
+    _flush()
     return records
 
 
-def load_recent_merges_from_git(root_dir: Path, limit: int = 20) -> list[RecentMergeRecord]:
-    """Loads recent commit records from local git history as an offline-safe fallback.
+def load_recent_merges_from_git(
+    root_dir: Path, limit: int = 20, base_ref: str | None = None
+) -> list[RecentMergeRecord]:
+    """Loads recent mainline commit records from local git history as an offline-safe fallback.
 
     Args:
         root_dir: Repository root directory.
         limit: Maximum number of recent mainline commits to inspect.
+        base_ref: Optional explicit git ref; fails closed to [] when invalid.
 
     Returns:
         List of RecentMergeRecord instances ordered newest-first.
     """
-    try:
-        res = subprocess.run(
-            ["git", "log", f"-n{limit}", "--format=%ct|%s", "--name-only"],
-            cwd=root_dir,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if res.returncode != 0 or not res.stdout.strip():
-            return []
-    except Exception:
+    target_ref = resolve_git_base_ref(root_dir, base_ref=base_ref)
+    if target_ref is None:
         return []
-    return _parse_git_log_merges(res.stdout, time.time())
+    raw = _run_git_ro(
+        root_dir,
+        (
+            "--no-optional-locks",
+            "log",
+            "--first-parent",
+            "-m",
+            f"-n{limit}",
+            "--format=%ct|%s",
+            "--name-only",
+            target_ref,
+            "--",
+        ),
+    )
+    if raw is None or not raw.strip():
+        return []
+    return _parse_git_log_merges(raw, time.time())
 
 
 def classify_pr_door(
