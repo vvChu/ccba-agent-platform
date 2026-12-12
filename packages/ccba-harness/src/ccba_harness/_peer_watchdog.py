@@ -38,6 +38,8 @@ from ._peer_profiles import (
 )
 from ._peer_progress import (  # noqa: F401
     PeerProgressTracker,
+    is_peer_shutdown_requested,
+    wait_peer_shutdown,
 )
 from ._peer_progress import (
     _parse_event_timestamp as _parse_event_timestamp,
@@ -346,6 +348,7 @@ def _recover_verdict_from_chat_history(
 
 
 STUCK_QUOTA_RETRY_AGE_SECONDS = 15.0
+_STREAM_STATES = ("phase_changed:streaming_text", "phase_changed:streaming_reasoning")
 
 
 def _should_abort_liveness_state(
@@ -394,9 +397,11 @@ def _poll_grok_process_with_watchdog(
 ) -> tuple[str, bool]:
     """Polls Grok CLI subprocess with liveness-aware grace window, progress, and stall fail-fast."""
     deadline, grace_granted = start_time + timeout, False
-    stream_states = ("phase_changed:streaming_text", "phase_changed:streaming_reasoning")
     tracker = PeerProgressTracker(session_id, candidate_model, start_time)
     while True:
+        if is_peer_shutdown_requested():
+            _terminate_proc_tree(proc, grace_timeout=0.5)
+            return "", False
         if proc.poll() is not None:
             return _read_finished_proc_stdout(proc, temp_out), True
         if output_file.exists() and output_file.stat().st_mtime >= start_time:
@@ -420,7 +425,7 @@ def _poll_grok_process_with_watchdog(
         if time.time() >= deadline:
             if (
                 not grace_granted
-                and last_state in stream_states
+                and last_state in _STREAM_STATES
                 and age_s is not None
                 and age_s < 5.0
             ):
@@ -428,7 +433,7 @@ def _poll_grok_process_with_watchdog(
             else:
                 _terminate_proc_tree(proc)
                 return "", False
-        time.sleep(1.0)
+        wait_peer_shutdown(1.0)
 
 
 def _resolve_target_models(
