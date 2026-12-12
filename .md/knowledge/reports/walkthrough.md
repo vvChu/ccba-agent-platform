@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Đồng Bộ Trạng Thái Decision Ledgers Đã Hoàn Tất (`PR #1053`)
-## `docs(knowledge)`: Đóng Trạng Thái Stale Cho Decision Ledgers `2026-11-30` & `2026-11-24` + Đồng Bộ `index.md`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hardening Cơ Chế Peer Review & Post-Impl Door-Triage (`PR #1056`)
+## `feat(harness)`: Chống Stale Verdict By-Pass (`A2`), Profile-Scoped Refusal Guard (`C1`) & Cảnh Báo Timestamp Tương Lai (`B1`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-12`):**
+> - [#1056](https://github.com/vvChu/ccba-agent-platform/pull/1056) (`740c8cd9`, `--squash --delete-branch` từ `ca353089` + `7a25eea0`, branch `feat/peer-review-hardening` đã xóa, `Peer-Reviewed-By: claude-opus-5-5-high session=d065956c-8c90-4b88-bc84-789dab169bca`)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q4`, Scope `A2 + C1 + B1`); Peer Plan Audit 3 vòng (`gemini-4-carbon-high`, Pass 3 `a371afc2` **`APPROVE_PLAN`**, `0` blocking); Post-Impl cross-family `code_review` + `signoff_diff` 3 vòng (`claude-opus-5-5-high`, Pass 3 `d065956c-8c90-4b88-bc84-789dab169bca` **`APPROVE`**, `0` blocking); `door-triage --enforce-tradeoff-card --require-post-impl-review` (`ONE_WAY_DOOR`, `Tradeoff Card` & `post_impl_review_evidence` hợp lệ); `audit_pr_comments.py --pr 1056` Exit `0` (`CodeRabbit SKIPPED`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1056` MERGED (`740c8cd9`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.33s`), Cổng 0.3 `PASS`, `verify-patch --preset ci` (`7/7`), `run_verify_harness.py` (`8/8`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 3dabd98d^{commit} HEAD` = `0`, `test_verification_harness_dogfood.py` `20 passed in 0.50s`, `compile_catalog.py --check` OK).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1056`
+
+| Nhóm | Thành Phần Trọng Tâm | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **A2 — Post-Impl Freshness & SHA-256 Binding** | [`_door_evidence.py`](../../../packages/ccba-harness/src/ccba_harness/_door_evidence.py), [`door_policy.py`](../../../packages/ccba-harness/src/ccba_harness/door_policy.py), [`architecture.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py), [`_peer_models.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_models.py), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py), [`test_door_policy.py`](../../../packages/ccba-harness/tests/test_door_policy.py), [`test_agent_envelope.py`](../../../packages/ccba-harness/tests/test_agent_envelope.py) | Gắn `reviewed_files_sha256` trên `PeerVerdictBlock`/`PeerConsensusReport` (`extra="ignore"`, bảo toàn `PeerVerdictTelemetry` `extra="forbid"`, phân biệt `{}` vs `None`, sentinel `__DELETED__`); fail-closed freshness trên git (`--untracked-files=all`, porcelain `-z` cho `R`/`C`, `dirty_mtimes`, `clean_commit_epochs` kể cả với `--since-ref`, fail-closed khi `git status` lỗi). | `test_door_policy.py`, `test_agent_envelope.py`, outside check trên Spoke |
+| **C1 — Profile-Scoped Refusal Guard** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [`_peer_failover_signals.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py), [`cli/commands/peer.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer.py), [`test_peer_dedup_and_refusal.py`](../../../packages/ccba-harness/tests/test_peer_dedup_and_refusal.py), [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py) | Cô lập refusal strikes & cooldowns theo `<model>::<canonical_profile>` để `audit_plan` không xóa nhầm strike của `code_review`; giữ cooldown `QUOTA_EXHAUSTED` ở mức toàn cục theo `max(expires_at)` và nối dây `--dry-run`. | `test_peer_dedup_and_refusal.py`, `test_peer_failover.py` |
+| **B1 — Future Timestamp & Docs** | [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py), [`PEER_HANDSHAKE.md`](../../peer_exchange/PEER_HANDSHAKE.md), [`execution_coordination_guardrails.md`](../../../docs/rules/execution_coordination_guardrails.md), [`verify-ccba-harness/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L19-L62) | Phát `[WARN-PROMPT-FUTURE-TIMESTAMP]` khi timestamp prompt vượt >60s trên live dispatch & `--dry-run` (tương thích Python 3.10 `Z`/`z`); cập nhật hướng dẫn thứ tự gate/triage tag và đồng bộ `verify-ccba-harness v1.0.8` (`sync_commit: 3dabd98d` + `covered_sha256`). | `validate_docs.py`, `run_verify_harness.py` (`8/8`), `8/8` CI |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Đồng Bộ Trạng Thái Decision Ledgers Đã Hoàn Tất (`PR #1053`)
+### `docs(knowledge)`: Đóng Trạng Thái Stale Cho Decision Ledgers `2026-11-30` & `2026-11-24` + Đồng Bộ `index.md`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-11`):**
 > - [#1053](https://github.com/vvChu/ccba-agent-platform/pull/1053) (`b4776d59`, `--squash --delete-branch` từ commit `c0cadd55`, branch `docs/close-stale-decision-ledgers` đã xóa)
