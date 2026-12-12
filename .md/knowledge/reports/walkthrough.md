@@ -1,5 +1,25 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Lan Truyền `SIGTERM` (`COND-05`), Tách Helper `peer.py` & Đồng Bộ Guardrails (`PR #1069`)
-## `fix(harness)`: Lan Truyền `SIGTERM` Xuống Nhóm `grok` Con, Giải Phóng LOC `peer.py` & Đồng Bộ `execution_coordination_guardrails.md`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Làm Rõ Điều Kiện Reload MCP `peer-mcp` (`PR #1072`)
+## `docs(peer)`: Làm Rõ Yêu Cầu Reload/Restart MCP Khi Sửa `peer_mcp.py` & Helper Import Trực Tiếp
+
+> **Pull Request Đã Hợp Nhất (`2026-12-12`):**
+> - [#1072](https://github.com/vvChu/ccba-agent-platform/pull/1072) (`fbbc9dfb`, `--squash --delete-branch` từ `3d0b0c5d`, branch `docs/clarify-peer-mcp-restart-note` đã xóa)
+>
+> **Hồ Sơ Kiểm Toán:** `door-triage` (`TWO_WAY_DOOR`, `0` logic LOC); Live MCP `audit_direct` (`ccba-peer` `PID 641616`, session `ffcf7b0a-0590-4ec1-abfc-03faf86d3b08`, **`APPROVE`**, `risk_score: 1`, `blocking: 0`, `gemini-4-neon-xhigh`, `$0.0343`, `36.18s`, `6` dòng `[mcp:peer_dispatch]` ghi nhận thực tế trong `live_progress.log` và biên bản `grok_smoke_peer_mcp_reload.md`); `audit_pr_comments.py --pr 1072` Exit `0` (`CodeRabbit SKIPPED`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1072` MERGED (`fbbc9dfb`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `17.56s`, `root-tests`: `672 passed, 1 skipped, 10 deselected in 32.32s`), Cổng 0.3 `PASS`, `verify-patch --preset doc --target .md/peer_exchange/PEER_HANDSHAKE.md` (`1/1 PASS`, `38.5ms`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `compile_catalog.py --check` sau merge OK.**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1072`
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Cập nhật ghi chú reload MCP** | [`PEER_HANDSHAKE.md`](../../../.md/peer_exchange/PEER_HANDSHAKE.md#L68) | Làm rõ ranh giới hai tiến trình của `ccba-harness peer-mcp`: subprocess `python -m ccba_harness peer-*` tự nạp mã mới trên đĩa theo từng lệnh gọi, còn việc reload/restart MCP server là bắt buộc khi đổi tool schema **hoặc** sửa mã tiến trình cha `peer_mcp.py` (và các helper nó import trực tiếp như `_peer_progress.py` / `_peer_sync.py`). | `verify-patch`, live MCP `audit_direct`, `8/8` CI |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Lan Truyền `SIGTERM` (`COND-05`), Tách Helper `peer.py` & Đồng Bộ Guardrails (`PR #1069`)
+### `fix(harness)`: Lan Truyền `SIGTERM` Xuống Nhóm `grok` Con, Giải Phóng LOC `peer.py` & Đồng Bộ `execution_coordination_guardrails.md`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-12`):**
 > - [#1069](https://github.com/vvChu/ccba-agent-platform/pull/1069) (`7e4b8cd8`, `--squash --delete-branch` từ `958f7619`, branch `fix/hub-debt-cond05-sigterm-guardrails-sync` đã xóa)
