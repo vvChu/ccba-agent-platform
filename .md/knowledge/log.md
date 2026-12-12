@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M97 — Hardening Peer Review (PR #1056), Walkthrough (PR #1057) & Cập Nhật RULE-2.21/RULE-4.20
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
+- **Summary**: Hợp nhất [PR #1056](https://github.com/vvChu/ccba-agent-platform/pull/1056) (`740c8cd9`, hardening `door_policy`/`_door_evidence` `reviewed_files_sha256` + fail-closed git freshness `A2`, profile-scoped refusal guard `C1`, future timestamp warning `B1`, và đồng bộ `verify-ccba-harness v1.0.8`) cùng Walkthrough [PR #1057](https://github.com/vvChu/ccba-agent-platform/pull/1057) (`d37fda3e`); cập nhật `RULE-2.21` & `RULE-4.20` trong `session_learnings.md` và ghi nhận Mục 97 vào `session_learnings_history.md` (`640` steps, `200` turns, `29.11M` tokens, `3` `ERROR` / `0` `CLEARED`, `1` `TOOL_EXCEPTION` `--dry-run`).
+
 ## [2026-12-12] [synthesize] | Tổng Kết Phiên M96 — Đối Soát #910/#842, Đóng Sổ Stale (PR #1053) & Walkthrough (PR #1054)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [index.md](index.md), [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md](decisions/2026-11-30_skill_usage_effectiveness_and_telemetry_hardening_grilling_resolution.md), [decisions/2026-11-24_peer_collaboration_v26_grilling_resolution.md](decisions/2026-11-24_peer_collaboration_v26_grilling_resolution.md)
