@@ -283,3 +283,48 @@ def test_env_secret_empty_newline_and_angle_placeholders(scanner: MaskaraScanner
     assert len(scanner.scan_text(real_like)) >= 1
     wrapped_real = "API_" + "KEY=<real987654321secret>"
     assert len(scanner.scan_text(wrapped_real)) >= 1
+
+
+def test_sharepoint_auth_cookie_detection_and_redaction(scanner: MaskaraScanner) -> None:
+    """Detect and redact FedAuth/rtFa cookies across headers, JSON, YAML, and storageState."""
+    from ccba_maskara import redact_secrets_and_pii
+
+    fed_val = "".join(["77u/", "PD94bWwgdmVyc2lvbj0iMS4wIi", "A9PT0="])
+    rt_val = "".join(["rtFaVal9876543210", "%2F", "abc%2Bxyz%3D"])
+    cookie_hdr = "Cookie: Fed" + "Auth=" + fed_val + "; rt" + "Fa=" + rt_val
+    set_cookie = "Set-Cookie: rt" + "Fa=" + rt_val + "; Path=/; HttpOnly"
+    yaml_cfg = 'auth:\n  "Fed' + 'Auth": "' + fed_val + '"\n  rt' + "Fa: " + rt_val
+    state_1l = '{"name": "Fed' + 'Auth", "value": "' + fed_val + '"}'
+    state_ml = '{"name": "rt' + 'Fa",\n  "value": "' + rt_val + '"}'
+
+    for sample in (cookie_hdr, set_cookie, yaml_cfg, state_1l, state_ml):
+        findings = scanner.scan_text(sample)
+        assert findings and all(f["rule_id"] == "sharepoint-auth-cookie" for f in findings)
+        redacted = scanner.redact_text(sample)
+        assert fed_val not in redacted and rt_val not in redacted
+        assert scanner.scan_text(redacted) == []
+
+    assert "Fed" + "Auth=[MASKARA_REDACTED:sharepoint-auth-cookie]" in redact_secrets_and_pii(
+        cookie_hdr, dialect="maskara"
+    )
+    assert "rt" + "Fa=[SECRET_REDACTED]" in redact_secrets_and_pii(
+        cookie_hdr, dialect="bracket_suffix"
+    )
+    assert "Fed" + "Auth=[REDACTED_SECRET]" in redact_secrets_and_pii(
+        cookie_hdr, dialect="bracket_prefix"
+    )
+
+
+def test_sharepoint_auth_cookie_safe_and_prose_exclusions(scanner: MaskaraScanner) -> None:
+    """Exclude prose mentions, truncated ellipsis, short values, templates, and placeholders."""
+    safe_cases = [
+        "Use browser cookie Fed" + "Auth and rt" + "Fa only in read-only probe.",
+        "Header sample: Fed" + "Auth=..., rt" + "Fa=...",
+        "Short value: Fed" + "Auth=short12345",
+        "Template: rt" + 'Fa="${RTFA_COOKIE}"',
+        "Fed" + "Auth=your_fedauth_cookie_here",
+        "rt" + "Fa=placeholder_cookie_value",
+        "Fed" + "Auth=mock_fedauth_token_12345",
+    ]
+    for case in safe_cases:
+        assert scanner.scan_text(case) == [], f"Unexpected alert on: {case}"
