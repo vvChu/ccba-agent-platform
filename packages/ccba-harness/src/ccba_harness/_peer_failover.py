@@ -481,15 +481,22 @@ def apply_session_sticky_affinity(
     emit_log: bool = False,
     cwd: Path | None = None,
 ) -> tuple[list[str], str | None]:
-    """Promote cross-family Tier 1-2 parent session model to the front of candidates on resume."""
+    """Promote parent model on resume (Tier 1-2 always; Tier 3 only when Tier 1-2 unavailable)."""
     sid = str(resume_session_id or "").strip()
     if explicit_model or not sid or len(candidates) <= 1:
         return list(candidates), None
     parent_model = resolve_parent_session_model(sid, session_root=session_root, cwd=cwd)
-    if not parent_model or is_same_family_model(parent_model) or is_local_model(parent_model):
+    if not parent_model or is_local_model(parent_model):
+        return list(candidates), None
+    allow_same_family = is_same_family_model(candidates[0])
+    if is_same_family_model(parent_model) and not allow_same_family:
         return list(candidates), None
     matched = _match_sticky_candidate(parent_model, candidates)
-    if not matched or is_same_family_model(matched) or is_local_model(matched):
+    if (
+        not matched
+        or is_local_model(matched)
+        or (is_same_family_model(matched) and not allow_same_family)
+    ):
         return list(candidates), None
     if matched == candidates[0]:
         return list(candidates), None
