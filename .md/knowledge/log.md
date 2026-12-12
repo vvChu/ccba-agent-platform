@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M101 — Tối Ưu Peer Review (PR #1067) & Cập Nhật RULE-4.20/RULE-2.20
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_peer_progress.py](../../packages/ccba-harness/src/ccba_harness/_peer_progress.py), [../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py](../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py)
+- **Summary**: Hợp nhất [PR #1067](https://github.com/vvChu/ccba-agent-platform/pull/1067) (`8f122102`, `+1195/-160` LOC across 15 files, `207 passed`, `peer-gate 8/8`, `OC1`–`OC3` PASS, `8/8` CI PASS, TRIHT `12/12` targets + `672 passed` root-tests): Strike-1 `1800s` global `<model>` refusal cooldown (`_peer_refusal_guard.py`), workspace-relative confinement + `tool_cap=15` + `[WARN-WORKSPACE-ESCAPE]`, `signoff_diff` `max_turns=4` giữ read-only `tools` bảo toàn KV-cache + `[SIGNOFF BUDGET]` + `[WARN-FORK-CHAIN-BLOAT]`, và 3 kênh live progress (`_peer_progress.py`, `notifications/progress`, XDG `live_progress.log` `created`-only `0700`). Cập nhật `RULE-2.20` & `RULE-4.20` trong `session_learnings.md` (`10,228 B <= 10,240 B`), ghi Mục 101 vào `session_learnings_history.md` (`427` steps, `141` turns, `14,286,070` tokens, `1` `ERROR` / `0` `CLEARED`, `1` `TOOL_EXCEPTION`), và ghi nhận 2 follow-up (`docs/rules/execution_coordination_guardrails.md` sync + deferred `COND-05` `SIGTERM` child `grok`).
+
 ## [2026-12-12] [synthesize] | Tổng Kết Phiên M100 — Kiểm Toán Peer Review (df65fe9f) & Hardening Door-Triage (PR #1065)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [../../packages/ccba-harness/src/ccba_harness/_door_evidence.py](../../packages/ccba-harness/src/ccba_harness/_door_evidence.py), [../../packages/ccba-harness/src/ccba_harness/door_policy.py](../../packages/ccba-harness/src/ccba_harness/door_policy.py)
