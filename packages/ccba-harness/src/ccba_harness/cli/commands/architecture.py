@@ -111,10 +111,10 @@ def _resolve_triage_post_impl(
     root_p: Path,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     """Evaluates Post-Impl review policy and optional local pre-live evidence."""
+    from ccba_harness._door_evidence import resolve_changed_files_freshness
     from ccba_harness.door_policy import (
         evaluate_post_impl_review_policy,
         resolve_repo_visibility,
-        resolve_since_ref_epoch,
         verify_post_impl_review_evidence,
     )
 
@@ -129,23 +129,29 @@ def _resolve_triage_post_impl(
     )
     evidence: dict[str, Any] | None = None
     if args.require_post_impl_review and post_req:
-        since_epoch: float | None = None
-        if args.since_ref:
-            since_epoch = resolve_since_ref_epoch(root_p, args.since_ref)
-            if since_epoch is None:
-                evidence = {
-                    "valid": False,
-                    "reason": f"Invalid --since-ref '{args.since_ref}'",
-                    "matched_file": None,
-                    "session_id": None,
-                }
-        if evidence is None:
+        since_epoch, target_hashes, dirty_mtimes, clean_epochs, err_reason = (
+            resolve_changed_files_freshness(root_p, args.files or [], since_ref=args.since_ref)
+        )
+        if err_reason is not None:
+            evidence = {
+                "valid": False,
+                "reason": err_reason,
+                "matched_file": None,
+                "session_id": None,
+            }
+        else:
             pe_dir = (
                 Path(args.peer_exchange_dir).resolve()
                 if args.peer_exchange_dir
                 else (root_p / ".md" / "peer_exchange")
             )
-            evidence = verify_post_impl_review_evidence(pe_dir, since_epoch=since_epoch)
+            evidence = verify_post_impl_review_evidence(
+                pe_dir,
+                since_epoch=since_epoch,
+                target_files_sha256=target_hashes,
+                dirty_mtimes=dirty_mtimes,
+                clean_commit_epochs=clean_epochs,
+            )
     return post_req, rec_prof, evidence
 
 

@@ -163,6 +163,7 @@ def _resolve_dry_run_chain_and_lines(
     explicit_model: bool,
     eff_resume: str | None,
     cwd: Path | None = None,
+    profile: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """Resolve effective dry-run candidate chain (size-guard, cooldown, sticky) and diagnostic lines."""
     from ccba_harness._peer_failover import (
@@ -170,6 +171,10 @@ def _resolve_dry_run_chain_and_lines(
         apply_session_sticky_affinity,
         is_cooldown_ignored,
         load_active_cooldowns,
+    )
+    from ccba_harness._peer_refusal_guard import (
+        format_dry_run_diag_lines,
+        resolve_candidate_cooldown,
     )
 
     p_bytes = len(content.encode("utf-8")) if content else None
@@ -182,26 +187,20 @@ def _resolve_dry_run_chain_and_lines(
     )
     dropped = [m for m in models if m not in sized]
     cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
-    active_cd = [(m, cooldowns[m]) for m in sized if m in cooldowns]
-    effective = [m for m in sized if m not in cooldowns] or sized
+    active_cd: list[tuple[str, dict[str, Any], str]] = []
+    effective: list[str] = []
+    for m in sized:
+        rec, matched_key = resolve_candidate_cooldown(cooldowns, m, profile)
+        if rec is not None and matched_key is not None:
+            active_cd.append((m, rec, matched_key))
+        else:
+            effective.append(m)
     effective, sticky_model = apply_session_sticky_affinity(
-        effective, eff_resume, explicit_model=explicit_model, emit_log=False, cwd=cwd
+        effective or sized, eff_resume, explicit_model=explicit_model, emit_log=False, cwd=cwd
     )
-    if not dropped and not active_cd and not sticky_model:
-        return effective, []
-    lines: list[str] = []
-    if dropped:
-        lines.append(f"[DRY-RUN] Size-Guard Dropped: {', '.join(dropped)}")
-    if active_cd:
-        now = time.time()
-        cd_str = ", ".join(
-            f"{m} ({max(0, int(float(rec.get('expires_at', 0.0)) - now))}s)" for m, rec in active_cd
-        )
-        suffix = " [FAIL-OPEN]" if len(active_cd) == len(sized) else ""
-        lines.append(f"[DRY-RUN] Active Cooldowns: {cd_str}{suffix}")
-    if sticky_model:
-        lines.append(f"[DRY-RUN] Session-Sticky: {sticky_model} (resumed {(eff_resume or '')[:8]})")
-    lines.append(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
+    lines = format_dry_run_diag_lines(
+        dropped, active_cd, len(sized), sticky_model, effective, eff_resume, profile
+    )
     return effective, lines
 
 
@@ -240,9 +239,12 @@ def _print_dispatch_dry_run(
     """Resolves profile options via shared peer helpers and prints dry-run summary."""
     from ccba_harness import peer as _peer
     from ccba_harness._peer_failover import _check_signoff_triage_tags
+    from ccba_harness._peer_failover_signals import strip_internal_grok_opts
+    from ccba_harness._peer_refusal_guard import warn_future_envelope_timestamp
 
     content, _ = _peer.safe_read_and_hash(prompt_path)
     envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
+    warn_future_envelope_timestamp(prompt_path, envelope)
     active_profile = args.profile or (envelope.profile if envelope else None)
     eff_prof = str(active_profile or "").strip() or None
     spec = _peer.PROFILE_SPECS.get(str(active_profile), _peer.DEFAULT_GROK_SPEC)
@@ -258,20 +260,20 @@ def _print_dispatch_dry_run(
         prompt_path,
         effective_profile=active_profile,
     )
-    _check_signoff_triage_tags(prompt_path, content or "", eff_prof, opts.get("resume_session_id"))
-    effective, filter_lines = _resolve_dry_run_chain_and_lines(
-        models, content, bool(args.model), opts.get("resume_session_id"), cwd=workspace_root
+    eff_res = opts.get("resume_session_id")
+    _check_signoff_triage_tags(prompt_path, content or "", eff_prof, eff_res)
+    effective, flines = _resolve_dry_run_chain_and_lines(
+        models, content, bool(args.model), eff_res, cwd=workspace_root, profile=eff_prof
     )
     model = effective[0] if effective else models[0]
-    cmd_kw = {k: v for k, v in opts.items() if k != "timeout"}
     cmd = _peer.build_grok_cmd(
-        prompt_path=prompt_path, model=model, worktree=args.worktree, **cmd_kw
+        prompt_path, model, worktree=args.worktree, **strip_internal_grok_opts(opts)
     )
     out_arg = getattr(args, "output_file", None)
     out_name = Path(envelope.output_path).name if envelope and envelope.output_path else "stdout"
     out_p = output_path or (Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name))
     return _emit_dispatch_dry_run_lines(
-        active_profile, model, models, filter_lines, opts["max_turns"], out_p, workspace_root, cmd
+        active_profile, model, models, flines, opts["max_turns"], out_p, workspace_root, cmd
     )
 
 
@@ -480,14 +482,15 @@ def _print_co_review_dry_run(
 ) -> int:
     """Prints planned co-review execution summary for --dry-run."""
     from ccba_harness import peer as _peer
+    from ccba_harness._peer_refusal_guard import refusal_scope_key, warn_future_envelope_timestamp
     from ccba_harness._peer_telemetry import _OPT_OUT_RESUME_TOKENS
 
     content, _ = _peer.safe_read_and_hash(prompt_path)
     envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
-    req_id = envelope.request_id if envelope else "unknown"
+    warn_future_envelope_timestamp(prompt_path, envelope)
     raw_res = str(envelope.resume_session_id or "").strip() if envelope else ""
     eff_resume = None if (not raw_res or raw_res.lower() in _OPT_OUT_RESUME_TOKENS) else raw_res
-    print(f"[DRY-RUN] Request ID: {req_id}")
+    print(f"[DRY-RUN] Request ID: {envelope.request_id if envelope else 'unknown'}")
     print(f"[DRY-RUN] Profiles: {', '.join(args.profiles)}")
     diag_lines: list[str] = []
     chain_lines: list[str] = []
@@ -495,22 +498,27 @@ def _print_co_review_dry_run(
         spec = _peer.PROFILE_SPECS.get(p, _peer.DEFAULT_GROK_SPEC)
         models = _peer._resolve_target_models(None, None, spec)
         effective, flines = _resolve_dry_run_chain_and_lines(
-            models, content, False, eff_resume, cwd=workspace_root
+            models, content, False, eff_resume, cwd=workspace_root, profile=p
         )
         model = effective[0] if effective else models[0]
         timeout = args.timeout if args.timeout is not None else spec.get("timeout", 180.0)
         print(f"  - Profile: {p:12s} | Model: {model:20s} | Timeout: {timeout}s")
+        canon_p = refusal_scope_key("x", p).split("::", 1)[-1]
         for ln in flines:
             if ln.startswith("[DRY-RUN] Effective Chain: "):
                 chain_lines.append(ln.replace("Effective Chain:", f"Effective Chain ({p}):", 1))
+            elif ln.startswith("[DRY-RUN] Active Cooldowns: ") and f"[{canon_p}]" in ln:
+                diag_lines.append(ln.replace("Active Cooldowns:", f"Active Cooldowns ({p}):", 1))
             elif ln not in diag_lines:
                 diag_lines.append(ln)
     for ln in (*diag_lines, *chain_lines):
         print(ln)
-    default_out = (
-        prompt_path.parent / f"grok_consensus_{prompt_path.stem.replace('prompt_', '')}.md"
+    stem = prompt_path.stem.replace("prompt_", "")
+    out_target = output_path or (
+        Path(args.output_file)
+        if args.output_file
+        else (prompt_path.parent / f"grok_consensus_{stem}.md")
     )
-    out_target = output_path or (Path(args.output_file) if args.output_file else default_out)
     print(f"[DRY-RUN] Working Dir: {workspace_root or Path.cwd()}")
     print(f"[DRY-RUN] Consensus Output: {out_target}")
     return 0

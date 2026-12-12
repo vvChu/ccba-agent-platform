@@ -57,6 +57,23 @@ def _merge_profile_conditions(
     return consolidated
 
 
+def _intersect_reviewed_files_sha256(
+    comp_profiles: list[str],
+    verdicts: dict[str, PeerVerdictBlock],
+) -> dict[str, str] | None:
+    """Intersect non-None reviewed_files_sha256 maps across completed profiles (preserving `{}`)."""
+    if not comp_profiles:
+        return None
+    maps = [verdicts[p].reviewed_files_sha256 for p in comp_profiles]
+    if any(m is None for m in maps):
+        return None
+    common = dict(maps[0] or {})
+    for m in maps[1:]:
+        assert m is not None
+        common = {k: v for k, v in common.items() if m.get(k) == v}
+    return common
+
+
 def _consolidate_peer_conditions(
     comp_profiles: list[str],
     failed_profiles: list[str],
@@ -208,6 +225,7 @@ def synthesize_verdicts(
         failed_profiles=failed,
         individual_verdicts=verdicts,
         conditions=conds,
+        reviewed_files_sha256=_intersect_reviewed_files_sha256(comp, verdicts),
         combined_telemetry=_consolidate_peer_telemetry(comp, verdicts, duration_seconds),
     )
 
@@ -225,6 +243,8 @@ def render_consensus_report_markdown(report: PeerConsensusReport) -> str:
         "failed_profiles": report.failed_profiles,
         "conditions": [c.model_dump(exclude_none=True) for c in report.conditions],
     }
+    if report.reviewed_files_sha256 is not None:
+        fm_payload["reviewed_files_sha256"] = report.reviewed_files_sha256
     if report.combined_telemetry:
         fm_payload["telemetry"] = report.combined_telemetry.model_dump(exclude_none=True)
     header = f"---\n{yaml.dump(fm_payload, sort_keys=False, allow_unicode=True)}---\n"

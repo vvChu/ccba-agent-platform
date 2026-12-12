@@ -1,0 +1,368 @@
+"""_door_evidence.py - File-level SHA-256 snapshot and git freshness checks for Post-Impl review."""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from ._parameter_cleanliness import _run_git_ro
+
+DELETED_FILE_SENTINEL = "__DELETED__"
+MAX_REVIEWED_FILES_SNAPSHOT = 64
+MAX_HASHED_FILE_BYTES = 16 * 1024 * 1024
+_POST_IMPL_SNAPSHOT_PROFILES: frozenset[str] = frozenset({"code_review", "arch_audit"})
+
+
+def _normalize_safe_rel_path(root_dir: Path, raw: str) -> str | None:
+    """Normalize a repo-relative path to POSIX form, rejecting escapes outside root_dir."""
+    cleaned = str(raw or "").strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or cleaned == "." or cleaned.startswith("/"):
+        return None
+    if len(cleaned) >= 2 and cleaned[1] == ":" and cleaned[0].isalpha():
+        return None
+    posix = PurePosixPath(cleaned)
+    if ".." in posix.parts:
+        return None
+    rel = posix.as_posix()
+    try:
+        root_res = root_dir.resolve()
+        full = root_dir / rel
+        if (full.exists() or full.is_symlink()) and not full.resolve().is_relative_to(root_res):
+            return None
+    except OSError:
+        return None
+    return rel
+
+
+def _is_peer_exchange_artifact(rel: str) -> bool:
+    """Return True when rel points inside .md/peer_exchange."""
+    return rel == ".md/peer_exchange" or rel.startswith(".md/peer_exchange/")
+
+
+def _is_git_work_tree(root_dir: Path) -> bool:
+    """Return True when root_dir resides inside a git working tree."""
+    out = _run_git_ro(root_dir, ("--no-optional-locks", "rev-parse", "--is-inside-work-tree"))
+    return out is not None and out.strip().lower() == "true"
+
+
+def _parse_porcelain_z(root_dir: Path, raw_z: str) -> tuple[set[str], set[str]]:
+    """Parse `git status --porcelain -z` into (dirty_paths, dirty_deleted_paths)."""
+    dirty: set[str] = set()
+    deleted: set[str] = set()
+    tokens = raw_z.split("\x00")
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if len(tok) < 4:
+            i += 1
+            continue
+        xy, path_str = tok[:2], tok[3:]
+        rel = _normalize_safe_rel_path(root_dir, path_str)
+        if "R" in xy or "C" in xy:
+            orig_raw = tokens[i + 1] if i + 1 < len(tokens) else ""
+            i += 2
+            if rel:
+                dirty.add(rel)
+                if "D" in xy and not (root_dir / rel).is_file():
+                    deleted.add(rel)
+            orig_rel = _normalize_safe_rel_path(root_dir, orig_raw)
+            if "R" in xy and orig_rel and not (root_dir / orig_rel).is_file():
+                dirty.add(orig_rel)
+                deleted.add(orig_rel)
+        else:
+            i += 1
+            if rel:
+                dirty.add(rel)
+                if "D" in xy and not (root_dir / rel).is_file():
+                    deleted.add(rel)
+    return dirty, deleted
+
+
+def _sha256_file_bounded(path: Path) -> tuple[str | None, bool]:
+    """Hash a file in 64 KiB chunks; returns `(digest, exceeded_limit)`."""
+    try:
+        if path.stat().st_size > MAX_HASHED_FILE_BYTES:
+            return None, True
+        hasher = hashlib.sha256()
+        with path.open("rb") as fh:
+            while chunk := fh.read(65_536):
+                hasher.update(chunk)
+        return hasher.hexdigest(), False
+    except OSError:
+        return None, False
+
+
+def _git_last_commit_epoch(root_dir: Path, rel_path: str) -> float | None:
+    """Return the latest committer Unix epoch touching rel_path, or None if untracked/absent."""
+    out = _run_git_ro(
+        root_dir, ("--no-optional-locks", "log", "-1", "--format=%ct", "--", rel_path)
+    )
+    if out is None or not out.strip():
+        return None
+    try:
+        return float(out.strip())
+    except ValueError:
+        return None
+
+
+def _git_path_in_history_or_index(root_dir: Path, rel_path: str) -> bool:
+    """Return True if rel_path exists in the git index or commit history."""
+    if _run_git_ro(
+        root_dir, ("--no-optional-locks", "ls-files", "--error-unmatch", "--", rel_path)
+    ):
+        return True
+    return _git_last_commit_epoch(root_dir, rel_path) is not None
+
+
+def _parse_diff_name_status_z(root_dir: Path, raw_z: str) -> tuple[set[str], set[str]]:
+    """Parse `git diff --name-status -z` output into (changed_paths, deleted_paths)."""
+    changed: set[str] = set()
+    deleted: set[str] = set()
+    tokens = raw_z.split("\x00")
+    i = 0
+    while i < len(tokens):
+        status = tokens[i]
+        if not status:
+            i += 1
+            continue
+        code = status[0]
+        if code in ("R", "C"):
+            orig_raw = tokens[i + 1] if i + 1 < len(tokens) else ""
+            new_raw = tokens[i + 2] if i + 2 < len(tokens) else ""
+            i += 3
+            if new_rel := _normalize_safe_rel_path(root_dir, new_raw):
+                changed.add(new_rel)
+            orig_rel = _normalize_safe_rel_path(root_dir, orig_raw)
+            if code == "R" and orig_rel and not (root_dir / orig_rel).is_file():
+                changed.add(orig_rel)
+                deleted.add(orig_rel)
+        else:
+            path_raw = tokens[i + 1] if i + 1 < len(tokens) else ""
+            i += 2
+            if rel := _normalize_safe_rel_path(root_dir, path_raw):
+                changed.add(rel)
+                if code == "D" and not (root_dir / rel).is_file():
+                    deleted.add(rel)
+    return changed, deleted
+
+
+def _collect_upstream_diff_paths(root_dir: Path) -> tuple[set[str], set[str]] | None:
+    """Return changed and deleted paths relative to upstream, or None if git diff fails."""
+    for ref in ("@{u}", "origin/HEAD"):
+        if _run_git_ro(root_dir, ("--no-optional-locks", "rev-parse", "--verify", "--quiet", ref)):
+            out = _run_git_ro(
+                root_dir, ("--no-optional-locks", "diff", "--name-status", "-z", f"{ref}...HEAD")
+            )
+            if out is None:
+                sys.stderr.write(
+                    f"[WARN] Failed to compute upstream diff against {ref}; failing closed on SHA-256 snapshot.\n"
+                )
+                sys.stderr.flush()
+                return None
+            return _parse_diff_name_status_z(root_dir, out) if out else (set(), set())
+    return set(), set()
+
+
+def _load_dirty_status(root_dir: Path) -> tuple[bool, set[str], set[str]] | None:
+    """Return `(in_git, dirty_paths, dirty_deleted)` or None on git status error."""
+    if not _is_git_work_tree(root_dir):
+        return False, set(), set()
+    raw_z = _run_git_ro(
+        root_dir,
+        ("--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"),
+    )
+    if raw_z is None:
+        return None
+    dirty, deleted = _parse_porcelain_z(root_dir, raw_z)
+    return True, dirty, deleted
+
+
+def resolve_changed_files_freshness(
+    root_dir: Path,
+    files: Sequence[str],
+    *,
+    since_ref: str | None = None,
+) -> tuple[float | None, dict[str, str], dict[str, float], dict[str, float], str | None]:
+    """Compute since_epoch, per-file SHA-256 digests, dirty mtimes, and clean commit epochs."""
+    since_epoch: float | None = None
+    if since_ref:
+        from .door_policy import resolve_since_ref_epoch  # noqa: PLC0415
+
+        since_epoch = resolve_since_ref_epoch(root_dir, since_ref)
+        if since_epoch is None:
+            return None, {}, {}, {}, f"Invalid --since-ref '{since_ref}'"
+
+    status = _load_dirty_status(root_dir)
+    if status is None:
+        return since_epoch, {}, {}, {}, "git status failed; cannot verify freshness"
+    in_git, dirty_paths, dirty_deleted = status
+    target_hashes: dict[str, str] = {}
+    dirty_mtimes: dict[str, float] = {}
+    clean_epochs: dict[str, float] = {}
+    now_ts = time.time()
+    for raw_f in files:
+        if not (rel := _normalize_safe_rel_path(root_dir, raw_f)):
+            continue
+        full = root_dir / rel
+        if full.is_file():
+            digest, _ = _sha256_file_bounded(full)
+            if digest is not None:
+                target_hashes[rel] = digest
+            if (
+                rel not in dirty_paths
+                and in_git
+                and (ct := _git_last_commit_epoch(root_dir, rel)) is not None
+            ):
+                clean_epochs[rel] = ct
+            else:
+                dirty_mtimes[rel] = full.stat().st_mtime
+        elif rel in dirty_deleted:
+            target_hashes[rel] = DELETED_FILE_SENTINEL
+            dirty_mtimes[rel] = now_ts
+        elif in_git and (ct := _git_last_commit_epoch(root_dir, rel)) is not None:
+            target_hashes[rel] = DELETED_FILE_SENTINEL
+            clean_epochs[rel] = ct
+    return since_epoch, target_hashes, dirty_mtimes, clean_epochs, None
+
+
+def is_post_impl_review_dispatch(
+    eff_profile: str | None,
+    envelope: Any,
+    system_prompt: str | None = None,
+) -> bool:
+    """Return True only when a dispatch represents a Post-Impl code/arch review."""
+    prof = str(eff_profile or "").strip().lower()
+    req_type = str(getattr(envelope, "request_type", None) or "").strip().lower()
+    if prof in _POST_IMPL_SNAPSHOT_PROFILES:
+        return True
+    if prof == "signoff_diff":
+        return req_type in {"review", "verify"} or (
+            system_prompt is not None and "post-implementation code review" in system_prompt
+        )
+    if not prof:
+        return req_type in {"review", "verify"}
+    return False
+
+
+def snapshot_reviewed_files_sha256(
+    root_dir: Path | None,
+    *,
+    extra_rel_paths: Sequence[str] = (),
+    max_files: int = MAX_REVIEWED_FILES_SNAPSHOT,
+) -> dict[str, str] | None:
+    """Capture deterministic SHA-256 map of dirty, upstream-diff, and declared review paths."""
+    if root_dir is None:
+        return None
+    status = _load_dirty_status(root_dir)
+    if status is None or not status[0]:
+        return None
+    _, dirty, dirty_del = status
+    upstream_res = _collect_upstream_diff_paths(root_dir)
+    if upstream_res is None:
+        return None
+    diff_paths, diff_del = upstream_res
+    deleted_set = dirty_del | diff_del
+    candidates: set[str] = set()
+    for p in dirty | diff_paths:
+        if not _is_peer_exchange_artifact(p):
+            candidates.add(p)
+    for raw in extra_rel_paths:
+        if (rel := _normalize_safe_rel_path(root_dir, raw)) and not _is_peer_exchange_artifact(rel):
+            candidates.add(rel)
+    if len(candidates) > max_files:
+        return None
+    hashes: dict[str, str] = {}
+    for rel in sorted(candidates):
+        full = root_dir / rel
+        if full.is_file():
+            digest, too_big = _sha256_file_bounded(full)
+            if too_big or digest is None:
+                return None
+            hashes[rel] = digest
+        elif rel in deleted_set or _git_path_in_history_or_index(root_dir, rel):
+            hashes[rel] = DELETED_FILE_SENTINEL
+    return hashes
+
+
+def capture_pre_review_sha256(
+    cwd: Path | None,
+    eff_profile: str | None,
+    envelope: Any,
+    system_prompt: str | None = None,
+) -> dict[str, str] | None:
+    """Capture pre-dispatch SHA-256 snapshot for Post-Impl review profiles only."""
+    if not is_post_impl_review_dispatch(eff_profile, envelope, system_prompt):
+        return None
+    extra = [
+        *(getattr(envelope, "target_files", None) or ()),
+        *(getattr(envelope, "source_documents", None) or ()),
+    ]
+    return snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
+
+
+def attach_post_review_sha256(
+    verdict: Any,
+    cwd: Path | None,
+    prompt_path: Path,
+    prompt_content: str | None,
+    verdict_ctx: dict[str, Any] | None,
+) -> None:
+    """Intersect pre- and post-review SHA-256 snapshots and stamp onto verdict (preserving `{}`)."""
+    verdict.reviewed_files_sha256 = None
+    if verdict_ctx is None:
+        return
+    pre_sha = verdict_ctx.get("pre_reviewed_files_sha256")
+    if pre_sha is None:
+        return
+    from ._peer_frontmatter import parse_envelope_from_md  # noqa: PLC0415
+
+    content = prompt_content
+    if content is None:
+        try:
+            content = prompt_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            content = ""
+    env = parse_envelope_from_md(content or "", prompt_path=prompt_path)
+    extra = [
+        *(getattr(env, "target_files", None) or ()),
+        *(getattr(env, "source_documents", None) or ()),
+    ]
+    post_sha = snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
+    if post_sha is None:
+        return
+    verdict.reviewed_files_sha256 = {k: v for k, v in pre_sha.items() if post_sha.get(k) == v}
+
+
+def verify_verdict_file_freshness(
+    verdict: Any,
+    ts_epoch: float,
+    *,
+    target_hashes: dict[str, str] | None,
+    dirty_mtimes: dict[str, float] | None,
+    clean_commit_epochs: dict[str, float] | None,
+) -> bool:
+    """Verify leaf verdict freshness via per-file SHA-256 content match and fallback floors."""
+    reviewed = getattr(verdict, "reviewed_files_sha256", None)
+    t_hashes = target_hashes or {}
+    d_mtimes = dirty_mtimes or {}
+    c_epochs = clean_commit_epochs or {}
+    all_targets = set(t_hashes) | set(d_mtimes) | set(c_epochs)
+    if not all_targets:
+        return True
+    for rel in sorted(all_targets):
+        if reviewed is not None and rel in reviewed:
+            if rel not in t_hashes or reviewed[rel] != t_hashes[rel]:
+                return False
+            continue
+        if rel in d_mtimes:
+            if reviewed is not None or ts_epoch < d_mtimes[rel]:
+                return False
+        elif rel in c_epochs and ts_epoch < c_epochs[rel]:
+            return False
+    return True
