@@ -29,5 +29,10 @@ dev = ["pytest", "ruff"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/ccba_ooxml"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"src/ccba_ooxml/templates" = "ccba_ooxml/templates"
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/ccba_ooxml/**/*.py" },
+    { file = "src/ccba_ooxml/templates/**/*" },
+    { file = "src/ccba_ooxml/schemas/**/*.xsd" },
+]
