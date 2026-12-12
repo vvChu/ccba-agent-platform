@@ -15,6 +15,7 @@ from ccba_harness._peer_progress import (
     PeerProgressTracker,
     append_live_progress_line,
     detect_workspace_escape_paths,
+    extract_cmd_model,
     is_progress_line,
     resolve_live_progress_log_path,
     sanitize_progress_log_line,
@@ -114,6 +115,25 @@ def test_live_progress_log_sanitization_xdg_symlink_perms_and_rotation(
         assert stat.S_IMODE(state_log.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(state_log.stat().st_mode) == 0o600
 
+        # Pre-existing 0o755 parent retains its permissions when CCBA_PEER_PROGRESS_LOG points there
+        shared_dir = tmp_path / "shared_dir"
+        shared_dir.mkdir(mode=0o755)
+        os.chmod(shared_dir, 0o755)
+        append_live_progress_line("[PEER-PROGRESS] keep-mode", log_path=shared_dir / "peer.log")
+        assert stat.S_IMODE(shared_dir.stat().st_mode) == 0o755
+        assert (shared_dir / "peer.log").is_file()
+
+        # World-writable without sticky bit (0o777) fails open without writing
+        unsafe_dir = tmp_path / "unsafe_dir"
+        unsafe_dir.mkdir()
+        os.chmod(unsafe_dir, 0o777)
+        append_live_progress_line("[PEER-PROGRESS] skip", log_path=unsafe_dir / "peer.log")
+        assert not (unsafe_dir / "peer.log").exists()
+
+    assert extract_cmd_model(["grok", "-m", "grok-4.7"]) == "grok-4.7"
+    assert extract_cmd_model(["grok", "--model", "claude-opus-5-5-high"]) == "claude-opus-5-5-high"
+    assert extract_cmd_model(["grok", "--model=gemini-4-carbon-high"]) == "gemini-4-carbon-high"
+
     errs: list[Exception] = []
 
     def _writer(tid: int) -> None:
@@ -202,6 +222,19 @@ def test_workspace_escape_detector_handles_valid_home_ws_and_blocks_escapes(
         str(outside),
         str(ws / ".venv" / "lib" / "x.py"),
     ]
+
+    # No user record in bounded tail -> skips detection cleanly (no false positives)
+    no_user_sid = "sess-no-user"
+    no_user_dir = sroot / "proj" / no_user_sid
+    no_user_dir.mkdir(parents=True)
+    (no_user_dir / "chat_history.jsonl").write_text(
+        json.dumps(
+            {"type": "assistant", "tool_calls": [{"name": "grep", "arguments": {"path": "/tmp"}}]}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert detect_workspace_escape_paths(no_user_sid, ws, session_root=sroot) == []
 
 
 @pytest.mark.fast

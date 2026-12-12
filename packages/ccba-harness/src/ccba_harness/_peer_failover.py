@@ -345,7 +345,6 @@ def prepare_invoke_context(
         prompt_path,
         effective_profile=eff_prof,
     )
-    opts["effective_profile"] = eff_prof
     opts["pre_reviewed_files_sha256"] = capture_pre_review_sha256(
         workspace_root, eff_prof, envelope, opts.get("system_prompt")
     )

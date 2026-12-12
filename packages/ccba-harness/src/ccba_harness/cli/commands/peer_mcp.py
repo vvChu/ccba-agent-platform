@@ -390,10 +390,12 @@ def _drain_proc_streams(
         return rc, out_text, "".join(err_chunks)
     finally:
         t_err.join(timeout=0.5)
-        for stream in (proc.stdout, proc.stderr):
-            if stream is not None:
-                with contextlib.suppress(OSError, ValueError):
-                    stream.close()
+        if proc.stdout is not None:
+            with contextlib.suppress(OSError, ValueError):
+                proc.stdout.close()
+        if proc.stderr is not None and not t_err.is_alive():
+            with contextlib.suppress(OSError, ValueError):
+                proc.stderr.close()
 
 
 def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
@@ -569,17 +571,19 @@ def serve_peer_mcp(stdin: TextIO | None = None, stdout: TextIO | None = None) ->
         ) -> None:
             lock_key = _resolve_workspace_lock_key(args)
             lock_ticket = (lock_key, workspace_locks.reserve(lock_key))
+            done_event = threading.Event()
             on_line = build_stderr_progress_handler(
                 name,
                 progress_token,
                 lambda payload: _send_jsonrpc(out_s, write_lock, payload),
-                lambda: cancel_reg.is_cancelled(req_id),
+                lambda: cancel_reg.is_cancelled(req_id) or done_event.is_set(),
             )
 
             def _worker() -> None:
                 res = _execute_tool(
                     name, args, workspace_locks, req_id, cancel_reg, lock_ticket, on_line
                 )
+                done_event.set()
                 if cancel_reg.consume_cancelled(req_id):
                     return
                 _send_jsonrpc(out_s, write_lock, {"jsonrpc": "2.0", "id": req_id, "result": res})

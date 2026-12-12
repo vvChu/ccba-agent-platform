@@ -794,6 +794,33 @@ def test_mcp_suppresses_progress_notifications_after_cancel() -> None:
 
 
 @pytest.mark.fast
+def test_mcp_drain_skips_stderr_close_when_reader_thread_stays_alive() -> None:
+    """If stderr reader thread outlives join timeout, finally skips proc.stderr.close() cleanly."""
+    from unittest.mock import MagicMock
+
+    from ccba_harness.cli.commands.peer_mcp import _drain_proc_streams
+
+    proc = MagicMock()
+    proc.stdout.read.return_value = "done\n"
+    proc.wait.return_value = 0
+    unblock = threading.Event()
+
+    def _blocking_readline() -> str:
+        unblock.wait(timeout=4.0)
+        return ""
+
+    proc.stderr.readline.side_effect = _blocking_readline
+    with patch("ccba_harness.cli.commands.peer_mcp.threading.Thread.join"):
+        rc, out_t, _ = _drain_proc_streams(proc, None)
+    try:
+        assert rc == 0 and out_t == "done\n"
+        proc.stdout.close.assert_called_once()
+        proc.stderr.close.assert_not_called()
+    finally:
+        unblock.set()
+
+
+@pytest.mark.fast
 def test_mcp_stderr_callback_error_does_not_deadlock_64kb_pipe() -> None:
     """Callback errors inside on_stderr_line must never halt draining proc.stderr (>64KB)."""
     from ccba_harness.cli.commands.peer_mcp import _CALL_CTX, _run_cli_subprocess

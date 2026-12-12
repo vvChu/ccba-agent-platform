@@ -126,16 +126,23 @@ def resolve_live_progress_log_path() -> Path | None:
 
 
 def _ensure_secure_parent_dir(parent: Path) -> bool:
-    """Ensure parent directory exists with 0o700 perms and is not a symlink."""
+    """Ensure parent exists (chmod 0o700 only if newly created) and reject symlinks/world-writable."""
     if parent.is_symlink():
         return False
-    if not parent.exists():
+    created = not parent.exists()
+    if created:
         parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if parent.is_symlink() or not parent.is_dir():
         return False
     if os.name != "nt":
-        with contextlib.suppress(OSError):
-            os.chmod(parent, 0o700)
+        if created:
+            with contextlib.suppress(OSError):
+                os.chmod(parent, 0o700)
+        else:
+            with contextlib.suppress(OSError):
+                st_mode = parent.stat().st_mode
+                if (st_mode & 0o002) and not (st_mode & 0o1000):
+                    return False
     return True
 
 
@@ -339,8 +346,10 @@ def _read_current_turn_tool_targets(chat_file: Path) -> list[str]:
                 if isinstance(obj := json.loads(cleaned), dict):
                     records.append(obj)
     user_indices = [i for i, r in enumerate(records) if r.get("type") == "user"]
-    last_user = user_indices[-1] if user_indices else -1
-    if last_user >= 0 and len(user_indices) >= 2:
+    if not user_indices:
+        return []
+    last_user = user_indices[-1]
+    if len(user_indices) >= 2:
         if _extract_user_text(records[last_user].get("content")).startswith(
             "You are synthesizing the final peer audit verdict"
         ):
@@ -414,10 +423,11 @@ def warn_if_workspace_escaped(
 
 def extract_cmd_model(cmd: list[str]) -> str:
     """Extract the -m/--model slug from a grok CLI argv list, returning 'unknown' if absent."""
-    if "-m" in cmd:
-        idx = cmd.index("-m")
-        if idx + 1 < len(cmd):
+    for idx, arg in enumerate(cmd):
+        if arg in ("-m", "--model") and idx + 1 < len(cmd):
             return str(cmd[idx + 1] or "unknown")
+        if arg.startswith("--model="):
+            return str(arg.split("=", 1)[1] or "unknown")
     return "unknown"
 
 
