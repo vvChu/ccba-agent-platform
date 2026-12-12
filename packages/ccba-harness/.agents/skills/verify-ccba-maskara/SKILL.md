@@ -22,7 +22,7 @@ covered_sha256:
   packages/ccba-maskara/src/ccba_maskara/__init__.py: "b91f469756a712b010193590ca7d524e318a8bafae181917014493b7370830ca"
   packages/ccba-maskara/src/ccba_maskara/_scanner.py: "154596eb5596580db8b5a2e3b3f032e59418faae9f6128ca006d9239d6ee9333"
   packages/ccba-maskara/src/ccba_maskara/_redactor.py: "1384313848736d9569cc69d1d7bc13cb47b2da0382b838151c54d53e34b3e895"
-  packages/ccba-maskara/src/ccba_maskara/_rules.py: "f155e64e4f09c9ef0418ffd2927d8d21b26b8be5bfb95ad0ffcc5497a6cb2127"
+  packages/ccba-maskara/src/ccba_maskara/_rules.py: "89db39f2babb588da03219cdb0acce016115b9d7de3594d054a8707964d676cf"
   packages/ccba-maskara/src/ccba_maskara/_locator.py: "e568f2801703a890835675541fa3cd5a5c2d128b6e528063b6c21f677992891f"
 verification_mode:
   - scaffold
