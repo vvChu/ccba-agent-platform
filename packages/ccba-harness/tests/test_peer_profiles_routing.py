@@ -470,7 +470,12 @@ def test_turn_budget_prompt_and_guidance_scaling() -> None:
 
     small = inject_turn_budget_guidance("Body", 8, tools_enabled=True)
     assert "[TURN BUDGET]" in small
-    assert "<= 6 tool-using turns and <= 25 total tool calls" in small
+    assert "<= 6 tool-using turns and <= 15 total tool calls" in small
+    assert "Workspace-only:" in small
+
+    signoff = inject_turn_budget_guidance("Body", 4, tools_enabled=True, profile="signoff_diff")
+    assert "[SIGNOFF BUDGET]" in signoff
+    assert "<= 2 tool-using turns, <= 6 total tool calls" in signoff
 
     deep = inject_turn_budget_guidance("Body", 25, tools_enabled=True)
     assert "<= 23 tool-using turns and <= 92 total tool calls" in deep

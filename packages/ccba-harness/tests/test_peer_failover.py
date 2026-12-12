@@ -1800,6 +1800,8 @@ def test_peer_module_split_loc_budget_and_public_exports() -> None:
     split_modules = (
         "_peer_failover.py",
         "_peer_failover_signals.py",
+        "_peer_progress.py",
+        "_peer_watchdog.py",
         "peer.py",
         "_peer_sync.py",
         "_peer_models.py",

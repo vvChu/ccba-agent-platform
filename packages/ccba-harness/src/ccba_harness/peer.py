@@ -46,6 +46,7 @@ from ._peer_models import (
     render_verdict_header, resolve_spoke_slug_from_path,
 )
 from ._peer_dedup import execute_grok_invoke
+from ._peer_progress import extract_cmd_model, warn_if_workspace_escaped
 from ._peer_sync import (
     PENDING_QUEUE_TTL_SECONDS, classify_file_role, compute_pending_queues,
     infer_workspace_root_from_prompt, load_cache, mirror_worktree_peer_artifacts, save_cache,
@@ -409,7 +410,14 @@ def _spawn_and_poll_grok(
             popen_kw["start_new_session"] = True
         proc = subprocess.Popen(cmd, **popen_kw)
         stdout_text, ok = _poll_grok_process_with_watchdog(
-            proc, temp_out, output_file, start_time, timeout, session_id, _check_valid_output_file
+            proc,
+            temp_out,
+            output_file,
+            start_time,
+            timeout,
+            session_id,
+            _check_valid_output_file,
+            candidate_model=extract_cmd_model(cmd),
         )
         populate_diag_out(
             diag_out, temp_err, stdout_text, proc, start_time, timeout, ok, session_id
@@ -437,12 +445,12 @@ def _run_single_grok_attempt(
     """Executes a single invocation of grok CLI and verifies output verdict (ADR-0064 / ADR-0065)."""
     start_time = time.time()
     try:
-        spawn_kw: dict[str, Any] = {"diag_out": diag_out}
-        if cwd is not None:
-            spawn_kw["cwd"] = cwd
+        kw: dict[str, Any] = {"diag_out": diag_out, **({"cwd": cwd} if cwd is not None else {})}
         stdout_text, ok = _spawn_and_poll_grok(
-            cmd, output_file, start_time, timeout, session_id, **spawn_kw
+            cmd, output_file, start_time, timeout, session_id, **kw
         )
+        if synthesize_turns <= 1:
+            warn_if_workspace_escaped(session_id, cwd)
         if not ok:
             return False
         stdout_text, session_id = _unwrap_and_recover_stdout(

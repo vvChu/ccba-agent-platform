@@ -20,6 +20,7 @@ from ._peer_refusal_guard import (
     clear_model_refusals,
     record_model_refusal,
     resolve_candidate_cooldown,
+    warn_fork_chain_bloat,
     warn_future_envelope_timestamp,
 )
 
@@ -284,8 +285,12 @@ def _select_dispatch_candidates(
     eff_resume: str | None,
     cwd: Path | None,
     profile: str | None = None,
+    prompt_path: Path | None = None,
 ) -> list[str]:
     """Applies local size guard, logs cooldowns, filters candidates, and applies sticky affinity."""
+    if eff_resume and prompt_path is not None:
+        est = estimate_parent_session_context_tokens(eff_resume, cwd=cwd)
+        warn_fork_chain_bloat(prompt_path, eff_resume, est)
     sized = _apply_local_size_guard(
         raw_cands,
         prompt_bytes=prompt_bytes,
@@ -355,6 +360,7 @@ def prepare_invoke_context(
         eff_resume=eff_resume,
         cwd=workspace_root,
         profile=eff_prof,
+        prompt_path=prompt_path,
     )
     return target_out, opts, cands, str(spec.get("model") or "")
 

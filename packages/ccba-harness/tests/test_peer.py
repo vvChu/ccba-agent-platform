@@ -1272,7 +1272,7 @@ def test_3stage_protocol_profiles_and_session_resume(tmp_path):
         "gemini-4-hydrogen-xhigh",
         "local-coder",
     ]
-    assert sd["max_turns"] == 8
+    assert sd["max_turns"] == 4
     assert sd["reasoning_effort"] == "high"
     assert sd["output_format"] == "json"
     assert sd["fork_session"] is True
@@ -2430,7 +2430,7 @@ def test_prepare_effective_prompt_file_and_execute_candidate_cleanup(
         )
     assert len(seen) == 1
     assert seen[0][0] != prompt and seen[0][2] == prompt
-    assert "[TURN BUDGET]" in seen[0][1] and "<= 25 total tool calls" in seen[0][1]
+    assert "[TURN BUDGET]" in seen[0][1] and "<= 15 total tool calls" in seen[0][1]
     assert not seen[0][0].exists()
 
 
