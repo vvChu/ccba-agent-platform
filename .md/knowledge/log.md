@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-12] [synthesize] | Tổng Kết Phiên M99 — Nghiên Cứu Duyệt Intranet IDOP & Micro-PR Maskara FedAuth/rtFa (PR #1062 & #1063)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [research_and_studies/research-idop-intranet-agent-traversal.md](research_and_studies/research-idop-intranet-agent-traversal.md), [index.md](index.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
+- **Summary**: Hoàn tất nghiên cứu Phản biện Kép `/ccba-research` về kiến trúc `4-Tier Hybrid Escalation Ladder` cho AI Agents duyệt Intranet `IDOP-CCBA-WAY` (`research-idop-intranet-agent-traversal.md`), hợp nhất [PR #1062](https://github.com/vvChu/ccba-agent-platform/pull/1062) (`11aeb631`, bổ sung rule `sharepoint-auth-cookie` `FedAuth`/`rtFa` vào `ccba-maskara` & `verify-ccba-maskara`, `30 passed` + `6 passed` + TRIHT `12/12` + `8/8` CI PASS) và Walkthrough [PR #1063](https://github.com/vvChu/ccba-agent-platform/pull/1063) (`81194826`); ghi nhận Mục 99 vào `session_learnings_history.md` và giữ nguyên `session_learnings.md` (`10,228 B <= 10,240 B`, `236` steps, `75` turns, `4,145,019` tokens, `2` `TOOL_EXCEPTION`).
+
 ## [2026-12-12] [synthesize] | Tổng Kết Phiên M98 — Sửa Lỗi Build Non-Editable Wheel ccba-ooxml (PR #1059) & Walkthrough (PR #1060)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [../../packages/ccba-ooxml/pyproject.toml](../../packages/ccba-ooxml/pyproject.toml)
