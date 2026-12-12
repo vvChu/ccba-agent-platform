@@ -86,6 +86,13 @@ REGEX_PATTERNS: dict[str, dict[str, Any]] = {
             r"[A-Za-z0-9_]*[ \t]*[:=][ \t]*[\"']?([^\s\"',`\r\n]{8,})"
         ),
     },
+    "sharepoint-auth-cookie": {
+        "name": "SharePoint auth cookie (FedAuth/rtFa)",
+        "severity": "critical",
+        "pattern": re.compile(
+            r"""(?i)\b(?:FedAuth|rtFa)["']?(?:[ \t]*[:=][ \t]*|,[ \t\r\n]{0,40}["']value["'][ \t]*:[ \t]*)["']?([A-Za-z0-9+/=._%-]{16,})"""
+        ),
+    },
 }
 
 # Vietnamese PII patterns opted into by redaction helpers (kept outside pre-commit hook defaults)

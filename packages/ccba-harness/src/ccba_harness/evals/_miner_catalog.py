@@ -288,7 +288,7 @@ def _redact_sensitive_fallback(text: str) -> str:
     cleaned = text
     for rule_id, rule_spec in MASKARA_REGEX_PATTERNS.items():
         pattern = rule_spec["pattern"]
-        if rule_id == "env-secret":
+        if rule_id in ("env-secret", "sharepoint-auth-cookie"):
             cleaned = pattern.sub(
                 lambda m: m.group(0)[: m.start(1) - m.start(0)] + "[SECRET_REDACTED]",
                 cleaned,

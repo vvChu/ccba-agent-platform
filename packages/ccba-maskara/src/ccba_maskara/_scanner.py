@@ -27,6 +27,8 @@ from ._rules import PII_REGEX_PATTERNS, REGEX_PATTERNS, SAFE_STRINGS
 
 RedactionDialect = Literal["maskara", "bracket_suffix", "bracket_prefix"]
 
+_VALUE_GROUP_RULE_IDS: frozenset[str] = frozenset({"env-secret", "sharepoint-auth-cookie"})
+
 _API_KEY_RULE_IDS: frozenset[str] = frozenset(
     {
         "anthropic-api-key",
@@ -40,6 +42,7 @@ _API_KEY_RULE_IDS: frozenset[str] = frozenset(
 )
 _BRACKET_SUFFIX_TOKENS: dict[str, str | None] = {
     "env-secret": "[SECRET_REDACTED]",
+    "sharepoint-auth-cookie": "[SECRET_REDACTED]",
     "database-url": "[DB_URL_REDACTED]",
     "private-key": "[PRIVATE_KEY_REDACTED]",
     "jwt": "[JWT_REDACTED]",
@@ -356,7 +359,7 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
             if placeholder is None:
                 continue
             for match in rule_spec["pattern"].finditer(content):
-                if rule_id == "env-secret":
+                if rule_id in _VALUE_GROUP_RULE_IDS:
                     val, start, end = match.group(1), match.start(1), match.end(1)
                     if is_safe_or_template(val, key_hint=match.group(0)):
                         continue
