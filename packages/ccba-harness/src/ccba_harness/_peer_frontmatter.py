@@ -206,6 +206,30 @@ def _apply_envelope_doc_and_session_aliases(data: dict[str, Any], d: dict[str, A
             d.setdefault("fork_session", True)
 
 
+_PEER_AGENT_PREFIXES: tuple[str, ...] = (  # ccba:allow-raw-model
+    "grok",
+    "claude",
+    "gemini",
+    "qwen-local",
+    "local-coder",
+)
+_PEER_AGENT_EXACT: frozenset[str] = frozenset({"peer", "auditor"})
+_LEAD_AGENT_EXACT: frozenset[str] = frozenset({"antigravity", "agy"})
+
+
+def _normalize_agent_identity(raw: str, *, default: str) -> str:
+    """Normalizes common peer/lead model aliases into AgentIdentity literals."""
+    s = str(raw or "").strip()
+    if not s:
+        return default
+    low = s.lower()
+    if low in _LEAD_AGENT_EXACT:
+        return "antigravity"
+    if low in _PEER_AGENT_EXACT or low.startswith(_PEER_AGENT_PREFIXES):
+        return "grok"
+    return s
+
+
 def _first_str(data: dict[str, Any], keys: tuple[str, ...], default: str = "") -> str:
     """Returns stripped string for the first truthy key found in data, else default."""
     for k in keys:
@@ -229,8 +253,14 @@ def _normalize_envelope_frontmatter(
     if not req_id:
         return None
     d["request_id"] = req_id
-    d["from_agent"] = _first_str(data, ("from_agent", "sender", "author", "from"), "antigravity")
-    d["to_agent"] = _first_str(data, ("to_agent", "recipient", "target", "to"), "grok")
+    d["from_agent"] = _normalize_agent_identity(
+        _first_str(data, ("from_agent", "sender", "author", "from"), "antigravity"),
+        default="antigravity",
+    )
+    d["to_agent"] = _normalize_agent_identity(
+        _first_str(data, ("to_agent", "recipient", "target", "to"), "grok"),
+        default="grok",
+    )
     raw_rt = _first_str(data, ("request_type", "task_type", "type"), "review").lower()
     d["request_type"] = _REQUEST_TYPE_ALIASES.get(raw_rt, raw_rt)
     if d.get("profile") is not None:
@@ -269,6 +299,26 @@ def parse_envelope_from_md(
                 return PeerPromptEnvelope.model_validate(norm)
             except Exception:
                 continue
+    return None
+
+
+def explain_envelope_error(md_content: str, prompt_path: Path | None = None) -> str | None:
+    """Returns specific normalized PeerPromptEnvelope ValidationError details, or None."""
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    from ._peer_models import PeerPromptEnvelope
+
+    for data, _ in _extract_all_frontmatter_blocks(md_content):
+        norm = _normalize_envelope_frontmatter(data, prompt_path=prompt_path)
+        candidate = norm if norm is not None else data
+        try:
+            PeerPromptEnvelope.model_validate(candidate)
+        except ValidationError as exc:
+            details = "; ".join(
+                f"{'.'.join(str(p) for p in err.get('loc') or ()) or 'envelope'}: {err.get('msg', 'invalid')}"
+                for err in exc.errors()[:3]
+            )
+            return details or str(exc)
     return None
 
 

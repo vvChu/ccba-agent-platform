@@ -350,22 +350,40 @@ def _validate_co_review_profiles(profiles: Sequence[str]) -> None:
             )
 
 
+def _resolve_co_review_final_out(
+    prompt_path: Path, output_file: Path | None, eff_root: Path | None
+) -> Path:
+    """Resolves final output path for a peer-co-review consensus report."""
+    from . import _peer_sync
+
+    stem = prompt_path.stem.replace("prompt_", "")
+    return (
+        _peer_sync.resolve_path_against_root(output_file, eff_root)
+        if output_file is not None
+        else (prompt_path.parent / f"grok_consensus_{stem}.md")
+    )
+
+
 def _finalize_co_review_report(
     prompt_path: Path,
     output_file: Path | None,
     eff_root: Path | None,
     report: PeerConsensusReport,
+    *,
+    request_id: str | None = None,
+    resume_session_id: str | None = None,
 ) -> None:
     """Writes consensus markdown, syncs peer_exchange, and mirrors linked worktree artifacts."""
     from . import _peer_sync
     from . import peer as _peer_mod
+    from ._peer_refusal_guard import check_parent_verdict_overwrite
 
-    stem = prompt_path.stem.replace("prompt_", "")
-    final_out = (
-        _peer_sync.resolve_path_against_root(output_file, eff_root)
-        if output_file is not None
-        else (prompt_path.parent / f"grok_consensus_{stem}.md")
-    )
+    final_out = _resolve_co_review_final_out(prompt_path, output_file, eff_root)
+    eff_req_id = request_id or report.request_id
+    if not check_parent_verdict_overwrite(
+        final_out, request_id=eff_req_id, resume_session_id=resume_session_id
+    ):
+        return
     _peer_mod.atomic_write_text(final_out, render_consensus_report_markdown(report))
     _peer_mod._sync_if_peer_exchange_dir(final_out.parent)
     _peer_sync.mirror_worktree_peer_artifacts(eff_root, prompt_path, final_out)
@@ -390,11 +408,18 @@ def orchestrate_peer_co_review(
     if not envelope:
         return None
 
+    from ._peer_refusal_guard import check_parent_verdict_overwrite
+
     eff_root = (
         workspace_root.resolve()
         if workspace_root is not None
         else _peer_sync.infer_workspace_root_from_prompt(prompt_path)
     )
+    final_out = _resolve_co_review_final_out(prompt_path, output_file, eff_root)
+    if not check_parent_verdict_overwrite(
+        final_out, request_id=envelope.request_id, resume_session_id=envelope.resume_session_id
+    ):
+        return None
     temp_dir_obj = tempfile.TemporaryDirectory(prefix=f"peer_co_review_{envelope.request_id[:8]}_")
     temp_dir = Path(temp_dir_obj.name)
     try:
@@ -413,7 +438,14 @@ def orchestrate_peer_co_review(
                 expected_profiles=profiles,
                 duration_seconds=time.time() - start_time,
             )
-            _finalize_co_review_report(prompt_path, output_file, eff_root, report)
+            _finalize_co_review_report(
+                prompt_path,
+                output_file,
+                eff_root,
+                report,
+                request_id=envelope.request_id,
+                resume_session_id=envelope.resume_session_id,
+            )
             return report
     finally:
         temp_dir_obj.cleanup()

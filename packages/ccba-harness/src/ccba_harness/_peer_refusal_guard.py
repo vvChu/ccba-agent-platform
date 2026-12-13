@@ -9,17 +9,24 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from ._mutex import FileMutexLock
+from ._peer_failover_signals import DEFAULT_STDERR_SNIPPET_MAX_CHARS
 
 DEFAULT_REFUSAL_WINDOW_SECONDS = 1800.0
 DEFAULT_REFUSAL_THRESHOLD = 1
 DEFAULT_REFUSAL_COOLDOWN_SECONDS = 1800.0
 DEFAULT_FORK_BLOAT_WARN_TOKENS = 100_000
 DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS = 60.0
+DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
+DEFAULT_LOCAL_RESUME_MAX_TOKENS = 18_000
+DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES = 160_000  # Tunable byte-budget heuristic for local GPU cap
+_LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
+    "qwen-local local- rag-core rag-light qwen-3. qwen3. tier-local".split()
+)
 _SIGNOFF_TRIAGE_TAGS: tuple[str, ...] = ("ADOPT_AS_IS", "ADOPT_ADAPTED", "REBUT_WITH_EVIDENCE")
 _LINE_ANCHOR_RE = re.compile(r"[\w./-]+\.\w+:\d+|#L\d+")
 
@@ -352,3 +359,249 @@ def format_dry_run_diag_lines(
         lines.append(f"[DRY-RUN] Session-Sticky: {sticky_model} (resumed {(eff_resume or '')[:8]})")
     lines.append(f"[DRY-RUN] Effective Chain: {' -> '.join(effective)}")
     return lines
+
+
+def is_local_model(model: str) -> bool:
+    """Return True when the model slug targets a local DGX GPU model."""
+    return str(model or "").strip().lower().startswith(_LOCAL_MODEL_PREFIXES)
+
+
+def compute_target_files_bytes(
+    target_files: Sequence[str] | None, workspace_root: Path | None
+) -> int:
+    """Sum byte sizes of existing target_files strictly inside workspace_root."""
+    if workspace_root is None or not target_files:
+        return 0
+    try:
+        root_res = workspace_root.resolve()
+    except OSError:
+        return 0
+    total = 0
+    for rel in target_files:
+        raw = str(rel or "").strip()
+        if not raw:
+            continue
+        try:
+            cand = (root_res / raw).resolve()
+            cand.relative_to(root_res)
+            if cand.is_file():
+                total += cand.stat().st_size
+        except (ValueError, OSError):
+            continue
+    return total
+
+
+def _exceeds_local_safety_limits(
+    *,
+    prompt_bytes: int | None,
+    resume_session_id: str | None,
+    session_root: Path | None,
+    cwd: Path | None,
+    target_files: Sequence[str] | None,
+) -> tuple[bool, bool, int, int]:
+    """Evaluate prompt, resume-context, and target_files byte predicates for local guard."""
+    max_bytes = int(
+        _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
+    )
+    over_prompt = prompt_bytes is not None and prompt_bytes > max_bytes
+    over_resume = False
+    if not over_prompt and resume_session_id:
+        max_resume_tokens = int(
+            _env_float("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", float(DEFAULT_LOCAL_RESUME_MAX_TOKENS))
+        )
+        if max_resume_tokens > 0:
+            from ._peer_failover import estimate_parent_session_context_tokens  # noqa: PLC0415
+
+            est = estimate_parent_session_context_tokens(
+                resume_session_id, session_root=session_root, cwd=cwd
+            )
+            over_resume = est is not None and est > max_resume_tokens
+    max_target_bytes = int(
+        _env_float(
+            "CCBA_PEER_LOCAL_TARGET_FILES_MAX_BYTES", float(DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES)
+        )
+    )
+    target_bytes = (
+        compute_target_files_bytes(target_files, cwd)
+        if (max_target_bytes > 0 and target_files and cwd is not None)
+        else 0
+    )
+    over_targets = max_target_bytes > 0 and target_bytes > max_target_bytes
+    return (over_prompt or over_resume), over_targets, target_bytes, max_target_bytes
+
+
+def _apply_local_size_guard(
+    candidates: list[str],
+    *,
+    prompt_bytes: int | None,
+    explicit_model: bool,
+    resume_session_id: str | None = None,
+    session_root: Path | None = None,
+    cwd: Path | None = None,
+    target_files: Sequence[str] | None = None,
+    emit_log: bool = False,
+) -> list[str]:
+    """Drop local models when prompt, target_files, or parent context exceed local safety limits."""
+    if not candidates or explicit_model:
+        return list(candidates)
+    over_base, over_targets, target_bytes, max_target_bytes = _exceeds_local_safety_limits(
+        prompt_bytes=prompt_bytes,
+        resume_session_id=resume_session_id,
+        session_root=session_root,
+        cwd=cwd,
+        target_files=target_files,
+    )
+    if over_base or over_targets:
+        filtered = [c for c in candidates if not is_local_model(c)]
+        if filtered:
+            if emit_log and over_targets and not over_base and len(filtered) < len(candidates):
+                sys.stderr.write(
+                    f"[PEER-LOCAL-GUARD] Skipping local models: target_files {target_bytes} B > {max_target_bytes} B.\n"
+                )
+                sys.stderr.flush()
+            return filtered
+    return list(candidates)
+
+
+def _emit_cooldown_logs(
+    sized: list[str], *, explicit_model: bool, now: float | None = None, profile: str | None = None
+) -> None:
+    """Emit [PEER-COOLDOWN] diagnostics to stderr for active cooldown skips or fail-open."""
+    from ._peer_failover import is_cooldown_ignored, load_active_cooldowns  # noqa: PLC0415
+
+    if not sized or explicit_model or is_cooldown_ignored():
+        return
+    now_ts = time.time() if now is None else float(now)
+    cooldowns = load_active_cooldowns(now=now_ts)
+    active = [
+        (c, rec)
+        for c in sized
+        if (rec := resolve_candidate_cooldown(cooldowns, c, profile)[0]) is not None
+    ]
+    if not active:
+        return
+    if len(active) == len(sized):
+        sys.stderr.write(
+            f"[PEER-COOLDOWN] All candidates in cooldown ({', '.join(sized)}); failing open.\n"
+        )
+        sys.stderr.flush()
+        return
+    for cand, rec in active:
+        rem = max(0, int(float(rec.get("expires_at", 0.0) or 0.0) - now_ts))
+        why = (" ".join(str(rec.get("reason") or "").split()) or "quota")[
+            :DEFAULT_STDERR_SNIPPET_MAX_CHARS
+        ]
+        sys.stderr.write(f"[PEER-COOLDOWN] Skipping {cand} ({rem}s remaining, reason: {why})\n")
+    sys.stderr.flush()
+
+
+def check_parent_verdict_overwrite(
+    target_out: Path,
+    *,
+    request_id: str,
+    resume_session_id: str | None,
+) -> bool:
+    """Fail-fast guard preventing overwrite of an ancestor or different-request verdict file."""
+    if not target_out.is_file():
+        return True
+    try:
+        text = target_out.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    from ._peer_frontmatter import parse_verdict_from_md  # noqa: PLC0415
+
+    verdict = parse_verdict_from_md(text)
+    if verdict is None:
+        return True
+    existing_sid = str(getattr(verdict.telemetry, "session_id", "") or "").strip()
+    eff_resume = str(resume_session_id or "").strip()
+    has_real_resume = bool(eff_resume and eff_resume.lower() != "new")
+    has_real_existing_sid = bool(existing_sid and existing_sid.lower() != "none")
+    parent_hit = has_real_resume and existing_sid == eff_resume
+    diff_real_sid = has_real_existing_sid and verdict.request_id != request_id
+    if not parent_hit and not diff_real_sid:
+        return True
+    sys.stderr.write(
+        f"[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict '{target_out.name}' "
+        f"(existing request_id='{verdict.request_id}', session_id='{existing_sid or 'none'}'; "
+        f"new request_id='{request_id}', resume_session_id='{eff_resume or 'none'}'). "
+        "Choose a distinct output file such as '*_signoff.md' or '*_r2.md'.\n"
+    )
+    sys.stderr.flush()
+    return False
+
+
+def filter_cross_provider_claude_fork(
+    candidates: list[str],
+    resume_session_id: str | None,
+    *,
+    explicit_model: bool,
+    session_root: Path | None = None,
+    cwd: Path | None = None,
+    emit_log: bool = False,
+) -> list[str]:
+    """Filter claude-* candidates before cooldown when resuming/forking a non-Claude session."""
+    eff_resume = str(resume_session_id or "").strip()
+    if explicit_model or not eff_resume or eff_resume.lower() == "new":
+        return list(candidates)
+    from ._peer_failover import resolve_parent_session_model  # noqa: PLC0415
+
+    parent_model = resolve_parent_session_model(eff_resume, session_root=session_root, cwd=cwd)
+    if not parent_model or parent_model.strip().lower().startswith("claude-"):
+        return list(candidates)
+    non_claude = [c for c in candidates if not c.strip().lower().startswith("claude-")]
+    if not non_claude or len(non_claude) == len(candidates):
+        return list(candidates)
+    if emit_log:
+        sys.stderr.write(
+            f"[PEER-CROSS-PROVIDER-FORK] Skipping claude-* for non-Claude resumed session "
+            f"{eff_resume[:8]} (parent={parent_model}).\n"
+        )
+        sys.stderr.flush()
+    return non_claude
+
+
+def _clear_store_keys(path: Path | None, model: str | None, *, clear_all: bool) -> list[str]:
+    """Atomically clear all keys or one model (and legacy <model>::* keys) from a JSON store."""
+    if path is None or not path.is_file():
+        return []
+    target_model = str(model or "").strip()
+    if not clear_all and not target_model:
+        return []
+    lock_path = path.with_name(f"{path.name}.lock")
+    with FileMutexLock(lock_path, timeout=5.0):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return []
+        if not isinstance(raw, dict):
+            return []
+        if clear_all:
+            removed = sorted(str(k) for k in raw)
+            if removed:
+                atomic_write_json(path, {})
+            return removed
+        removed = sorted(
+            k
+            for k in raw
+            if isinstance(k, str) and (k == target_model or k.startswith(f"{target_model}::"))
+        )
+        if removed:
+            for k in removed:
+                raw.pop(k, None)
+            atomic_write_json(path, raw)
+        return removed
+
+
+def clear_peer_cooldowns(model: str | None = None, *, clear_all: bool = False) -> dict[str, Any]:
+    """Clear quota cooldowns and refusal strikes via configured store paths under locks."""
+    from ._peer_failover import resolve_cooldown_path  # noqa: PLC0415
+
+    cd_path = resolve_cooldown_path()
+    st_path = resolve_refusal_strikes_path()
+    return {
+        "cleared_cooldowns": _clear_store_keys(cd_path, model, clear_all=clear_all),
+        "cleared_strikes": _clear_store_keys(st_path, model, clear_all=clear_all),
+        "cooldown_path": str(cd_path) if cd_path is not None else None,
+        "strikes_path": str(st_path) if st_path is not None else None,
+    }
