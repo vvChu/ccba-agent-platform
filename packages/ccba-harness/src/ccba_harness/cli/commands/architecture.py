@@ -105,54 +105,112 @@ def _evaluate_one_way_card(pr_body_file: str | None, enforce: bool) -> list[str]
     return validate_tradeoff_card(body_text)
 
 
+def _is_explicit_public_visibility(root_p: Path, explicit: str | None) -> bool:
+    """Return True only when repo_visibility is explicitly configured or passed as 'public'."""
+    if explicit is not None:
+        return explicit.strip().lower() == "public"
+    ctx_file = root_p / ".md" / "workspace_context.yaml"
+    if not ctx_file.is_file():
+        return False
+    import yaml  # noqa: PLC0415
+
+    try:
+        data = yaml.safe_load(ctx_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    raw = data.get("repo_visibility")
+    if raw is None and isinstance(data.get("project"), dict):
+        raw = data["project"].get("repo_visibility")
+    return isinstance(raw, str) and raw.strip().lower() == "public"
+
+
+def _apply_implicit_post_impl_escalation(
+    args: argparse.Namespace,
+    res: Any,
+    root_p: Path,
+    post_req: bool,
+    rec_prof: str | None,
+) -> tuple[bool, str | None, str | None]:
+    """Escalate implicit visibility to 'private' when --require-post-impl-review is set."""
+    from ccba_harness.door_policy import evaluate_post_impl_review_policy
+
+    if not args.require_post_impl_review:
+        return post_req, rec_prof, None
+    if not post_req and not _is_explicit_public_visibility(root_p, args.repo_visibility):
+        esc_req, esc_prof = evaluate_post_impl_review_policy(
+            res, repo_visibility="private", wave_mode=args.wave_mode, logic_loc=args.logic_loc
+        )
+        if esc_req:
+            print(
+                "[WARN] --require-post-impl-review escalated implicit repo_visibility to 'private'.",
+                file=sys.stderr,
+            )
+            return esc_req, esc_prof, None
+    if post_req:
+        return True, rec_prof, None
+    if res.door_type == "TWO_WAY_DOOR":
+        skip_reason = f"Exempt door_type={res.door_type}"
+    elif args.wave_mode == "mid-wave":
+        skip_reason = f"Exempt wave_mode={args.wave_mode}"
+    elif res.door_type == "PAVED_ROAD" and args.wave_mode == "standalone":
+        skip_reason = "Exempt standalone PAVED_ROAD"
+    elif _is_explicit_public_visibility(root_p, args.repo_visibility):
+        skip_reason = "Explicit repo_visibility=public"
+    else:
+        skip_reason = f"Exempt standalone {res.door_type}"
+    print(f"[INFO] --require-post-impl-review skipped: {skip_reason}", file=sys.stderr)
+    return False, rec_prof, skip_reason
+
+
+def _load_post_impl_evidence(args: argparse.Namespace, root_p: Path) -> dict[str, Any]:
+    """Load and validate local Post-Impl review evidence for the current git diff."""
+    from ccba_harness._door_evidence import resolve_changed_files_freshness
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    since_epoch, target_hashes, dirty_mtimes, clean_epochs, err_reason = (
+        resolve_changed_files_freshness(root_p, args.files or [], since_ref=args.since_ref)
+    )
+    if err_reason is not None:
+        return {"valid": False, "reason": err_reason, "matched_file": None, "session_id": None}
+    pe_dir = (
+        Path(args.peer_exchange_dir).resolve()
+        if args.peer_exchange_dir
+        else (root_p / ".md" / "peer_exchange")
+    )
+    return verify_post_impl_review_evidence(
+        pe_dir,
+        since_epoch=since_epoch,
+        target_files_sha256=target_hashes,
+        dirty_mtimes=dirty_mtimes,
+        clean_commit_epochs=clean_epochs,
+    )
+
+
 def _resolve_triage_post_impl(
     args: argparse.Namespace,
     res: Any,
     root_p: Path,
-) -> tuple[bool, str | None, dict[str, Any] | None]:
+) -> tuple[bool, str | None, dict[str, Any] | None, str | None]:
     """Evaluates Post-Impl review policy and optional local pre-live evidence."""
-    from ccba_harness._door_evidence import resolve_changed_files_freshness
-    from ccba_harness.door_policy import (
-        evaluate_post_impl_review_policy,
-        resolve_repo_visibility,
-        verify_post_impl_review_evidence,
-    )
+    from ccba_harness.door_policy import evaluate_post_impl_review_policy, resolve_repo_visibility
 
     visibility, vis_warn = resolve_repo_visibility(root_p, args.repo_visibility)
     if vis_warn:
         print(vis_warn, file=sys.stderr)
     post_req, rec_prof = evaluate_post_impl_review_policy(
-        res,
-        repo_visibility=visibility,
-        wave_mode=args.wave_mode,
-        logic_loc=args.logic_loc,
+        res, repo_visibility=visibility, wave_mode=args.wave_mode, logic_loc=args.logic_loc
     )
-    evidence: dict[str, Any] | None = None
-    if args.require_post_impl_review and post_req:
-        since_epoch, target_hashes, dirty_mtimes, clean_epochs, err_reason = (
-            resolve_changed_files_freshness(root_p, args.files or [], since_ref=args.since_ref)
-        )
-        if err_reason is not None:
-            evidence = {
-                "valid": False,
-                "reason": err_reason,
-                "matched_file": None,
-                "session_id": None,
-            }
-        else:
-            pe_dir = (
-                Path(args.peer_exchange_dir).resolve()
-                if args.peer_exchange_dir
-                else (root_p / ".md" / "peer_exchange")
-            )
-            evidence = verify_post_impl_review_evidence(
-                pe_dir,
-                since_epoch=since_epoch,
-                target_files_sha256=target_hashes,
-                dirty_mtimes=dirty_mtimes,
-                clean_commit_epochs=clean_epochs,
-            )
-    return post_req, rec_prof, evidence
+    eff_req, eff_prof, skip_reason = _apply_implicit_post_impl_escalation(
+        args, res, root_p, post_req, rec_prof
+    )
+    evidence = (
+        _load_post_impl_evidence(args, root_p)
+        if (args.require_post_impl_review and eff_req)
+        else None
+    )
+    return eff_req, eff_prof, evidence, skip_reason
 
 
 def _print_door_triage_output(
@@ -202,7 +260,7 @@ def _execute_door_triage(args: argparse.Namespace) -> int:
         if res.door_type == "ONE_WAY_DOOR"
         else []
     )
-    post_req, rec_prof, evidence = _resolve_triage_post_impl(args, res, root_p)
+    post_req, rec_prof, evidence, skip_reason = _resolve_triage_post_impl(args, res, root_p)
     base_payload: dict[str, Any] = {
         **res.model_dump(mode="json"),
         "tradeoff_card_errors": card_errors,
@@ -210,6 +268,8 @@ def _execute_door_triage(args: argparse.Namespace) -> int:
         "post_impl_review_required": post_req,
         "recommended_review_profile": rec_prof,
     }
+    if skip_reason is not None:
+        base_payload["post_impl_gate_skipped_reason"] = skip_reason
     if evidence is not None:
         base_payload["post_impl_review_evidence"] = evidence
     payload, err_code = enrich_door_triage_dict(

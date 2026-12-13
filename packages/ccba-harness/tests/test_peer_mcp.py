@@ -471,10 +471,10 @@ def test_mcp_subprocess_env_preserves_proxy_and_isolates_child_pid(
 
 
 @pytest.mark.fast
-def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializes(
+def test_mcp_distinct_workspaces_and_linked_worktrees_run_concurrently_while_same_eff_serializes(
     tmp_path: Path,
 ) -> None:
-    """Distinct roots overlap in parallel, while main repo and linked worktree share one lock."""
+    """Distinct roots and linked worktrees overlap in parallel; same resolved eff stays FIFO."""
     ws_a = tmp_path / "repo_a"
     ws_b = tmp_path / "repo_b"
     ws_wt = tmp_path / "repo_a_wt"
@@ -487,18 +487,26 @@ def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializ
     ws_b.mkdir()
 
     a_entered = threading.Event()
+    wt_entered = threading.Event()
     release_a = threading.Event()
+    release_wt = threading.Event()
     timeline: list[str] = []
 
     def gated_dispatch(_subcmd: str, argv: list[str]) -> tuple[int, str, str]:
         root_val = argv[argv.index("--root") + 1] if "--root" in argv else ""
+        prompt_val = argv[argv.index("--prompt-file") + 1] if "--prompt-file" in argv else ""
         if Path(root_val) == ws_a:
             timeline.append("enter_a")
             a_entered.set()
             release_a.wait(timeout=3.0)
             timeline.append("exit_a")
+        elif Path(root_val) == ws_wt and prompt_val == "p1.md":
+            timeline.append("enter_wt1")
+            wt_entered.set()
+            release_wt.wait(timeout=3.0)
+            timeline.append("exit_wt1")
         else:
-            timeline.append(f"run_{Path(root_val).name}")
+            timeline.append(f"run_{Path(root_val).name}_{prompt_val}")
         return 0, "[OK]", ""
 
     r_in, w_in = os.pipe()
@@ -514,9 +522,17 @@ def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializ
             os.fdopen(w_in, "w", encoding="utf-8") as w,
             os.fdopen(r_out, "r", encoding="utf-8") as r,
         ):
-            for rid, root in (("a", ws_a), ("wt", ws_wt), ("b", ws_b)):
-                if rid == "wt":
+            calls = (
+                ("a", ws_a, "p.md"),
+                ("wt1", ws_wt, "p1.md"),
+                ("wt2", ws_wt, "p2.md"),
+                ("b", ws_b, "p.md"),
+            )
+            for rid, root, pf in calls:
+                if rid == "wt1":
                     assert a_entered.wait(timeout=2.0)
+                if rid == "wt2":
+                    assert wt_entered.wait(timeout=2.0)
                 w.write(
                     json.dumps(
                         {
@@ -525,7 +541,7 @@ def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializ
                             "method": "tools/call",
                             "params": {
                                 "name": "peer_dispatch",
-                                "arguments": {"prompt_file": "p.md", "root": str(root)},
+                                "arguments": {"prompt_file": pf, "root": str(root)},
                             },
                         }
                     )
@@ -535,12 +551,26 @@ def test_mcp_distinct_workspaces_run_concurrently_while_linked_worktree_serializ
             first = json.loads(r.readline())
             assert first["id"] == "b"
             assert "exit_a" not in timeline
+            release_wt.set()
+            second = json.loads(r.readline())
+            third = json.loads(r.readline())
+            assert {second["id"], third["id"]} == {"wt1", "wt2"}
+            assert "exit_a" not in timeline
             release_a.set()
-            rest = {json.loads(r.readline())["id"], json.loads(r.readline())["id"]}
-            assert rest == {"a", "wt"}
+            fourth = json.loads(r.readline())
+            assert fourth["id"] == "a"
         srv.join(timeout=3.0)
 
-    assert timeline.index("exit_a") < timeline.index("run_repo_a_wt")
+    assert timeline.index("exit_wt1") < timeline.index("run_repo_a_wt_p2.md")
+
+
+@pytest.mark.fast
+def test_mcp_subprocess_env_sets_managed_single_writer_flag() -> None:
+    """Verify _build_subprocess_env marks children with CCBA_PEER_MCP_MANAGED=1."""
+    from ccba_harness.cli.commands.peer_mcp import _build_subprocess_env
+
+    env = _build_subprocess_env()
+    assert env.get("CCBA_PEER_MCP_MANAGED") == "1"
 
 
 @pytest.mark.fast

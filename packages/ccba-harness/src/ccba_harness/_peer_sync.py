@@ -361,14 +361,15 @@ def mirror_worktree_peer_artifacts(
         from . import peer as _peer_mod
 
         main_exchange.mkdir(parents=True, exist_ok=True)
-        sources = [p for p in (prompt_path,) if p.is_file()]
-        if output_file.is_file() and output_file.resolve().parent == wt_exchange:
-            sources.append(output_file)
-        for src in sources:
-            dest = main_exchange / src.name
-            if src.resolve() != dest.resolve():
-                _peer_mod.atomic_write_bytes(dest, src.read_bytes())
-        _peer_mod._sync_if_peer_exchange_dir(main_exchange)
+        with FileMutexLock(main_exchange / ".mirror.lock", timeout=10.0):
+            sources = [p for p in (prompt_path,) if p.is_file()]
+            if output_file.is_file() and output_file.resolve().parent == wt_exchange:
+                sources.append(output_file)
+            for src in sources:
+                dest = main_exchange / src.name
+                if src.resolve() != dest.resolve():
+                    _peer_mod.atomic_write_bytes(dest, src.read_bytes())
+            _peer_mod._sync_if_peer_exchange_dir(main_exchange)
         return main_exchange
     except OSError as exc:
         sys.stderr.write(

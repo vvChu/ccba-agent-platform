@@ -6,7 +6,6 @@ import contextlib
 import datetime
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -18,6 +17,15 @@ from pathlib import Path
 from typing import Any
 
 from ._mutex import FileMutexLock
+from ._peer_failover_signals import (
+    _PROGRESS_LINE_PREFIXES as _PROGRESS_LINE_PREFIXES,
+)
+from ._peer_failover_signals import (
+    is_progress_line as is_progress_line,
+)
+from ._peer_failover_signals import (
+    sanitize_progress_log_line as sanitize_progress_log_line,
+)
 
 DEFAULT_PROGRESS_INTERVAL_SECONDS = 30.0
 DEFAULT_LIVE_PROGRESS_MAX_LINES = 200
@@ -26,19 +34,6 @@ _ESCAPE_INSPECTED_TOOLS: frozenset[str] = frozenset({"read_file", "grep", "list_
 _ESCAPE_ARG_KEYS: tuple[str, ...] = ("path", "target_file", "target_directory")
 _FORBIDDEN_ESCAPE_SEGMENTS: frozenset[str] = frozenset(
     {".venv", "venv", "site-packages", "node_modules"}
-)
-_PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
-    "[PEER-PROGRESS]",
-    "[PEER-FAILOVER]",
-    "[PEER-COOLDOWN]",
-    "[PEER-REFUSAL-COOLDOWN]",
-    "[PEER-STICKY]",
-    "[PEER-DEDUP]",
-    "[WARN-",
-)
-_FAILOVER_TAIL_RE = re.compile(r"^(\[PEER-FAILOVER\]\s+\S+\s+failed\s*\([^)]*\)):\s*.*$")
-_COOLDOWN_REASON_RE = re.compile(
-    r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:\s*[^)]*(\).*)$"
 )
 _LIVE_PROGRESS_THREAD_LOCK = threading.Lock()
 _ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[Any], int | None]] = {}
@@ -274,21 +269,6 @@ def _parse_event_timestamp(raw_ts: Any, fallback_mtime: float) -> float:
     return fallback_mtime
 
 
-def is_progress_line(line: str) -> bool:
-    """Return True when a stderr line carries a structured peer progress or warning tag."""
-    return line.lstrip().startswith(_PROGRESS_LINE_PREFIXES)
-
-
-def sanitize_progress_log_line(line: str) -> str:
-    """Strip control characters and free-form error snippets before persisting metadata logs."""
-    cleaned = " ".join(str(line or "").replace("\x00", " ").split())
-    if m_fail := _FAILOVER_TAIL_RE.match(cleaned):
-        cleaned = m_fail.group(1)
-    elif m_cd := _COOLDOWN_REASON_RE.match(cleaned):
-        cleaned = f"{m_cd.group(1)}{m_cd.group(2)}"
-    return cleaned[:240]
-
-
 def resolve_live_progress_log_path() -> Path | None:
     """Resolve XDG state log path, isolated under pytest unless CCBA_PEER_PROGRESS_LOG is set."""
     if override := os.getenv("CCBA_PEER_PROGRESS_LOG", "").strip():
@@ -351,9 +331,12 @@ def append_live_progress_line(
     *,
     log_path: Path | None = None,
     max_lines: int = DEFAULT_LIVE_PROGRESS_MAX_LINES,
+    from_mcp: bool = False,
 ) -> None:
     """Append sanitized metadata line to bounded XDG live_progress.log (always fail-open)."""
     try:
+        if not from_mcp and log_path is None and os.getenv("CCBA_PEER_MCP_MANAGED") == "1":
+            return
         target = log_path or resolve_live_progress_log_path()
         if target is None or target.is_symlink():
             return
@@ -634,14 +617,15 @@ def build_stderr_progress_handler(
         if not is_progress_line(raw_line):
             return
         cleaned = " ".join(raw_line.split())
-        _safe_write_stderr(f"[ccba-peer] {cleaned[:240]}\n")
-        append_live_progress_line(f"[mcp:{tool_name}] {sanitize_progress_log_line(cleaned)}")
+        sanitized = sanitize_progress_log_line(cleaned)
+        _safe_write_stderr(f"[ccba-peer] {sanitized[:240]}\n")
+        append_live_progress_line(f"[mcp:{tool_name}] {sanitized}", from_mcp=True)
         if progress_token is None or is_cancelled():
             return
         with step_lock:
             step_count += 1
             prog = step_count
-        params = {"progressToken": progress_token, "progress": prog, "message": cleaned[:300]}
+        params = {"progressToken": progress_token, "progress": prog, "message": sanitized[:300]}
         send_notification({"jsonrpc": "2.0", "method": "notifications/progress", "params": params})
 
     return _on_stderr_line

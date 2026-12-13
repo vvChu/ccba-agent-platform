@@ -408,7 +408,10 @@ def orchestrate_peer_co_review(
     if not envelope:
         return None
 
-    from ._peer_refusal_guard import check_parent_verdict_overwrite
+    from ._peer_refusal_guard import (
+        check_parent_verdict_overwrite,
+        warn_non_canonical_exchange_path,
+    )
 
     eff_root = (
         workspace_root.resolve()
@@ -420,6 +423,7 @@ def orchestrate_peer_co_review(
         final_out, request_id=envelope.request_id, resume_session_id=envelope.resume_session_id
     ):
         return None
+    warn_non_canonical_exchange_path(prompt_path, final_out, eff_root)
     temp_dir_obj = tempfile.TemporaryDirectory(prefix=f"peer_co_review_{envelope.request_id[:8]}_")
     temp_dir = Path(temp_dir_obj.name)
     try:

@@ -33,6 +33,7 @@ from ._peer_refusal_guard import (
     resolve_candidate_cooldown,
     warn_fork_chain_bloat,
     warn_future_envelope_timestamp,
+    warn_non_canonical_exchange_path,
 )
 
 # isort: skip_file
@@ -368,6 +369,13 @@ def prepare_invoke_context(
         target_out, request_id=envelope.request_id, resume_session_id=eff_resume
     ):
         return None
+    from ._peer_sync import infer_workspace_root_from_prompt  # noqa: PLC0415
+
+    warn_non_canonical_exchange_path(
+        prompt_path,
+        target_out,
+        workspace_root or infer_workspace_root_from_prompt(prompt_path),
+    )
     _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
     cands = _select_dispatch_candidates(
         raw_cands,
