@@ -1,5 +1,28 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Follow-Up Hardening Cơ Chế Peer Review (`A1`–`A3`, `PR #1084`)
-## `feat(ccba-harness)`: Gia Cố Cổng `door-triage --require-post-impl-review`, MCP Progress Single-Writer & Khóa Song Song Theo Worktree
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Observability `max_turns_reached` & Auto-Synthesis (`PR #1086`)
+## `feat(peer)`: Hiển Thị Lý Do `max_turns_reached` Và Cờ Chuyển Pha `[PEER-AUTO-SYNTHESIS]`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-14`):**
+> - [#1086](https://github.com/vvChu/ccba-agent-platform/pull/1086) (`a6fd9f12375e2e9378737868de1313727889f5e6`, `--squash` từ `84ce7c7e`, branch `feat/peer-auto-synthesis-observability` đã xóa local & remote)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q2`, [biên bản quyết định](../decisions/2026-12-14_peer_auto_synthesis_observability_grilling_resolution.md) — chốt giữ nguyên `max_turns = 8/9` theo đo đạc `~/.grok/sessions/*/updates.jsonl` trên `10/10` phiên `code_review` & Turn 2 KV-cache `87%–96%`); `door-triage --enforce-tradeoff-card` (`PAVED_ROAD`, `status: ok`); `audit_pr_comments.py --pr 1086` Exit `0` (`CodeRabbit SKIPPED`); `verify-patch --preset ci` (`7/7 PASS`, `ruff`, `mypy`, `pytest`, `validate_skills`, `compile_catalog`, `sync_hub_adr_matrix`); `verify-patch --preset code` (`3/3 PASS`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1086` MERGED (`a6fd9f12`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `18.76s`, `root-tests`: `681 passed, 1 skipped, 10 deselected in 22.54s`), Cổng 0.3 `PASS`, peer `pytest` (`141 passed in 3.40s`), `run_verify_harness.py` (`8 passed in 0.34s`), Outside Checks 1 & 2 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 2777d007^{commit} HEAD` = `0`, `compile_catalog.py --check` OK, `run_verify_harness.py` `8 passed in 0.32s`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1086` (`Q1`–`Q2`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **`cancellation_context.reason` & Prefix** | [`_peer_failover_signals.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py#L563-L621) | Thêm `"[PEER-AUTO-SYNTHESIS]"` vào `_PROGRESS_LINE_PREFIXES` (`#L565`) để đi qua đủ 3 kênh MCP/stderr/log; thêm `format_liveness_state()` (`#L613-L621`, `621/650` LOC) gắn lý do khớp `^[a-z0-9_-]{1,40}$` trên sự kiện `turn_ended`. | `141 passed`, Outside Check 1 |
+| **Liveness State Watchdog** | [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py#L136-L180) | Cập nhật `inspect_session_liveness()` gọi `format_liveness_state(evt)` (`639/650` LOC), trả về `turn_ended:cancelled(max_turns_reached)` thay vì `turn_ended:cancelled` trần mà vẫn giữ nguyên chữ ký tuple `(str \| None, float \| None)`. | `test_peer.py`, Outside Check 1 (`18505ee6`) |
+| **Auto-Synthesis Transition Marker** | [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py#L485-L530) | Thêm `_emit_auto_synthesis_notice()` ngay trước khi nối Turn 2 trong `_dispatch_grok_candidate()` (`631/650` LOC), phát `[PEER-AUTO-SYNTHESIS] model=<...> sid=<sid8> reason=<...> -> turn2_synthesis` qua `_safe_write_stderr` + `append_live_progress_line` (tuân thủ single-writer `CCBA_PEER_MCP_MANAGED=1`). | `test_peer_review_hardening.py`, Outside Check 2 |
+| **Unit Tests & Decision Log** | [`test_peer.py`](../../../packages/ccba-harness/tests/test_peer.py#L1494-L1529), [`test_peer_review_hardening.py`](../../../packages/ccba-harness/tests/test_peer_review_hardening.py#L662-L751), [`index.md`](../index.md), [`log.md`](../log.md) | Bổ sung unit test cho lý do `max_turns_reached` / unsafe chars / `preamble_only_stop` và đường truyền MCP single-writer; lưu biên bản & kiểm chứng TRIHT `12/12` targets. | `verify-patch --preset ci` (`7/7`), `8/8` CI |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Follow-Up Hardening Cơ Chế Peer Review (`A1`–`A3`, `PR #1084`)
+### `feat(ccba-harness)`: Gia Cố Cổng `door-triage --require-post-impl-review`, MCP Progress Single-Writer & Khóa Song Song Theo Worktree
 
 > **Pull Request Đã Hợp Nhất (`2026-12-13`):**
 > - [#1084](https://github.com/vvChu/ccba-agent-platform/pull/1084) (`ba491d4f45771f3d4bd0fef27085fc21df298d2e`, `--squash` từ `aa4b2241`, branch `feat/peer-review-followups-a1-a3` đã xóa local & remote)
@@ -8,9 +31,7 @@
 >
 > **Trạng thái kiểm chứng:** ✅ **PR `#1084` MERGED (`ba491d4f`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `17.76s`, `root-tests`: `681 passed, 1 skipped, 10 deselected in 23.36s`), Cổng 0.3 `PASS`, targeted `pytest` (`165 passed`), `run_verify_harness.py` (`8 passed`), Outside Checks 1 & 2 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 2777d007^{commit} HEAD` = `0`, `compile_catalog.py --check` OK, `run_verify_harness.py` `8 passed`).**
 
----
-
-## 1. Tổng Kết Thay Đổi — PR `#1084` (`A1`–`A3`)
+### Tổng Kết Thay Đổi — PR `#1084` (`A1`–`A3`)
 
 | Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
 | :--- | :--- | :--- | :---: |
