@@ -21,7 +21,7 @@ license: Apache-2.0
 argument-hint: '[test-type] [target]'
 metadata:
   author: claudekit
-  version: 3.1.0
+  version: 3.1.1
 disable-model-invocation: true
 bundle: _software
 scope: universal
@@ -57,6 +57,8 @@ k6 run load-test.js               # Load tests
 npx @axe-core/cli https://example.com  # Accessibility
 npx lighthouse https://example.com     # Performance
 ```
+
+> **Linux Sandbox Proxy (`run_command`):** Khi có `HTTP_PROXY`/`HTTPS_PROXY` + `SSL_CERT_FILE`, Chromium headless không đọc chứng chỉ này từ NSS và có thể lỗi `ERR_CERT_AUTHORITY_INVALID` với HTTPS ngoài; hãy attach Chrome host qua `--cdp-url http://127.0.0.1:9222` hoặc dùng `storageState`, chỉ chạy headless nội bộ cho HTTP `127.0.0.1` (xem `docs/rules/execution_runtime_guardrails.md` §15).
 
 ## Testing Strategy (Choose Your Model)
 

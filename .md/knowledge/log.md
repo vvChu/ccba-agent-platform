@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-14] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai Nâng Cấp `ccba-research` (`v1.5.0`), `LinkAuditor`, `Maskara` & Playwright
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `feat/ccba-research-hub-deterministic-gates`)
+- **Affected Files**: [decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../scripts/governance/link_auditor.py](../../scripts/governance/link_auditor.py), [../../packages/ccba-maskara/src/ccba_maskara/_scanner.py](../../packages/ccba-maskara/src/ccba_maskara/_scanner.py), [../../.agents/skills/ccba-research/SKILL.md](../../.agents/skills/ccba-research/SKILL.md), [../../.agents/skills/ccba-web-testing/SKILL.md](../../.agents/skills/ccba-web-testing/SKILL.md), [../../docs/rules/execution_runtime_guardrails.md](../../docs/rules/execution_runtime_guardrails.md)
+- **Summary**: Chốt `4` quyết định (`Q1`–`Q4`) và hội tụ Peer Plan Audit Pass 2 `APPROVE_PLAN` (`ab77a8fe` $\to$ `08570f40`, `grok-4.7-build`, Risk `2`, `0` blocking): thêm `git check-ignore -z --stdin` vào `LinkAuditor`, bộ lọc 2 yếu tố chính xác vào `ccba_maskara._scanner` (đồng bộ `covered_sha256` tại `verify-ccba-maskara`), nâng cấp `ccba-research` `v1.5.0` (`< 4,000` tokens), và chuẩn hóa §15 `execution_runtime_guardrails.md` + `ccba-web-testing` `v3.1.1`.
+
 ## [2026-12-14] [synthesize] | Triển Khai & Nghiệm Thu Observability `max_turns_reached` & Auto-Synthesis Trên `feat/peer-auto-synthesis-observability`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-14_peer_auto_synthesis_observability_grilling_resolution.md](decisions/2026-12-14_peer_auto_synthesis_observability_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py`, `packages/ccba-harness/src/ccba_harness/_peer_watchdog.py`, `packages/ccba-harness/src/ccba_harness/peer.py`, `packages/ccba-harness/tests/test_peer.py`, `packages/ccba-harness/tests/test_peer_review_hardening.py`
