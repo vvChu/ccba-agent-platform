@@ -657,3 +657,92 @@ def test_a3_mirror_lock_timeout_fails_open(
     monkeypatch.setattr("ccba_harness._peer_sync.FileMutexLock", _TimeoutLock)
     assert mirror_worktree_peer_artifacts(wt_repo, prompt_p, out_p) is None
     assert "Failed to mirror worktree peer artifacts" in capsys.readouterr().err
+
+
+def test_auto_synthesis_progress_marker_single_writer_and_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify [PEER-AUTO-SYNTHESIS] passes MCP handler, avoids duplicate log writes, and fires on Turn 2."""
+    import json
+
+    from ccba_harness._peer_failover_signals import is_progress_line, sanitize_progress_log_line
+    from ccba_harness._peer_progress import append_live_progress_line, build_stderr_progress_handler
+    from ccba_harness.peer import _dispatch_grok_candidate
+
+    sample = "[PEER-AUTO-SYNTHESIS] model=grok-4.7 sid=18505ee6 reason=max_turns_reached -> turn2_synthesis"
+    assert is_progress_line(sample) is True
+    assert sanitize_progress_log_line(sample) == sample
+
+    log_path = tmp_path / "live_progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_path))
+    monkeypatch.setenv("CCBA_PEER_MCP_MANAGED", "1")
+    append_live_progress_line(sample)
+    assert not log_path.exists()
+
+    notifs: list[dict[str, Any]] = []
+    handler = build_stderr_progress_handler(
+        "peer_dispatch", "tok-auto", notifs.append, lambda: False
+    )
+    handler(f"{sample}\n")
+    assert len(notifs) == 1
+    assert sample in notifs[0]["params"]["message"]
+    assert len(log_path.read_text(encoding="utf-8").splitlines()) == 1
+    assert sample in capsys.readouterr().err
+
+    sess_root = tmp_path / "sessions"
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+    prompt_p = tmp_path / "prompt_auto.md"
+    out_p = tmp_path / "grok_auto.md"
+    prompt_p.write_text("---\nrequest_id: r1\n---\nBody\n", encoding="utf-8")
+
+    for expected_reason, event_payload in (
+        (
+            "max_turns_reached",
+            {
+                "ts": "2026-12-14T01:39:12Z",
+                "type": "turn_ended",
+                "outcome": "cancelled",
+                "cancellation_context": {"reason": "max_turns_reached", "limit": 8},
+            },
+        ),
+        (
+            "preamble_only_stop",
+            {"ts": "2026-12-14T01:39:12Z", "type": "turn_ended", "outcome": "completed"},
+        ),
+    ):
+        call_n = 0
+
+        def _fake_once(
+            _pp: Path,
+            _of: Path,
+            _cand: str,
+            _opts: dict[str, Any],
+            _wt: bool,
+            eff_sid: str,
+            *,
+            payload: dict[str, Any] = event_payload,
+            **_kw: Any,
+        ) -> bool:
+            nonlocal call_n
+            call_n += 1
+            if call_n == 1:
+                ev_dir = sess_root / eff_sid
+                ev_dir.mkdir(parents=True, exist_ok=True)
+                (ev_dir / "events.jsonl").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+                return False
+            return True
+
+        monkeypatch.setattr("ccba_harness.peer._execute_candidate_once", _fake_once)
+        monkeypatch.setattr("ccba_harness.peer.is_max_turns_exhausted", lambda _sid: True)
+        monkeypatch.setattr("ccba_harness.peer.is_peer_shutdown_requested", lambda: False)
+        ok = _dispatch_grok_candidate(
+            prompt_p,
+            out_p,
+            "grok-4.7",
+            {"resume_session_id": "", "fork_session": False},
+            False,
+        )
+        assert ok is True
+        err_text = capsys.readouterr().err
+        assert "[PEER-AUTO-SYNTHESIS]" in err_text
+        assert f"reason={expected_reason} -> turn2_synthesis" in err_text

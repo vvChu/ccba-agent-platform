@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ._peer_failover_signals import is_refusal_stop
+from ._peer_failover_signals import format_liveness_state, is_refusal_stop
 from ._peer_profiles import (
     _VERDICT_ALIASES,
     AUDIT_BASE_SYSTEM_PROMPT,
@@ -173,9 +173,7 @@ def inspect_session_liveness(
                 ts = _parse_event_timestamp(evt.get("ts"), p.stat().st_mtime)
                 if min_timestamp is not None and ts < min_timestamp:
                     return None, None
-                etype = str(evt.get("type") or "")
-                detail = str(evt.get("phase") or evt.get("outcome") or "")
-                return f"{etype}:{detail}", max(0.0, time.time() - ts)
+                return format_liveness_state(evt), max(0.0, time.time() - ts)
     except Exception:
         pass
     return None, None

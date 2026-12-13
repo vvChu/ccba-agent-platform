@@ -46,6 +46,8 @@ from ._peer_models import (
 )
 from ._peer_dedup import execute_grok_invoke
 from ._peer_progress import (
+    _safe_write_stderr,
+    append_live_progress_line,
     extract_cmd_model,
     is_peer_shutdown_requested,
     peer_sigterm_guard,
@@ -480,6 +482,20 @@ def _execute_candidate_once(
             tmp_prompt.unlink(missing_ok=True)
 
 
+def _emit_auto_synthesis_notice(candidate: str, eff_sid: str) -> None:
+    """Emit a single-writer progress marker before launching Turn 2 Auto-Synthesis."""
+    state, _ = inspect_session_liveness(eff_sid)
+    reason = (
+        "max_turns_reached" if "max_turns_reached" in str(state or "") else "preamble_only_stop"
+    )
+    msg = (
+        f"[PEER-AUTO-SYNTHESIS] model={candidate} sid={eff_sid[:8]} "
+        f"reason={reason} -> turn2_synthesis"
+    )
+    _safe_write_stderr(f"{msg}\n")
+    append_live_progress_line(msg)
+
+
 def _dispatch_grok_candidate(
     prompt_path: Path,
     output_file: Path,
@@ -514,6 +530,7 @@ def _dispatch_grok_candidate(
         diag_out["session_id"] = eff_sid
     if ok or is_synth or is_peer_shutdown_requested() or not is_max_turns_exhausted(eff_sid):
         return ok
+    _emit_auto_synthesis_notice(candidate, eff_sid)
     synth_opts = {
         **_build_synthesis_opts(opts, eff_sid),
         "prior_duration": max(0.0, time.time() - t0),
