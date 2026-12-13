@@ -562,6 +562,7 @@ def resolve_verdict_model_flags(
 
 _PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
     "[PEER-PROGRESS]",
+    "[PEER-AUTO-SYNTHESIS]",
     "[PEER-FAILOVER]",
     "[PEER-COOLDOWN]",
     "[PEER-REFUSAL-COOLDOWN]",
@@ -604,3 +605,17 @@ def sanitize_progress_log_line(line: str) -> str:
     elif cleaned.startswith("[PREFLIGHT-OVERWRITE-PARENT]"):
         cleaned = "[PREFLIGHT-OVERWRITE-PARENT] parent verdict protected"
     return cleaned[:240]
+
+
+_SAFE_CANCEL_REASON_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
+
+
+def format_liveness_state(evt: Mapping[str, Any]) -> str:
+    """Format events.jsonl state token, appending safe cancellation reason on turn_ended."""
+    etype = str(evt.get("type") or "")
+    detail = str(evt.get("phase") or evt.get("outcome") or "")
+    if etype == "turn_ended" and isinstance(evt.get("cancellation_context"), Mapping):
+        reason = str(evt["cancellation_context"].get("reason") or "").strip()
+        if _SAFE_CANCEL_REASON_RE.fullmatch(reason):
+            return f"{etype}:{detail}({reason})"
+    return f"{etype}:{detail}"

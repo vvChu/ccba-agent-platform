@@ -1491,6 +1491,42 @@ def test_inspect_session_liveness_and_chat_history_recovery(tmp_path):
         _recover_verdict_from_chat_history(sid, parse_verdict_from_md, session_root=tmp_path) == ""
     )
 
+    # turn_ended cancellation_context.reason surface (safe chars only)
+    events_file.write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-14T01:39:12Z",
+                "type": "turn_ended",
+                "outcome": "cancelled",
+                "cancellation_context": {"reason": "max_turns_reached", "limit": 8},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert inspect_session_liveness(sid, session_root=tmp_path)[0] == (
+        "turn_ended:cancelled(max_turns_reached)"
+    )
+    events_file.write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-14T01:39:12Z",
+                "type": "turn_ended",
+                "outcome": "cancelled",
+                "cancellation_context": {"reason": "bad reason!\nline2"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert inspect_session_liveness(sid, session_root=tmp_path)[0] == "turn_ended:cancelled"
+    events_file.write_text(
+        json.dumps({"ts": "2026-12-14T01:40:49Z", "type": "turn_ended", "outcome": "completed"})
+        + "\n",
+        encoding="utf-8",
+    )
+    assert inspect_session_liveness(sid, session_root=tmp_path)[0] == "turn_ended:completed"
+
 
 def test_bounded_tool_budget_and_explore_then_synthesize_recovery(tmp_path, monkeypatch):
     """Verify AUDIT_BASE_SYSTEM_PROMPT across 5 read-only profiles and KV-cache-preserving synthesis on max_turns."""
