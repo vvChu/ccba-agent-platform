@@ -730,7 +730,13 @@ def _evaluate_verdict_candidate(
         sid, prompt_env, ts_epoch, by_sid, ambiguous_sids, since_epoch, now_ts
     ):
         return None
+    from ._peer_failover import is_same_family_model  # noqa: PLC0415
+
     raw_ts = verdict.timestamp or prompt_env.timestamp
+    primary_model = str(getattr(verdict.telemetry, "primary_model", "") or "").strip() or None
+    same_family = any(c.id == "COND-SAME-FAMILY-REVIEW" for c in verdict.conditions) or bool(
+        primary_model and is_same_family_model(primary_model)
+    )
     return ts_epoch, {
         "valid": True,
         "matched_file": md_path.name,
@@ -738,6 +744,8 @@ def _evaluate_verdict_candidate(
         "verdict": verdict.verdict,
         "session_id": sid,
         "timestamp": raw_ts,
+        "primary_model": primary_model,
+        "same_family": same_family,
     }
 
 

@@ -89,6 +89,12 @@ COMMANDS: tuple[CommandSpec, ...] = (
         help="Stdio MCP server for Level-2 peer dispatch and co-review.",
     ),
     CommandSpec(
+        names=("peer-cooldown",),
+        module="ccba_harness.cli.commands.peer_cooldown",
+        attr="run_peer_cooldown_cli",
+        help="Inspect or clear peer model quota and refusal cooldowns.",
+    ),
+    CommandSpec(
         names=("apply-anchor-patch", "peer-apply", "apply-patch"),
         module="ccba_harness.cli.commands.peer",
         attr="run_apply_anchor_patch_cli",
