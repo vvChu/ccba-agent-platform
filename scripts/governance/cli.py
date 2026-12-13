@@ -50,6 +50,11 @@ def run_docs_validation_cli(auditor: DocumentAuditor, args_list: list[str] | Non
     parser.add_argument(
         "--changed", action="store_true", help="Only validate markdown files changed in git"
     )
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="Include archive/ directories when scanning markdown directories",
+    )
 
     args = parser.parse_args(args_list)
 
@@ -85,6 +90,8 @@ def run_docs_validation_cli(auditor: DocumentAuditor, args_list: list[str] | Non
         "CDE",
         "peer_exchange",
     }
+    if not args.include_archive:
+        exclude_dirs.add("archive")
     md_files = []
 
     if docs_dir.is_file():
