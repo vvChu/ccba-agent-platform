@@ -16,13 +16,29 @@ from __future__ import annotations
 import argparse
 import datetime
 import math
-import os
 import re
 import shutil
 import sys
-import tempfile
 from collections.abc import Collection
 from pathlib import Path
+
+
+def _import_rotation_helpers():
+    try:
+        from scripts.governance import history_rotation as mod
+    except ImportError:
+        import history_rotation as mod  # type: ignore[import-not-found,no-redef]
+    return mod
+
+
+_rot = _import_rotation_helpers()
+DEFAULT_KEEP_RECENT = _rot.DEFAULT_KEEP_RECENT
+DEFAULT_ROTATE_THRESHOLD_KB = _rot.DEFAULT_ROTATE_THRESHOLD_KB
+_atomic_write_text = _rot._atomic_write_text
+_read_preserve_eol = _rot._read_preserve_eol
+collect_archived_history_headings = _rot.collect_archived_history_headings
+run_append_entry = _rot.run_append_entry
+run_rotate_history = _rot.run_rotate_history
 
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_FILE = HUB_ROOT / ".md" / "knowledge" / "session_learnings.md"
@@ -467,30 +483,6 @@ def run_compact(
     return _report_compaction_result(old_size, file_path.stat().st_size, max_size_kb)
 
 
-def _read_preserve_eol(path: Path) -> tuple[str, str]:
-    """Read UTF-8 text without newline translation and detect dominant line ending."""
-    with path.open("r", encoding="utf-8", newline="") as fh:
-        content = fh.read()
-    return content, ("\r\n" if "\r\n" in content else "\n")
-
-
-def _atomic_write_text(path: Path, text: str) -> None:
-    """Atomically write UTF-8 text preserving exact line endings via same-dir temp file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False
-        ) as fh:
-            fh.write(text)
-            tmp_path = Path(fh.name)
-        os.replace(tmp_path, path)
-    except Exception:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def _find_indented_block_end(norm_text: str, line_end: int) -> int:
     """Advance past contiguous indented sub-bullet lines immediately following a rule line."""
     pos = line_end
@@ -529,6 +521,36 @@ def _insert_new_rule_in_domain(norm_source: str, domain: int, new_block: str) ->
     prefix = norm_source[:dom_end].rstrip("\n")
     suffix = "\n\n" + norm_source[dom_end:].lstrip("\n") if dom_end < len(norm_source) else "\n"
     return prefix + "\n\n" + new_block + suffix
+
+
+def _commit_upsert_text(
+    file_path: Path,
+    rule_id: str,
+    source_text: str,
+    updated_norm: str,
+    eol: str,
+    max_size_kb: float,
+    invariants: list[str] | None,
+) -> int:
+    """Enforce byte budget, invariants, and zero-drop guard before atomic upsert write."""
+    final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
+    max_bytes = int(round(max_size_kb * 1024))
+    new_bytes = len(final_text.encode("utf-8"))
+    if new_bytes > max_bytes:
+        print(
+            f"[Error] Upsert exceeds {max_bytes} B budget by +{new_bytes - max_bytes} bytes ({new_bytes} B).",
+            file=sys.stderr,
+        )
+        return 1
+    if missing := verify_invariants(final_text, invariants):
+        print(f"[Error] Upsert missing required invariants: {missing}", file=sys.stderr)
+        return 1
+    if dropped := find_dropped_rules(source_text, final_text):
+        print(f"[Error] Upsert would drop active rules: {dropped}", file=sys.stderr)
+        return 1
+    _atomic_write_text(file_path, final_text)
+    print(f"[OK] Upserted {rule_id} ({new_bytes} / {max_bytes} B).")
+    return 0
 
 
 def run_upsert_rule(
@@ -578,62 +600,43 @@ def run_upsert_rule(
             return 1
         updated_norm = inserted
 
-    final_text = (updated_norm.rstrip("\n") + "\n").replace("\n", eol)
-    max_bytes = int(round(max_size_kb * 1024))
-    new_bytes = len(final_text.encode("utf-8"))
-    if new_bytes > max_bytes:
-        print(
-            f"[Error] Upsert exceeds {max_bytes} B budget by +{new_bytes - max_bytes} bytes ({new_bytes} B).",
-            file=sys.stderr,
-        )
-        return 1
-    if missing := verify_invariants(final_text, invariants):
-        print(f"[Error] Upsert missing required invariants: {missing}", file=sys.stderr)
-        return 1
-    if dropped := find_dropped_rules(source_text, final_text):
-        print(f"[Error] Upsert would drop active rules: {dropped}", file=sys.stderr)
-        return 1
-    _atomic_write_text(file_path, final_text)
-    print(f"[OK] Upserted {rule_id} ({new_bytes} / {max_bytes} B).")
-    return 0
+    return _commit_upsert_text(
+        file_path, rule_id, source_text, updated_norm, eol, max_size_kb, invariants
+    )
 
 
-def run_append_entry(entry_target: str, text_file: Path, target_path: Path) -> int:
-    """Append to session_learnings_history.md or prepend newest-first into log.md safely."""
-    if not text_file.is_file():
-        print(f"[Error] --text-file not found: {text_file}", file=sys.stderr)
-        return 1
-    entry_norm = text_file.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
-    if not entry_norm or not entry_norm.splitlines()[0].startswith("## "):
-        print(
-            "[Error] Entry --text-file must start with a '## ' markdown heading.", file=sys.stderr
-        )
-        return 1
-    heading = entry_norm.splitlines()[0].strip()
-    if target_path.is_file():
-        src, eol = _read_preserve_eol(target_path)
-        norm = src.replace("\r\n", "\n")
-        if any(ln.strip() == heading for ln in norm.splitlines()):
-            print(
-                f"[Error] Duplicate heading already exists in {target_path.name}: {heading}",
-                file=sys.stderr,
-            )
-            return 1
-    else:
-        norm, eol = "", "\n"
-
-    if entry_target == "log":
-        anchor = re.search(r"(?m)^## \[\d{4}-\d{2}-\d{2}\]", norm)
-        if anchor is not None:
-            updated = norm[: anchor.start()] + entry_norm + "\n\n" + norm[anchor.start() :]
-        else:
-            updated = (norm.rstrip("\n") + "\n\n" if norm.strip() else "") + entry_norm + "\n"
-    else:
-        updated = (norm.rstrip("\n") + "\n\n" if norm.strip() else "") + entry_norm + "\n"
-
-    _atomic_write_text(target_path, (updated.rstrip("\n") + "\n").replace("\n", eol))
-    print(f"[OK] Recorded entry '{heading}' into {target_path.name}.")
-    return 0
+def _add_rotation_and_mutation_args(parser: argparse.ArgumentParser) -> None:
+    """Register rule upsert, entry append, and history rotation CLI options."""
+    add = parser.add_argument
+    add("--upsert-rule", type=str, default=None, help="Rule ID (e.g. RULE-2.5) to upsert.")
+    add("--domain", type=int, default=None, help="Domain number 1..6 when inserting new rule.")
+    add("--text-file", type=Path, default=None, help="UTF-8 text file for upsert/append.")
+    add("--allow-deprecated-upsert", action="store_true", help="Allow deprecated rule upsert.")
+    add("--append-entry", action="store_true", help="Append/prepend a structured entry.")
+    add(
+        "--entry-target",
+        choices=["history", "log"],
+        default=None,
+        help="Target for --append-entry.",
+    )
+    add(
+        "--rotate-history",
+        action="store_true",
+        help="Rotate oldest history entries when oversized.",
+    )
+    add(
+        "--rotate-threshold-kb",
+        type=float,
+        default=DEFAULT_ROTATE_THRESHOLD_KB,
+        help="Rotation threshold KB.",
+    )
+    add(
+        "--keep-recent",
+        type=int,
+        default=DEFAULT_KEEP_RECENT,
+        help="Recent entries kept in hot history.",
+    )
+    add("--dry-run", action="store_true", help="Preview --rotate-history without writing files.")
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -641,57 +644,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Session Learnings Memory Compaction & Mutation Engine (ADR-0030, ADR-0057)."
     )
-    parser.add_argument(
+    add = parser.add_argument
+    add(
         "--profile",
         choices=["hub", "spoke", "generic-spoke"],
         default="hub",
-        help="Profile to use (hub, spoke, or generic-spoke; default: hub).",
+        help="Profile to use.",
     )
-    parser.add_argument("--target-dir", type=Path, default=None, help="Custom root directory.")
-    parser.add_argument("--file", type=Path, default=None, help="Path to session_learnings.md.")
-    parser.add_argument("--archive-dir", type=Path, default=None, help="Archive directory path.")
-    parser.add_argument(
-        "--max-size-kb",
-        type=float,
-        default=None,
-        help=f"Maximum size allowed in KB (default: {SOFT_TARGET_SIZE_KB} for upsert, {DEFAULT_MAX_SIZE_KB} for check/compact).",
-    )
-    parser.add_argument(
-        "--max-lines",
-        type=int,
-        default=None,
-        help=f"Optional maximum line count for --check (defaults to {DEFAULT_SPOKE_MAX_LINES} for generic-spoke).",
-    )
-    parser.add_argument("--check", action="store_true", help="Check size and invariants.")
-    parser.add_argument("--stats", action="store_true", help="Display file metrics.")
-    parser.add_argument("--compact", action="store_true", help="Execute compaction.")
-    parser.add_argument(
-        "--allow-rule-drop-ids",
-        type=str,
-        default="",
-        help="Comma-separated active RULE-X.Y IDs explicitly permitted to drop during --compact.",
-    )
-    parser.add_argument(
-        "--upsert-rule", type=str, default=None, help="Rule ID (e.g. RULE-2.5) to upsert."
-    )
-    parser.add_argument(
-        "--domain", type=int, default=None, help="Domain number 1..6 when inserting a new rule."
-    )
-    parser.add_argument(
-        "--text-file", type=Path, default=None, help="UTF-8 text file for upsert/append."
-    )
-    parser.add_argument(
-        "--allow-deprecated-upsert", action="store_true", help="Allow upserting deprecated rule ID."
-    )
-    parser.add_argument(
-        "--append-entry", action="store_true", help="Append/prepend a structured entry."
-    )
-    parser.add_argument(
-        "--entry-target",
-        choices=["history", "log"],
-        default=None,
-        help="Target for --append-entry.",
-    )
+    add("--target-dir", type=Path, default=None, help="Custom root directory.")
+    add("--file", type=Path, default=None, help="Path to session_learnings.md.")
+    add("--archive-dir", type=Path, default=None, help="Archive directory path.")
+    add("--max-size-kb", type=float, default=None, help="Max size budget in KB.")
+    add("--max-lines", type=int, default=None, help="Optional max line count for --check.")
+    add("--check", action="store_true", help="Check size and invariants.")
+    add("--stats", action="store_true", help="Display file metrics.")
+    add("--compact", action="store_true", help="Execute compaction.")
+    add("--allow-rule-drop-ids", type=str, default="", help="Allowed dropped RULE-X.Y IDs.")
+    _add_rotation_and_mutation_args(parser)
     return parser
 
 
@@ -754,6 +723,13 @@ def _dispatch_mutation_modes(
             else target_file.parent / "log.md"
         )
         return run_append_entry(args.entry_target, args.text_file, dest)
+    if args.rotate_history:
+        return run_rotate_history(
+            target_archive / "session_learnings_history.md",
+            threshold_kb=args.rotate_threshold_kb,
+            keep_recent=args.keep_recent,
+            dry_run=args.dry_run,
+        )
     return None
 
 

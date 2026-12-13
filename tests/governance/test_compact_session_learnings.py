@@ -1022,3 +1022,265 @@ def test_upsert_rule_inserts_into_colon_domain_heading(
     assert "## Miền 2: Quality & Tests" in content
     assert "- **RULE-2.41 [Guard]**: Colon domain heading rule." in content
     assert content.index("RULE-2.10") < content.index("RULE-2.41") < content.index("---")
+
+
+def _seed_rotatable_history(
+    root: Path, count: int = 25, *, eol: str = "\r\n", pad_bytes: int = 450
+) -> tuple[Path, Path]:
+    kb = root / ".md" / "knowledge"
+    arch = kb / "archive"
+    arch.mkdir(parents=True, exist_ok=True)
+    sl = kb / "session_learnings.md"
+    sl.write_text("# Active\n", encoding="utf-8")
+    hist = arch / "session_learnings_history.md"
+
+    parts = ["# History\n\n> **Scope:** Spoke\n\n---\n\n"]
+    for idx in range(1, count + 1):
+        extra = ""
+        if idx == 5:
+            extra = "```markdown\n## fenced fake heading inside entry 5\n```\n"
+        filler = f"- Detail {'x' * pad_bytes} item {idx}\n"
+        parts.append(f"## {idx}. Phiên {idx:02d}/12/2026 — Mục {idx}\n\n{extra}{filler}\n")
+
+    raw = "".join(parts).replace("\n", eol)
+    with hist.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(raw)
+    return sl, hist
+
+
+def test_rotate_history_dry_run_execute_zero_data_loss_and_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify dry-run, verbatim fenced-aware rotation, CRLF preservation, and idempotency."""
+    from scripts.governance.history_rotation import split_history_entries
+
+    sl, hist = _seed_rotatable_history(tmp_path, count=25, eol="\r\n")
+    original_bytes = hist.read_bytes()
+
+    # 1. Dry-run makes zero disk changes
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(sl),
+            "--rotate-history",
+            "--rotate-threshold-kb",
+            "10.0",
+            "--keep-recent",
+            "5",
+            "--dry-run",
+        ],
+    )
+    assert compact_main() == 0
+    assert hist.read_bytes() == original_bytes
+    assert not list((hist.parent).glob("session_learnings_history_archive_*.md"))
+
+    # 2. Execute rotation
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(sl),
+            "--rotate-history",
+            "--rotate-threshold-kb",
+            "10.0",
+            "--keep-recent",
+            "5",
+        ],
+    )
+    assert compact_main() == 0
+
+    frozen_files = sorted(hist.parent.glob("session_learnings_history_archive_*.md"))
+    assert len(frozen_files) == 1
+    assert frozen_files[0].name == "session_learnings_history_archive_entries_001_020.md"
+
+    with frozen_files[0].open("r", encoding="utf-8", newline="") as fh:
+        frozen_raw = fh.read()
+    with hist.open("r", encoding="utf-8", newline="") as fh:
+        hot_raw = fh.read()
+
+    assert "\r\n" in frozen_raw and "\n" not in frozen_raw.replace("\r\n", "")
+    assert "\r\n" in hot_raw and "\n" not in hot_raw.replace("\r\n", "")
+    assert "## fenced fake heading inside entry 5" in frozen_raw
+    assert frozen_files[0].name in hot_raw
+
+    _, archived_entries = split_history_entries(frozen_raw.replace("\r\n", "\n"))
+    _, kept_entries = split_history_entries(hot_raw.replace("\r\n", "\n"))
+    assert len(archived_entries) == 20
+    assert len(kept_entries) == 5
+    assert archived_entries[0].heading.startswith("## 1. ")
+    assert archived_entries[-1].heading.startswith("## 20. ")
+    assert kept_entries[0].heading.startswith("## 21. ")
+    assert kept_entries[-1].heading.startswith("## 25. ")
+
+    # 3. Second invocation is idempotent no-op when hot file <= threshold
+    hot_after_first = hist.read_bytes()
+    assert compact_main() == 0
+    assert hist.read_bytes() == hot_after_first
+    assert len(list(hist.parent.glob("session_learnings_history_archive_*.md"))) == 1
+
+
+def test_rotate_history_second_rotation_updates_single_index_line_and_collision_suffix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second rotation updates the single index pointer in-place and avoids filename collisions."""
+    from scripts.governance.history_rotation import ROTATED_INDEX_PREFIX, run_rotate_history
+
+    sl, hist = _seed_rotatable_history(tmp_path, count=10, eol="\n", pad_bytes=500)
+    assert run_rotate_history(hist, threshold_kb=4.0, keep_recent=6) == 0
+
+    # Pre-create collision file for next expected stem (entries_005_006)
+    (hist.parent / "session_learnings_history_archive_entries_005_006.md").write_text(
+        "# Preexisting Collision\n\n## 999. Unrelated\n- Keep\n", encoding="utf-8"
+    )
+    assert run_rotate_history(hist, threshold_kb=2.0, keep_recent=4) == 0
+
+    assert (hist.parent / "session_learnings_history_archive_entries_005_006_p02.md").is_file()
+    hot_text = hist.read_text(encoding="utf-8")
+    index_lines = [ln for ln in hot_text.splitlines() if ln.startswith(ROTATED_INDEX_PREFIX)]
+    assert len(index_lines) == 1
+    assert "session_learnings_history_archive_entries_001_004.md" in index_lines[0]
+    assert "session_learnings_history_archive_entries_005_006_p02.md" in index_lines[0]
+
+
+def test_rotate_history_duplicate_heading_checks_and_fail_closed_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject duplicate headings across hot & frozen archives, small counts, and invalid flags."""
+    from scripts.governance.history_rotation import run_rotate_history
+
+    sl, hist = _seed_rotatable_history(tmp_path, count=8, eol="\n", pad_bytes=600)
+    assert run_rotate_history(hist, threshold_kb=2.0, keep_recent=4) == 0
+
+    # 1. --append-entry rejects heading already rotated to frozen archive
+    dup_entry = tmp_path / "dup.md"
+    dup_entry.write_text("## 1. Phiên 01/12/2026 — Mục 1\n- Duplicate\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(sl),
+            "--append-entry",
+            "--entry-target",
+            "history",
+            "--text-file",
+            str(dup_entry),
+        ],
+    )
+    assert compact_main() == 1
+
+    # 2. Brand-new heading appends cleanly after rotation
+    fresh_entry = tmp_path / "fresh.md"
+    fresh_entry.write_text("## 9. Phiên 09/12/2026 — Mục 9\n- Fresh\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compact_session_learnings.py",
+            "--file",
+            str(sl),
+            "--append-entry",
+            "--entry-target",
+            "history",
+            "--text-file",
+            str(fresh_entry),
+        ],
+    )
+    assert compact_main() == 0
+    assert "## 9. Phiên 09/12/2026 — Mục 9" in hist.read_text(encoding="utf-8")
+
+    # 3. Over threshold with len(entries) <= keep_recent fails closed
+    before_bytes = hist.read_bytes()
+    assert run_rotate_history(hist, threshold_kb=1.0, keep_recent=10) == 1
+    assert hist.read_bytes() == before_bytes
+
+    # 4. Duplicate heading inside hot history itself fails closed
+    hist.write_text(
+        "# H\n\n## 10. Same\n- A " + ("x" * 1200) + "\n\n## 10. Same\n- B\n\n## 11. Next\n- C\n",
+        encoding="utf-8",
+    )
+    assert run_rotate_history(hist, threshold_kb=0.5, keep_recent=1) == 1
+
+    # 4b. Heading kept in hot window (to_keep) colliding with frozen archive also fails closed
+    hist.write_text(
+        "# H\n\n## 90. Brand New\n- A "
+        + ("x" * 1200)
+        + "\n\n## 1. Phiên 01/12/2026 — Mục 1\n- Kept dup\n",
+        encoding="utf-8",
+    )
+    assert run_rotate_history(hist, threshold_kb=0.5, keep_recent=1) == 1
+
+    # 5. Invalid args & missing file fail closed
+    assert run_rotate_history(hist, threshold_kb=0.0, keep_recent=2) == 1
+    assert run_rotate_history(hist, threshold_kb=1.0, keep_recent=0) == 1
+    assert run_rotate_history(tmp_path / "missing.md", threshold_kb=1.0, keep_recent=2) == 1
+
+
+def test_rotate_history_supports_all_three_profiles_and_direct_script_invocation(
+    tmp_path: Path,
+) -> None:
+    """Verify --profile hub/spoke/generic-spoke target resolution and Spoke-cwd direct execution."""
+    import subprocess
+    from argparse import Namespace
+
+    from scripts.governance.compact_session_learnings import _resolve_profile_targets
+
+    for prof in ("hub", "spoke", "generic-spoke"):
+        root = tmp_path / f"ws_{prof}"
+        _, arch, _, _ = _resolve_profile_targets(
+            Namespace(profile=prof, target_dir=root, file=None, archive_dir=None)
+        )
+        assert arch == root.resolve() / ".md" / "knowledge" / "archive"
+
+    spoke_root = tmp_path / "external_spoke"
+    sl, _ = _seed_rotatable_history(spoke_root, count=6, eol="\n", pad_bytes=500)
+    script_path = (
+        Path(__file__).resolve().parent.parent.parent
+        / "scripts"
+        / "governance"
+        / "compact_session_learnings.py"
+    )
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--profile",
+            "generic-spoke",
+            "--file",
+            str(sl),
+            "--rotate-history",
+            "--rotate-threshold-kb",
+            "1.0",
+            "--keep-recent",
+            "2",
+            "--dry-run",
+        ],
+        cwd=spoke_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "[DRY-RUN] Would rotate 4/6 entries" in res.stdout
+
+
+def test_compact_session_learnings_respects_800_loc_budget() -> None:
+    """Enforce <= 800 LOC module budget on compact_session_learnings.py."""
+    script_path = (
+        Path(__file__).resolve().parent.parent.parent
+        / "scripts"
+        / "governance"
+        / "compact_session_learnings.py"
+    )
+    loc = len(script_path.read_text(encoding="utf-8").splitlines())
+    assert loc <= 800, f"compact_session_learnings.py exceeded 800 LOC budget: {loc}"

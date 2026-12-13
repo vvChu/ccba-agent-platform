@@ -50,5 +50,31 @@ python scripts/governance/compact_session_learnings.py \
 ```
 
 - **Quy tắc neo Archive:** Khi truyền `--file` mà bỏ qua `--archive-dir`, CLI tự suy diễn thư mục `archive` cùng cấp với `target_file.resolve().parent` (tránh ghi nhầm sang Hub nếu quên `--profile`); chỉ truyền `--archive-dir` khi muốn trỏ đích khác. Khi bỏ `--file`, archive giữ nguyên theo thư mục gốc của `--profile`.
-- **Điều kiện đầu vào:** Dòng đầu của `--text-file` bắt buộc là heading Markdown `## ...`; nếu heading đã tồn tại trong tệp đích thì từ chối ghi trùng.
+- **Điều kiện đầu vào:** Dòng đầu của `--text-file` bắt buộc là heading Markdown `## ...`; nếu heading đã tồn tại trong tệp đích hoặc trong các tệp archive đóng băng (`session_learnings_history_archive_*.md`) thì từ chối ghi trùng.
 - Mọi thao tác đọc/ghi giữ nguyên chuẩn kết thúc dòng gốc (LF hoặc CRLF) qua ghi tạm nguyên tử cùng thư mục.
+
+---
+
+## 3. Xoay vòng Lưu trữ Lịch sử (`--rotate-history`)
+
+Khi `archive/session_learnings_history.md` vượt ngưỡng `200.0` KB (mặc định `--rotate-threshold-kb 200.0`), xoay vòng nguyên bản các mục `## ` cũ sang tệp đóng băng `session_learnings_history_archive_*.md` và giữ lại `N` mục mới nhất (mặc định `--keep-recent 20`) trong tệp cửa sổ hiện tại để tránh tràn ngân sách đọc/audit:
+
+```bash
+# Kiểm tra trước (không ghi đĩa) trên Hub:
+python scripts/governance/compact_session_learnings.py --rotate-history --dry-run
+
+# Thực thi xoay vòng trên Hub (mặc định ngưỡng 200 KB, giữ 20 mục mới nhất):
+python scripts/governance/compact_session_learnings.py --rotate-history
+
+# Thực thi xoay vòng trên Spoke:
+python "$CCBA_HUB_PATH/scripts/governance/compact_session_learnings.py" \
+  --profile generic-spoke \
+  --file .md/knowledge/session_learnings.md \
+  --rotate-history --dry-run
+```
+
+- **Bất biến an toàn (Fail-Closed & Zero-Data-Loss):**
+  - Chuyển nguyên vẹn các mục `## ` cũ (nhận diện ngoài code fence) sang `session_learnings_history_archive_<entries_XXX_YYY|YYYY_QN>.md` (tự tránh đụng tên `_p02`..`_p99` nếu đã tồn tại).
+  - Cập nhật đúng 1 dòng mục lục `> **Kho lưu trữ đóng băng (Rotated Archives):** ...` ở đầu `session_learnings_history.md` để tra cứu liền mạch và vẫn tương thích với `--append-entry --entry-target history`.
+  - Chống trùng heading trên cả tệp hiện tại lẫn toàn bộ các tệp đóng băng trước khi ghi; ghi tệp đóng băng trước, kiểm tra tổng số mục `before == archived + kept`, rồi mới thay nguyên tử `session_learnings_history.md`.
+  - Nếu dung lượng đã `<= --rotate-threshold-kb`, lệnh trả về Exit `0` (idempotent no-op).
