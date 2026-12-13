@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
@@ -15,10 +16,19 @@ from ._door_evidence import capture_pre_review_sha256
 from ._mutex import FileMutexLock
 from ._peer_progress import is_peer_shutdown_requested
 from ._peer_refusal_guard import (
+    DEFAULT_LOCAL_PROMPT_MAX_BYTES as DEFAULT_LOCAL_PROMPT_MAX_BYTES,
+    DEFAULT_LOCAL_RESUME_MAX_TOKENS as DEFAULT_LOCAL_RESUME_MAX_TOKENS,
+    DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES as DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES,
+    _LOCAL_MODEL_PREFIXES as _LOCAL_MODEL_PREFIXES,
+    _apply_local_size_guard as _apply_local_size_guard,
     _check_signoff_triage_tags as _check_signoff_triage_tags,
+    _emit_cooldown_logs as _emit_cooldown_logs,
     _env_float as _env_float,
     atomic_write_json,
+    check_parent_verdict_overwrite as check_parent_verdict_overwrite,
     clear_model_refusals,
+    filter_cross_provider_claude_fork as filter_cross_provider_claude_fork,
+    is_local_model as is_local_model,
     record_model_refusal,
     resolve_candidate_cooldown,
     warn_fork_chain_bloat,
@@ -47,23 +57,13 @@ from ._peer_failover_signals import (  # noqa: F401
     recover_session_reasoning_tokens as recover_session_reasoning_tokens,
 )
 
-DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
-DEFAULT_LOCAL_RESUME_MAX_TOKENS = 18_000
 DEFAULT_COOLDOWN_TTL_SECONDS = 1800.0
 DEFAULT_MIN_DYNAMIC_COOLDOWN_TTL_SECONDS = 60.0
 DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS = 14400.0
 DEFAULT_GATEWAY_COOLDOWN_MAX_TTL_SECONDS = 21600.0
-_LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
-    "qwen-local local- rag-core rag-light qwen-3. qwen3. tier-local".split()
-)
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _PREFIX_BOUNDARY_CHARS: tuple[str, ...] = ("-", ".", "_")
-
-
-def is_local_model(model: str) -> bool:
-    """Return True when the model slug targets a local DGX GPU model."""
-    return str(model or "").strip().lower().startswith(_LOCAL_MODEL_PREFIXES)
 
 
 def is_same_family_model(model: str) -> bool:
@@ -259,15 +259,20 @@ def _load_validated_envelope(
     workspace_root: Path | None = None,
 ) -> tuple[str, Any, Path] | None:
     """Read prompt markdown, validate YAML envelope, and resolve target output path."""
+    from ._peer_frontmatter import explain_envelope_error
     from ._peer_sync import resolve_path_against_root
     from .peer import parse_envelope_from_md, safe_read_and_hash
 
     content, _ = safe_read_and_hash(prompt_path)
     envelope = parse_envelope_from_md(content or "", prompt_path=prompt_path)
     if not envelope or (not envelope.output_path and not output_file):
-        sys.stderr.write(
-            f"[PREFLIGHT-ENVELOPE-ERROR] Prompt '{prompt_path.name}' lacks valid YAML frontmatter (--- ... ---).\n"
+        detail = (
+            explain_envelope_error(content or "", prompt_path=prompt_path)
+            if envelope is None
+            else "missing output_path/output_file"
         )
+        msg = detail or "lacks valid YAML frontmatter (--- ... ---)"
+        sys.stderr.write(f"[PREFLIGHT-ENVELOPE-ERROR] Prompt '{prompt_path.name}': {msg}.\n")
         return None
     warn_future_envelope_timestamp(prompt_path, envelope)
     target_out = (
@@ -287,26 +292,33 @@ def _select_dispatch_candidates(
     cwd: Path | None,
     profile: str | None = None,
     prompt_path: Path | None = None,
+    target_files: Sequence[str] | None = None,
 ) -> list[str]:
-    """Applies local size guard, logs cooldowns, filters candidates, and applies sticky affinity."""
+    """Applies fork guard, local size guard, cooldown filtering, and sticky affinity."""
     if eff_resume and prompt_path is not None:
         est = estimate_parent_session_context_tokens(eff_resume, cwd=cwd)
         warn_fork_chain_bloat(prompt_path, eff_resume, est)
+    fork_filtered = filter_cross_provider_claude_fork(
+        raw_cands, eff_resume, explicit_model=explicit_model, cwd=cwd, emit_log=True
+    )
     sized = _apply_local_size_guard(
-        raw_cands,
+        fork_filtered,
         prompt_bytes=prompt_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
         cwd=cwd,
+        target_files=target_files,
+        emit_log=True,
     )
     _emit_cooldown_logs(sized, explicit_model=explicit_model, profile=profile)
     cands = filter_candidates_for_dispatch(
-        raw_cands,
+        fork_filtered,
         prompt_bytes=prompt_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
         cwd=cwd,
         profile=profile,
+        target_files=target_files,
     )
     selected, _ = apply_session_sticky_affinity(
         cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd
@@ -352,6 +364,10 @@ def prepare_invoke_context(
     raw_cands = _peer._resolve_target_models(model, tier, spec)
     p_bytes = len(content.encode("utf-8")) if content else None
     exp, eff_resume = bool(model), opts.get("resume_session_id")
+    if not check_parent_verdict_overwrite(
+        target_out, request_id=envelope.request_id, resume_session_id=eff_resume
+    ):
+        return None
     _check_signoff_triage_tags(prompt_path, content, eff_prof, eff_resume)
     cands = _select_dispatch_candidates(
         raw_cands,
@@ -361,6 +377,7 @@ def prepare_invoke_context(
         cwd=workspace_root,
         profile=eff_prof,
         prompt_path=prompt_path,
+        target_files=envelope.target_files,
     )
     return target_out, opts, cands, str(spec.get("model") or "")
 
@@ -547,67 +564,6 @@ def run_candidates_with_failover(
     return False
 
 
-def _apply_local_size_guard(
-    candidates: list[str],
-    *,
-    prompt_bytes: int | None,
-    explicit_model: bool,
-    resume_session_id: str | None = None,
-    session_root: Path | None = None,
-    cwd: Path | None = None,
-) -> list[str]:
-    """Drop local models when prompt bytes or resumed parent context exceed local safety limits."""
-    if not candidates or explicit_model:
-        return list(candidates)
-    max_bytes = int(
-        _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
-    )
-    over_prompt = prompt_bytes is not None and prompt_bytes > max_bytes
-    over_resume = False
-    if not over_prompt and resume_session_id:
-        max_resume_tokens = int(
-            _env_float("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", float(DEFAULT_LOCAL_RESUME_MAX_TOKENS))
-        )
-        if max_resume_tokens > 0:
-            est = estimate_parent_session_context_tokens(
-                resume_session_id, session_root=session_root, cwd=cwd
-            )
-            over_resume = est is not None and est > max_resume_tokens
-    if over_prompt or over_resume:
-        return [c for c in candidates if not is_local_model(c)] or list(candidates)
-    return list(candidates)
-
-
-def _emit_cooldown_logs(
-    sized: list[str], *, explicit_model: bool, now: float | None = None, profile: str | None = None
-) -> None:
-    """Emit [PEER-COOLDOWN] diagnostics to stderr for active cooldown skips or fail-open."""
-    if not sized or explicit_model or is_cooldown_ignored():
-        return
-    now_ts = time.time() if now is None else float(now)
-    cooldowns = load_active_cooldowns(now=now_ts)
-    active = [
-        (c, rec)
-        for c in sized
-        if (rec := resolve_candidate_cooldown(cooldowns, c, profile)[0]) is not None
-    ]
-    if not active:
-        return
-    if len(active) == len(sized):
-        sys.stderr.write(
-            f"[PEER-COOLDOWN] All candidates in cooldown ({', '.join(sized)}); failing open.\n"
-        )
-        sys.stderr.flush()
-        return
-    for cand, rec in active:
-        rem = max(0, int(float(rec.get("expires_at", 0.0) or 0.0) - now_ts))
-        why = (" ".join(str(rec.get("reason") or "").split()) or "quota")[
-            :DEFAULT_STDERR_SNIPPET_MAX_CHARS
-        ]
-        sys.stderr.write(f"[PEER-COOLDOWN] Skipping {cand} ({rem}s remaining, reason: {why})\n")
-    sys.stderr.flush()
-
-
 def filter_candidates_for_dispatch(
     candidates: list[str],
     *,
@@ -618,8 +574,9 @@ def filter_candidates_for_dispatch(
     session_root: Path | None = None,
     cwd: Path | None = None,
     profile: str | None = None,
+    target_files: Sequence[str] | None = None,
 ) -> list[str]:
-    """Filter candidate models by prompt/resume size guards and active cooldowns."""
+    """Filter candidate models by prompt/target_files/resume size guards and active cooldowns."""
     sized = _apply_local_size_guard(
         candidates,
         prompt_bytes=prompt_bytes,
@@ -627,6 +584,8 @@ def filter_candidates_for_dispatch(
         resume_session_id=resume_session_id,
         session_root=session_root,
         cwd=cwd,
+        target_files=target_files,
+        emit_log=False,
     )
     if not sized or explicit_model or is_cooldown_ignored():
         return sized
