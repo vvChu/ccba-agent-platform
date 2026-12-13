@@ -361,3 +361,26 @@ def test_sharepoint_auth_cookie_safe_and_prose_exclusions(scanner: MaskaraScanne
     ]
     for case in safe_cases:
         assert scanner.scan_text(case) == [], f"Unexpected alert on: {case}"
+
+
+def test_two_factor_auth_config_enum_exemption(scanner: MaskaraScanner) -> None:
+    """Exempt only non-secret config selector suffixes paired with exact safe enum values."""
+    safe_configs = [
+        "MS_AUTH_CREDENTIAL_" + "TYPE=certificate",
+        "AUTH_CREDENTIAL_" + "MODE=managed_identity",
+        "CREDENTIAL_" + "PROVIDER=workload_identity",
+        "MS_AUTH_CREDENTIAL_" + "TYPE=client_secret",
+    ]
+    for sample in safe_configs:
+        assert scanner.scan_text(sample) == [], f"Unexpected alert on safe enum: {sample}"
+
+    secret_cases = [
+        "MS_AUTH_CREDENTIAL_" + "TYPE=" + "certificate_EXTRA",
+        "MS_AUTH_CREDENTIAL_" + "TYPE_SECRET=" + "certificate",
+        "MS_AUTH_" + "CREDENTIAL=" + "client_secret",
+        "MS_AUTH_CREDENTIAL_" + "TYPE=" + "super_secret_pw_99",
+    ]
+    for sample in secret_cases:
+        findings = scanner.scan_text(sample)
+        rule_ids = [f["rule_id"] for f in findings]
+        assert "env-secret" in rule_ids, f"Expected env-secret detection for: {sample}"

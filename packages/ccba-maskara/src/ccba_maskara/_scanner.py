@@ -146,6 +146,48 @@ _COLLECTION_PREFIXES: tuple[str, ...] = (
     "tuple[",
 )
 
+_NON_SECRET_CONFIG_KEY_SUFFIXES: tuple[str, ...] = (
+    "_type",
+    "_mode",
+    "_method",
+    "_provider",
+    "_scheme",
+    "_flow",
+    "_strategy",
+    "_backend",
+)
+
+_SAFE_AUTH_CONFIG_ENUMS: frozenset[str] = frozenset(
+    {
+        "certificate",
+        "managed_identity",
+        "workload_identity",
+        "device_code",
+        "interactive",
+        "client_secret",
+        "client_certificate",
+        "oauth2",
+        "oidc",
+        "saml",
+        "bearer",
+        "mtls",
+        "default",
+        "none",
+        "anonymous",
+        "kerberos",
+        "windows_integrated",
+        "service_principal",
+        "federated",
+    }
+)
+
+
+def _is_safe_auth_config_enum(key_stem: str, lower_val: str) -> bool:
+    """Return True only when a non-secret config selector key holds an exact safe enum."""
+    return (
+        key_stem.endswith(_NON_SECRET_CONFIG_KEY_SUFFIXES) and lower_val in _SAFE_AUTH_CONFIG_ENUMS
+    )
+
 
 def is_safe_or_template(val: str, key_hint: str = "") -> bool:
     """Check if value is a known safe string, template expression, or non-sensitive numeric value."""
@@ -187,6 +229,8 @@ def is_safe_or_template(val: str, key_hint: str = "") -> bool:
         or key_stem.endswith("tokens")
         or "_tokens_" in key_stem
     ):
+        return True
+    if _is_safe_auth_config_enum(key_stem, lower):
         return True
     return stripped.startswith(_COLLECTION_PREFIXES)
 

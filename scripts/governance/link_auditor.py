@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,66 @@ class LinkAuditor(BaseAuditor):
         self._file_list_cache: dict[tuple[str, ...], list[Path]] = {}
         self._declared_symbols_cache: dict[tuple[str, ...], set[str]] = {}
         self._file_symbols_cache: dict[Path, frozenset[str]] = {}
+        self._gitignored_cache: dict[Path, bool] = {}
+        self._is_git_repo: bool | None = None
+
+    def _lexical_in_root(self, filepath: Path, base_href: str) -> Path | None:
+        """Resolve a relative href lexically inside project_root without resolving symlinks."""
+        root_abs = Path(os.path.abspath(self.project_root))
+        lexical = Path(
+            os.path.abspath(
+                os.path.normpath(os.path.join(os.path.abspath(filepath.parent), base_href))
+            )
+        )
+        return lexical if lexical.is_relative_to(root_abs) else None
+
+    def _find_gitignored_paths(self, lexical_paths: list[Path]) -> set[Path]:
+        """Batch-check which lexical in-repo paths are gitignored (excluding tracked files)."""
+        root_abs = Path(os.path.abspath(self.project_root))
+        unique_paths = list(dict.fromkeys(lexical_paths))
+        ignored = {p for p in unique_paths if self._gitignored_cache.get(p) is True}
+        if self._is_git_repo is False:
+            return ignored
+        uncached = [
+            p
+            for p in unique_paths
+            if p not in self._gitignored_cache and p.is_relative_to(root_abs) and p != root_abs
+        ]
+        if not uncached:
+            return ignored
+        rel_map = {p.relative_to(root_abs).as_posix(): p for p in uncached}
+        payload = ("\0".join(rel_map.keys()) + "\0").encode("utf-8")
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(root_abs), "check-ignore", "-z", "--stdin"],
+                input=payload,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+            return ignored
+        if proc.returncode == 0:
+            self._is_git_repo = True
+            matched = {
+                item for item in proc.stdout.decode("utf-8", errors="ignore").split("\0") if item
+            }
+            for rel_posix, path_obj in rel_map.items():
+                is_ign = rel_posix in matched
+                self._gitignored_cache[path_obj] = is_ign
+                if is_ign:
+                    ignored.add(path_obj)
+        elif proc.returncode == 1:
+            self._is_git_repo = True
+            for path_obj in uncached:
+                self._gitignored_cache[path_obj] = False
+        elif proc.returncode == 128:
+            stderr_low = proc.stderr.decode("utf-8", errors="ignore").lower()
+            if "not a git repository" in stderr_low or "work tree" in stderr_low:
+                self._is_git_repo = False
+                for path_obj in uncached:
+                    self._gitignored_cache[path_obj] = False
+        return ignored
 
     def parse_frontmatter(self, content: str) -> tuple[dict[str, Any] | None, str]:
         """Parse YAML frontmatter from document content."""
@@ -370,6 +431,7 @@ class LinkAuditor(BaseAuditor):
         fixed_content = content
         file_modified = False
         lines = content.splitlines()
+        existing_rel_links: list[tuple[int, str, Path]] = []
 
         for line_num, _text, href in links:
             base_href = href.split("#")[0]
@@ -466,6 +528,10 @@ class LinkAuditor(BaseAuditor):
                         issues["links"].append(
                             (line_num, href, f"File does not exist: {base_href}")
                         )
+                    else:
+                        lexical_abs = self._lexical_in_root(filepath, base_href)
+                        if lexical_abs is not None:
+                            existing_rel_links.append((line_num, href, lexical_abs))
 
             else:
                 target_path = filepath.resolve()
@@ -495,6 +561,22 @@ class LinkAuditor(BaseAuditor):
                                         f"Link points to {status} clause '{anchor}' in '{doc.get('id')}' but is not accompanied by a > [!WARNING] block",
                                     )
                                 )
+
+        if existing_rel_links:
+            root_abs = Path(os.path.abspath(self.project_root))
+            gitignored_targets = self._find_gitignored_paths(
+                [item[2] for item in existing_rel_links]
+            )
+            for line_num, href, lexical_abs in existing_rel_links:
+                if lexical_abs in gitignored_targets:
+                    rel_posix = lexical_abs.relative_to(root_abs).as_posix()
+                    issues["links"].append(
+                        (
+                            line_num,
+                            href,
+                            f"Link points to gitignored file '{rel_posix}'; use inline code (`{rel_posix}`) instead of a Markdown link",
+                        )
+                    )
 
         if fix and file_modified:
             try:
