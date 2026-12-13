@@ -1,5 +1,29 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Bảo Toàn Tier-3 Session-Sticky Affinity Khi Tier 1–2 Cooldown (`PR #1075`)
-## `fix(harness)`: Giữ Sticky Model Tier 3 Trong `apply_session_sticky_affinity` Khi Toàn Bộ Tier 1–2 Đang Cooldown
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Follow-Up Hardening Cơ Chế Peer Review (`A1`–`A3`, `PR #1084`)
+## `feat(ccba-harness)`: Gia Cố Cổng `door-triage --require-post-impl-review`, MCP Progress Single-Writer & Khóa Song Song Theo Worktree
+
+> **Pull Request Đã Hợp Nhất (`2026-12-13`):**
+> - [#1084](https://github.com/vvChu/ccba-agent-platform/pull/1084) (`ba491d4f45771f3d4bd0fef27085fc21df298d2e`, `--squash` từ `aa4b2241`, branch `feat/peer-review-followups-a1-a3` đã xóa local & remote)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q5`, [biên bản quyết định](../decisions/2026-12-13_peer_review_followups_a1_a3_grilling_resolution.md)); Peer Plan Audit (`5b824bc4` `grok-4.7-build` `REVISE_PLAN` `\$0.6984` $\to$ `db23bc30` `gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]` `APPROVE_PLAN` `\$0.1305`, `0` blocking); Post-Impl `code_review` (`76eccbcf` `grok-4.7-build` `APPROVE_WITH_CONDITIONS` `0` blocking `3` advisory `\$0.5986` $\to$ `0c3384c9` `signoff_diff` `grok-4.7-build` **`FINAL_ACCEPT`** `0` blocking `\$0.1940`); `door-triage --repo-visibility private --wave-mode pre-live --require-post-impl-review --enforce-tradeoff-card` (`ONE_WAY_DOOR`, `PUBLIC_API_SEAM`, `post_impl_review_evidence.valid: true`, `same_family: false`); `audit_pr_comments.py --pr 1084` Exit `0` (`CodeRabbit SKIPPED`); `verify-patch --preset ci` (`7/7 PASS`, `mypy` `434` files, `ruff` `0` errors).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1084` MERGED (`ba491d4f`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-harness` `17.76s`, `root-tests`: `681 passed, 1 skipped, 10 deselected in 23.36s`), Cổng 0.3 `PASS`, targeted `pytest` (`165 passed`), `run_verify_harness.py` (`8 passed`), Outside Checks 1 & 2 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `main` PASS (`git merge-base --is-ancestor 2777d007^{commit} HEAD` = `0`, `compile_catalog.py --check` OK, `run_verify_harness.py` `8 passed`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1084` (`A1`–`A3`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **`A1a` Fail-Closed `door-triage` Gate** | [`architecture.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/architecture.py#L108-L275) | Giữ nguyên [`door_policy.py`](../../../packages/ccba-harness/src/ccba_harness/door_policy.py#L435-L476) (`794/800` LOC); thêm `_is_explicit_public_visibility` & `_apply_implicit_post_impl_escalation` nâng `repo_visibility="private"` **trước** `_load_post_impl_evidence` khi truyền `--require-post-impl-review` mà không khai báo tường minh `"public"` (bao phủ `standalone ONE_WAY_DOOR` & `pre-live PAVED_ROAD`), gắn `post_impl_gate_skipped_reason` (`Exempt standalone PAVED_ROAD` ưu tiên trước `Explicit repo_visibility=public`). | `165 passed`, Outside Check 1, `8/8` CI |
+| **`A1b` Canonical Exchange Path Warning** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py#L610-L650), [`_peer_failover.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover.py#L372-L378), [`_peer_co_review.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_co_review.py#L411-L428), [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py#L38-L143) | Thêm `warn_non_canonical_exchange_path` (non-blocking) khi repo có `.git` mà prompt/output đặt ngoài `.md/peer_exchange/`, thiếu đuôi `.md`, hoặc sai tiền tố (`prompt_*.md`/`*_prompt.md` & `_VERDICT_SCAN_PREFIXES`); cập nhật hướng dẫn MCP `_INSTRUCTIONS` / `_TOOLS`. | `test_a1b_...`, Outside Check 2 |
+| **`A2` MCP Progress Single-Writer & 4 Tags** | [`_peer_failover_signals.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py#L563-L606), [`_peer_progress.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_progress.py#L19-L631), [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py#L194-L205) | Chuyển `_PROGRESS_LINE_PREFIXES`, `is_progress_line`, `sanitize_progress_log_line` sang `_peer_failover_signals.py` (`606/650` LOC) & re-export tại `_peer_progress.py` (`631/650` LOC); thêm 4 prefix `PR #1080`, sanitize cả 3 kênh (`live_progress.log`, `[ccba-peer]` stderr, `notifications/progress`), đặt `CCBA_PEER_MCP_MANAGED=1` cho single-writer qua MCP parent (`from_mcp=True`). | `test_a2_...`, Outside Check 2 (`0` dup) |
+| **`A3` Per-Worktree Lock & `.mirror.lock`** | [`peer_mcp.py`](../../../packages/ccba-harness/src/ccba_harness/cli/commands/peer_mcp.py#L239-L366), [`_peer_sync.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_sync.py#L360-L377) | `_resolve_workspace_lock_key` khóa FIFO theo từng worktree `eff` (cho phép các linked worktrees chạy song song); `mirror_worktree_peer_artifacts` bọc copy + sync trong `FileMutexLock(.mirror.lock, timeout=10.0)` bên trong `try/except OSError` (fail-open). | `test_peer_mcp.py`, `test_a3_...` |
+| **Tests & Skill Hash Sync** | [`test_peer_mcp.py`](../../../packages/ccba-harness/tests/test_peer_mcp.py#L474-L565), [`test_peer_review_hardening.py`](../../../packages/ccba-harness/tests/test_peer_review_hardening.py#L369-L633), [`SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md#L19-L62) | Bổ sung bộ test `A1`–`A3` & concurrent worktree FIFO; cập nhật `verify-ccba-harness` `v1.0.9` (`sync_commit: 2777d007...` & `covered_sha256` `architecture.py`). | `verify-patch --preset ci` (`7/7`), `run_verify_harness.py` (`8 passed`) |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Bảo Toàn Tier-3 Session-Sticky Affinity Khi Tier 1–2 Cooldown (`PR #1075`)
+### `fix(harness)`: Giữ Sticky Model Tier 3 Trong `apply_session_sticky_affinity` Khi Toàn Bộ Tier 1–2 Đang Cooldown
 
 > **Pull Request Đã Hợp Nhất (`2026-12-13`):**
 > - [#1075](https://github.com/vvChu/ccba-agent-platform/pull/1075) (`09a11e83`, `--squash --delete-branch` từ `33fcb95d`, branch `fix/peer-same-tier3-sticky-affinity` đã xóa)
