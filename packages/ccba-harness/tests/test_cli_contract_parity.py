@@ -36,6 +36,7 @@ ALL_SUBCOMMAND_INVOCATIONS = [
     ["peer-dispatch", "--help"],
     ["peer-co-review", "--help"],
     ["peer-mcp", "--help"],
+    ["peer-cooldown", "--help"],
     ["apply-anchor-patch", "--help"],
     ["blast-radius", "--help"],
     ["why", "--help"],
