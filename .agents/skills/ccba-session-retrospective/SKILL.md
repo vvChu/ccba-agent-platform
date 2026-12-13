@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.7"
+  version: "1.7.8"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -87,7 +87,7 @@ Trước khi đúc kết `RULE-X.Y`, sử dụng đúng vai trò 3 nguồn bằn
   # Tại Spoke:
   python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/governance/compact_session_learnings.py" --file .md/knowledge/session_learnings.md --stats
   ```
-  Nếu kích thước tiệm cận/vượt $10.0\text{ KB}$ (10,240 bytes) hoặc 115 dòng (Spoke), nén tại chỗ trong `session_learnings.md` và lưu bug narratives chi tiết vào [`.md/knowledge/archive/session_learnings_history.md`](../../../.md/knowledge/archive/session_learnings_history.md).
+  Nếu kích thước tiệm cận/vượt $10.0\text{ KB}$ (10,240 bytes) hoặc 115 dòng (Spoke), nén tại chỗ trong `session_learnings.md` và lưu bug narratives chi tiết vào [`.md/knowledge/archive/session_learnings_history.md`](../../../.md/knowledge/archive/session_learnings_history.md). Khi `session_learnings_history.md` > 200 KB, chạy `--rotate-history` (xem `references/knowledge_mutation_cli.md`).
   * **Cấm Ghi đè Mù quáng (`RULE-2.22`):** Không chạy `compact_session_learnings.py --compact` ghi đè bằng khuôn mẫu tĩnh khi tệp đã có `RULE-\d+\.\d+` mới hơn (`find_dropped_rules` chặn mã `1` nếu thiếu `--allow-rule-drop-ids`); nén tại chỗ để giữ 100% định danh cho `ZeroDeletionGuard`.
   * **Bảo toàn Điều kiện Biên (Scope Qualifier Preservation):** Khi rút gọn `RULE-X.Y`, giữ nguyên phạm vi áp dụng (tên cờ CLI như `--deny`, module, OS) và đối chiếu `session_learnings_history.md`, tránh khái quát quá mức xung đột ADR nền tảng (ADR-0060).
 - Ghi nhật ký vào [`.md/knowledge/log.md`](../../../.md/knowledge/log.md) (`## [YYYY-MM-DD] [operation] | Title`) và đăng ký tệp mới vào [`.md/knowledge/index.md`](../../../.md/knowledge/index.md) (nếu có).
@@ -210,7 +210,7 @@ Khi thực thi các tác vụ chuyên sâu hoặc gặp ma sát công cụ, Agen
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
 | `references/agent_environment_diagnostics.md` | Hướng dẫn 7 tiêu chí chẩn đoán và tối ưu hóa môi trường làm việc của Agent (Navigation, Guardrails, Context Pressure, Tool Economy) |
-| `references/knowledge_mutation_cli.md` | Cú pháp CLI `--upsert-rule` và `--append-entry` cho `session_learnings.md`, `history` và `log.md` |
+| `references/knowledge_mutation_cli.md` | Cú pháp `--upsert-rule`, `--append-entry`, `--rotate-history` cho KB |
 
 ---
 *Tạo bởi CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng*

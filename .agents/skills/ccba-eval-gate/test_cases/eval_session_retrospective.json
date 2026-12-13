@@ -36,11 +36,12 @@
     "domain": "session_retrospective",
     "input_prompt": "/ccba-session-retrospective giải thích khác biệt giữa `--append-entry --entry-target history` và `--append-entry --entry-target log`.",
     "golden_answer": {
-      "history_target": ".md/knowledge/archive/session_learnings_history.md (append cuối tệp theo thứ tự thời gian)",
+      "history_target": ".md/knowledge/archive/session_learnings_history.md (append cuối tệp theo thứ tự thời gian; xoay vòng qua --rotate-history khi > 200 KB)",
       "log_target": ".md/knowledge/log.md (prepend mới-nhất-trước ngay tại mục ## [YYYY-MM-DD])",
-      "duplicate_heading_guard": true
+      "duplicate_heading_guard": true,
+      "checks_frozen_archives": true
     },
-    "rubric": "Nêu chính xác `--entry-target history` nối cuối `session_learnings_history.md`, còn `--entry-target log` chèn mới-nhất-trước (newest-first) vào `log.md` theo mốc `^## [YYYY-MM-DD]`, cả hai đều từ chối nếu thiếu heading `## ` hoặc trùng heading.",
+    "rubric": "Nêu chính xác `--entry-target history` nối cuối `session_learnings_history.md` (kiểm tra chống trùng heading trên cả tệp hiện tại và các tệp xoay vòng `session_learnings_history_archive_*.md`; dùng `--rotate-history` khi history > 200 KB), còn `--entry-target log` chèn mới-nhất-trước (newest-first) vào `log.md` theo mốc `^## [YYYY-MM-DD]`, cả hai đều từ chối nếu thiếu heading `## ` hoặc trùng heading.",
     "metadata": {
       "stratum": "mutation_cli",
       "target_skill": "ccba-session-retrospective"
