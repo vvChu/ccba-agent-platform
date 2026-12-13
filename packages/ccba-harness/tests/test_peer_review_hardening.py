@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -363,3 +364,296 @@ def test_f6_peer_cooldown_cli_and_door_triage_same_family(
     assert ev2["valid"] is True
     assert ev2["primary_model"] == "grok-4.7-build"
     assert ev2["same_family"] is False
+
+
+def test_a1a_door_triage_implicit_visibility_fail_closed_and_skip_reasons(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A1a: --require-post-impl-review escalates implicit visibility on ONE_WAY_DOOR & pre-live PAVED_ROAD."""
+    from unittest.mock import patch
+
+    from ccba_harness.cli.core import main
+    from ccba_harness.door_policy import DoorClassificationResult, OneWayDoorCategory
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    one_way = DoorClassificationResult(
+        door_type="ONE_WAY_DOOR",
+        matched_categories=[OneWayDoorCategory.AUTHZ_SECURITY],
+        sampled_for_audit=False,
+    )
+    paved = DoorClassificationResult(
+        door_type="PAVED_ROAD", matched_categories=[], sampled_for_audit=False
+    )
+    two_way = DoorClassificationResult(
+        door_type="TWO_WAY_DOOR", matched_categories=[], sampled_for_audit=False
+    )
+
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch(
+            "ccba_harness._door_evidence.resolve_changed_files_freshness",
+            return_value=(None, {}, {}, {}, None),
+        ),
+    ):
+        # 1. Implicit visibility on standalone ONE_WAY_DOOR -> escalates & fails without evidence
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way):
+            rc1 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out1 = json.loads(capsys.readouterr().out)
+        assert rc1 == 1 and out1["error"]["code"] == "POST_IMPL_REVIEW_MISSING"
+        assert out1["post_impl_review_required"] is True
+
+        # 2. Implicit visibility on standalone ONE_WAY_DOOR passes when valid evidence exists
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        _write_prompt_md(
+            pe_dir / "prompt_review.md",
+            request_id="req-a1a-1",
+            output_path=".md/peer_exchange/grok_review.md",
+            resume_session_id="new",
+        )
+        (pe_dir / "grok_review.md").write_text(
+            "---\nrequest_id: req-a1a-1\nverdict: APPROVE\nrisk_score: 1\n"
+            f"conditions: []\nsummary: ok\ntimestamp: '{now_iso}'\nreviewed_files_sha256: {{}}\n"
+            "telemetry:\n  session_id: sid-a1a-1\n  primary_model: grok-4.7\n---\n\nOK\n",
+            encoding="utf-8",
+        )
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way):
+            rc2 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out2 = json.loads(capsys.readouterr().out)
+        assert rc2 == 0 and out2["error"]["code"] == "HUMAN_APPROVAL_REQUIRED"
+        assert out2["post_impl_review_evidence"]["valid"] is True
+
+        # 3. Implicit visibility on pre-live PAVED_ROAD -> escalates & checks evidence
+        empty_pe = tmp_path / "empty_pe"
+        empty_pe.mkdir()
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=paved):
+            rc3 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--wave-mode",
+                    "pre-live",
+                    "--peer-exchange-dir",
+                    str(empty_pe),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out3 = json.loads(capsys.readouterr().out)
+        assert rc3 == 1 and out3["error"]["code"] == "POST_IMPL_REVIEW_MISSING"
+
+        # 4. Explicit public (via flag or workspace_context.yaml) -> skip reason, exit 0/4
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way):
+            rc4 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--repo-visibility",
+                    "public",
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out4 = json.loads(capsys.readouterr().out)
+        assert rc4 == 0 and out4["error"]["code"] == "HUMAN_APPROVAL_REQUIRED"
+        assert out4["post_impl_gate_skipped_reason"] == "Explicit repo_visibility=public"
+
+        (tmp_path / ".md" / "workspace_context.yaml").write_text(
+            "repo_visibility: public\n", encoding="utf-8"
+        )
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way):
+            rc5 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out5 = json.loads(capsys.readouterr().out)
+        assert (
+            rc5 == 0 and out5["post_impl_gate_skipped_reason"] == "Explicit repo_visibility=public"
+        )
+
+        # 5. Explicit-public standalone PAVED_ROAD reports Exempt standalone PAVED_ROAD
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=paved):
+            rc_paved_st = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out_paved_st = json.loads(capsys.readouterr().out)
+        assert rc_paved_st == 0
+        assert out_paved_st["post_impl_gate_skipped_reason"] == "Exempt standalone PAVED_ROAD"
+
+        # 6. TWO_WAY_DOOR stays exempt with skip reason
+        with patch("ccba_harness.door_policy.classify_pr_door", return_value=two_way):
+            rc6 = main(
+                [
+                    "door-triage",
+                    "a.py",
+                    "--root",
+                    str(tmp_path),
+                    "--require-post-impl-review",
+                    "--json",
+                ]
+            )
+            out6 = json.loads(capsys.readouterr().out)
+        assert rc6 == 0 and out6["post_impl_gate_skipped_reason"] == "Exempt door_type=TWO_WAY_DOOR"
+
+
+def test_a1b_non_canonical_exchange_path_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A1b: warn only inside git repos when prompt/output bypasses .md/peer_exchange conventions."""
+    from ccba_harness._peer_refusal_guard import warn_non_canonical_exchange_path
+
+    no_git = tmp_path / "no_git"
+    no_git.mkdir()
+    assert warn_non_canonical_exchange_path(no_git / "x.md", no_git / "y.md", no_git) is False
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    pe = repo / ".md" / "peer_exchange"
+    pe.mkdir(parents=True)
+    for out_name in ("grok_x.md", "verdict_x.md", "peer_review_x.md", "response_x.md"):
+        assert warn_non_canonical_exchange_path(pe / "prompt_x.md", pe / out_name, repo) is False
+    assert warn_non_canonical_exchange_path(pe / "x_prompt.md", pe / "grok_x.md", repo) is False
+    assert capsys.readouterr().err == ""
+
+    assert warn_non_canonical_exchange_path(pe / "peer_x.md", pe / "grok_x.md", repo) is True
+    assert "[WARN-NON-CANONICAL-EXCHANGE-PATH]" in capsys.readouterr().err
+    assert (
+        warn_non_canonical_exchange_path(pe / "prompt_x.md", pe / "peer_consultation_x.md", repo)
+        is True
+    )
+    assert "[WARN-NON-CANONICAL-EXCHANGE-PATH]" in capsys.readouterr().err
+    assert (
+        warn_non_canonical_exchange_path(tmp_path / "prompt_x.md", pe / "grok_x.md", repo) is True
+    )
+    assert "[WARN-NON-CANONICAL-EXCHANGE-PATH]" in capsys.readouterr().err
+    assert warn_non_canonical_exchange_path(pe / "prompt_x.txt", pe / "grok_x.md", repo) is True
+    assert "[WARN-NON-CANONICAL-EXCHANGE-PATH]" in capsys.readouterr().err
+    assert warn_non_canonical_exchange_path(pe / "prompt_x.md", pe / "grok_x.txt", repo) is True
+    assert "[WARN-NON-CANONICAL-EXCHANGE-PATH]" in capsys.readouterr().err
+
+
+def test_a2_single_writer_and_pr1080_progress_sanitization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A2: MCP parent suppresses child default log writes and sanitizes 4 new PR #1080 prefixes."""
+    from ccba_harness._peer_progress import (
+        append_live_progress_line,
+        build_stderr_progress_handler,
+        is_progress_line,
+        sanitize_progress_log_line,
+    )
+
+    for tag in (
+        "[PEER-LOCAL-GUARD] Skipping local models: target_files 200000 B > 160000 B.",
+        "[PEER-CROSS-PROVIDER-FORK] Skipping claude-* for non-Claude resumed session abc (parent=grok-4.7).",
+        "[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md' (existing request_id='req-1', session_id='sid-1')",
+        "[PREFLIGHT-ENVELOPE-ERROR] Prompt 'p.md': field to_agent invalid pydantic detail",
+    ):
+        assert is_progress_line(tag) is True
+
+    env_san = sanitize_progress_log_line(
+        "[PREFLIGHT-ENVELOPE-ERROR] Prompt 'p.md': raw pydantic validation detail leaked"
+    )
+    assert env_san == "[PREFLIGHT-ENVELOPE-ERROR] Prompt 'p.md'"
+    ovr_san = sanitize_progress_log_line(
+        "[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md' (existing request_id='r1', session_id='s1')"
+    )
+    assert ovr_san == "[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md'"
+
+    log_path = tmp_path / "live_progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_path))
+    monkeypatch.setenv("CCBA_PEER_MCP_MANAGED", "1")
+    # Child default write is suppressed under MCP
+    append_live_progress_line("[PEER-PROGRESS] model=grok-4.7 sid=11111111 elapsed=1s")
+    assert not log_path.exists()
+    # MCP stderr handler writes once and redacts across log, stderr echo, and notification
+    notifs: list[dict[str, Any]] = []
+    handler = build_stderr_progress_handler("peer_dispatch", "tok-1", notifs.append, lambda: False)
+    handler(
+        "[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md' (existing request_id='r1')\n"
+    )
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert (
+        "[mcp:peer_dispatch] [PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md'"
+        in lines[0]
+    )
+    err_echo = capsys.readouterr().err
+    assert len(notifs) == 1
+    notif_msg = notifs[0]["params"]["message"]
+    assert "req-1" not in lines[0] and "r1" not in lines[0]
+    assert "r1" not in err_echo and "request_id" not in err_echo
+    assert "r1" not in notif_msg and "request_id" not in notif_msg
+    # Explicit log_path still writes from child
+    explicit_log = tmp_path / "explicit.log"
+    append_live_progress_line("[PEER-PROGRESS] direct=1", log_path=explicit_log)
+    assert explicit_log.is_file()
+
+
+def test_a3_mirror_lock_timeout_fails_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A3: TimeoutError from .mirror.lock is caught inside try/except OSError and fails open."""
+    from ccba_harness._peer_sync import mirror_worktree_peer_artifacts
+
+    main_repo = tmp_path / "main"
+    wt_repo = tmp_path / "wt"
+    (main_repo / ".git" / "worktrees" / "wt1").mkdir(parents=True)
+    (main_repo / ".git" / "worktrees" / "wt1" / "commondir").write_text("../..\n", encoding="utf-8")
+    wt_pe = wt_repo / ".md" / "peer_exchange"
+    wt_pe.mkdir(parents=True)
+    (wt_repo / ".git").write_text(
+        f"gitdir: {(main_repo / '.git' / 'worktrees' / 'wt1').resolve()}\n", encoding="utf-8"
+    )
+    prompt_p = wt_pe / "prompt_a.md"
+    out_p = wt_pe / "grok_a.md"
+    prompt_p.write_text("x\n", encoding="utf-8")
+
+    class _TimeoutLock:
+        def __init__(self, *_a: Any, **_kw: Any) -> None:
+            pass
+
+        def __enter__(self) -> None:
+            raise TimeoutError("lock busy")
+
+        def __exit__(self, *_a: Any) -> None:
+            return None
+
+    monkeypatch.setattr("ccba_harness._peer_sync.FileMutexLock", _TimeoutLock)
+    assert mirror_worktree_peer_artifacts(wt_repo, prompt_p, out_p) is None
+    assert "Failed to mirror worktree peer artifacts" in capsys.readouterr().err
