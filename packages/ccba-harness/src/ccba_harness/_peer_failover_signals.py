@@ -558,3 +558,49 @@ def resolve_verdict_model_flags(
         else (eff_fb and is_same_family_model(actual))
     )
     return eff_sf, (not bool(ctx.get("allow_local", True))) and is_local_model(actual)
+
+
+_PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
+    "[PEER-PROGRESS]",
+    "[PEER-FAILOVER]",
+    "[PEER-COOLDOWN]",
+    "[PEER-REFUSAL-COOLDOWN]",
+    "[PEER-STICKY]",
+    "[PEER-DEDUP]",
+    "[PEER-LOCAL-GUARD]",
+    "[PEER-CROSS-PROVIDER-FORK]",
+    "[PREFLIGHT-OVERWRITE-PARENT]",
+    "[PREFLIGHT-ENVELOPE-ERROR]",
+    "[WARN-",
+)
+_FAILOVER_TAIL_RE = re.compile(r"^(\[PEER-FAILOVER\]\s+\S+\s+failed\s*\([^)]*\)):\s*.*$")
+_COOLDOWN_REASON_RE = re.compile(
+    r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:\s*[^)]*(\).*)$"
+)
+_PREFLIGHT_ENV_ERR_RE = re.compile(r"^(\[PREFLIGHT-ENVELOPE-ERROR\]\s+Prompt\s+'[^']+').*$")
+_PREFLIGHT_OVERWRITE_RE = re.compile(
+    r"^(\[PREFLIGHT-OVERWRITE-PARENT\]\s+Refusing\s+to\s+overwrite\s+existing\s+verdict\s+'[^']+').*$"
+)
+
+
+def is_progress_line(line: str) -> bool:
+    """Return True when a stderr line carries a structured peer progress or warning tag."""
+    return line.lstrip().startswith(_PROGRESS_LINE_PREFIXES)
+
+
+def sanitize_progress_log_line(line: str) -> str:
+    """Strip control characters and free-form error snippets before persisting metadata logs."""
+    cleaned = " ".join(str(line or "").replace("\x00", " ").split())
+    if m_fail := _FAILOVER_TAIL_RE.match(cleaned):
+        cleaned = m_fail.group(1)
+    elif m_cd := _COOLDOWN_REASON_RE.match(cleaned):
+        cleaned = f"{m_cd.group(1)}{m_cd.group(2)}"
+    elif m_env := _PREFLIGHT_ENV_ERR_RE.match(cleaned):
+        cleaned = m_env.group(1)
+    elif cleaned.startswith("[PREFLIGHT-ENVELOPE-ERROR]"):
+        cleaned = "[PREFLIGHT-ENVELOPE-ERROR] invalid envelope"
+    elif m_ovr := _PREFLIGHT_OVERWRITE_RE.match(cleaned):
+        cleaned = m_ovr.group(1)
+    elif cleaned.startswith("[PREFLIGHT-OVERWRITE-PARENT]"):
+        cleaned = "[PREFLIGHT-OVERWRITE-PARENT] parent verdict protected"
+    return cleaned[:240]

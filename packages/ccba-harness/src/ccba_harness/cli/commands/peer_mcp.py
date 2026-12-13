@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ccba_harness._peer_progress import build_stderr_progress_handler, extract_progress_token
-from ccba_harness._peer_sync import infer_workspace_root_from_prompt, resolve_main_worktree_root
+from ccba_harness._peer_sync import infer_workspace_root_from_prompt
 
 _PACKAGE_SRC_DIR = Path(__file__).resolve().parents[3]
 _CALL_CTX = threading.local()
@@ -38,8 +38,9 @@ _ENUM_SETS: dict[str, list[str]] = {"profile": _PROFILES, "preset": _PRESETS, "t
 _INSTRUCTIONS = (
     "CCBA Level-2 Peer Coordination MCP Server. Invoke peer_dispatch or peer_co_review "
     "for structured audit handshakes outside shell egress proxies. "
-    "Always finish write_file(prompt_file) in a prior turn before calling these tools, "
-    "and pass root for cross-repo or git-worktree runs so grok uses the target cwd."
+    "Place prompts in <root>/.md/peer_exchange/prompt_*.md (with canonical grok_*.md/verdict_*.md "
+    "output_path), finish write_file(prompt_file) in a prior turn, and pass root for "
+    "cross-repo or git-worktree runs so grok uses the target cwd."
 )
 
 FlagSpec = tuple[str, str, str, str]
@@ -125,7 +126,8 @@ _TOOLS: list[dict[str, Any]] = [
         "name": "peer_dispatch",
         "description": (
             "Level-2 Peer Agent Dispatcher (`ccba-harness peer-dispatch`). "
-            "Finish write_file(prompt_file) in a prior turn and pass root for cross-repo/worktree cwd."
+            "Place prompt_file in <root>/.md/peer_exchange/prompt_*.md, finish "
+            "write_file(prompt_file) in a prior turn, and pass root for cross-repo/worktree cwd."
         ),
         "inputSchema": _schema_for(_DISPATCH_SPECS),
     },
@@ -133,7 +135,8 @@ _TOOLS: list[dict[str, Any]] = [
         "name": "peer_co_review",
         "description": (
             "Parallel multi-profile peer co-review (`ccba-harness peer-co-review`). "
-            "Finish write_file(prompt_file) in a prior turn and pass root for cross-repo/worktree cwd."
+            "Place prompt_file in <root>/.md/peer_exchange/prompt_*.md, finish "
+            "write_file(prompt_file) in a prior turn, and pass root for cross-repo/worktree cwd."
         ),
         "inputSchema": _schema_for(_CO_REVIEW_SPECS),
     },
@@ -194,6 +197,7 @@ def _build_subprocess_env() -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
+    env["CCBA_PEER_MCP_MANAGED"] = "1"
     if (_PACKAGE_SRC_DIR / "ccba_harness").is_dir():
         src_str = str(_PACKAGE_SRC_DIR)
         parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
@@ -234,7 +238,7 @@ def _popen(cmd: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
 
 
 class _WorkspaceLocks:
-    """FIFO per-workspace lock registry sharing locks across linked git worktrees."""
+    """FIFO per-workspace/per-worktree lock registry allowing distinct worktrees in parallel."""
 
     def __init__(self) -> None:
         self._cond = threading.Condition()
@@ -361,8 +365,7 @@ def _resolve_workspace_lock_key(arguments: Any) -> Path:
         eff = _safe_resolve_path(arguments.get("root"))
         if eff is None and (prompt_p := _safe_resolve_path(arguments.get("prompt_file"))):
             eff = infer_workspace_root_from_prompt(prompt_p)
-    eff = (eff or Path.cwd()).resolve()
-    return resolve_main_worktree_root(eff) or eff
+    return (eff or Path.cwd()).resolve()
 
 
 def _drain_proc_streams(

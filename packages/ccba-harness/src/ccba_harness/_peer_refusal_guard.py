@@ -605,3 +605,46 @@ def clear_peer_cooldowns(model: str | None = None, *, clear_all: bool = False) -
         "cooldown_path": str(cd_path) if cd_path is not None else None,
         "strikes_path": str(st_path) if st_path is not None else None,
     }
+
+
+_CANONICAL_VERDICT_PREFIXES: tuple[str, ...] = (
+    "grok_",
+    "verdict_",
+    "peer_review_",
+    "response_",
+)
+
+
+def warn_non_canonical_exchange_path(
+    prompt_path: Path, target_out: Path, workspace_root: Path | None
+) -> bool:
+    """Emit a non-blocking warning when prompt/output bypasses .md/peer_exchange/ conventions."""
+    if workspace_root is None:
+        return False
+    try:
+        ws_res = workspace_root.resolve()
+        if not (ws_res / ".git").exists():
+            return False
+        canon_dir = (ws_res / ".md" / "peer_exchange").resolve()
+        p_res, o_res = prompt_path.resolve(), target_out.resolve()
+    except OSError:
+        return False
+    prompt_ok = (
+        p_res.parent == canon_dir
+        and p_res.suffix.lower() == ".md"
+        and (p_res.name.startswith("prompt_") or p_res.name.endswith("_prompt.md"))
+    )
+    out_ok = (
+        o_res.parent == canon_dir
+        and o_res.suffix.lower() == ".md"
+        and o_res.name.startswith(_CANONICAL_VERDICT_PREFIXES)
+    )
+    if prompt_ok and out_ok:
+        return False
+    sys.stderr.write(
+        f"[WARN-NON-CANONICAL-EXCHANGE-PATH] Prompt/output ('{p_res.name}', '{o_res.name}') "
+        "outside canonical '.md/peer_exchange/prompt_*.md' & 'grok_*.md'/'verdict_*.md'; "
+        "worktree mirror and door-triage --require-post-impl-review may skip it.\n"
+    )
+    sys.stderr.flush()
+    return True
