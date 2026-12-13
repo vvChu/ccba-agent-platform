@@ -49,8 +49,8 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-mas
 - **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp các Public Deep Seams của `ccba_maskara` (`MaskaraScanner`, `detect_secrets_in_text`, `redact_secrets_in_text`, `redact_secrets_and_pii`, `apply_raw_redactions`, `backup_and_write`, `is_binary`, `REGEX_PATTERNS`, `PII_REGEX_PATTERNS`) tương ứng với kỹ năng `ccba-maskara`.
 - **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit PR-2 `646cf2d79b382ba8e33bb2540676c272bfc99435` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
-  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:213-237`), không gọi mạng tới LiteLLM Gateway thực.
-  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:343-348`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
+  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:322-348`), không gọi mạng tới LiteLLM Gateway thực.
+  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:498-509`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
 
 ---
 

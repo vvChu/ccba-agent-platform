@@ -43,6 +43,7 @@ _DECL_SYMBOL_RE = re.compile(
     r"\b(?:def|class|function)(?=\s+(\w+)\b)|\b(?:const|let)(?=\s+(\w+)\s*=)"
 )
 _WORD_SYMBOL_RE = re.compile(r"^\w+$")
+_GIT_ENV_STRIP: tuple[str, ...] = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
 class LinkAuditor(BaseAuditor):
@@ -83,10 +84,12 @@ class LinkAuditor(BaseAuditor):
             return ignored
         rel_map = {p.relative_to(root_abs).as_posix(): p for p in uncached}
         payload = ("\0".join(rel_map.keys()) + "\0").encode("utf-8")
+        clean_env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP}
         try:
             proc = subprocess.run(
                 ["git", "-C", str(root_abs), "check-ignore", "-z", "--stdin"],
                 input=payload,
+                env=clean_env,
                 capture_output=True,
                 timeout=5,
                 check=False,

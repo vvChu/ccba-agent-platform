@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q4`) — Nâng Cấp `ccba-research`, Kiểm Định Tất Định Trên Hub & Phân Định Ranh Giới `verify-idop` / Playwright
 
 > **Ngày chốt:** 2026-12-14  
-> **Trạng thái:** `[GRILLING_RESOLVED — AWAITING_PROCEED]`  
+> **Trạng thái:** `[IMPLEMENTED & VERIFIED — Ready for PR]`  
 > **Cổng bàn giao:** Multi-module Plan Audit (`5` tệp nguồn/kỹ năng/quy chuẩn trên Hub, vượt ngưỡng Fast-Path $\le 3$ tệp — `ADR-0067`)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - `ccba-platform find-seam --in text --out redacted_text --json` $\rightarrow$ `MATCH` (`maskara_scanner.v1`, `ccba_maskara:MaskaraScanner`)
@@ -58,4 +58,7 @@ Bài học rút ra từ đợt chạy Spoke `IDOP-CCBA-WAY` (`PR #319`, `ea187b0
   - `COND-MASKARA-EXACT` *(blocking)* — **`[ADOPT_AS_IS]`** (`_scanner.py:30,150-192,362-364`): chỉ miễn trừ khi giá trị group 1 khớp chính xác tuyệt đối với `_SAFE_AUTH_CONFIG_ENUMS` và `key_stem` tại `:182-183` kết thúc bằng hậu tố phi bí mật; bổ sung `4` negative test khẳng định `rule_id == "env-secret"` (`certificate_EXTRA`, khóa `..._TYPE_SECRET` với `"certificate"`, khóa `MS_AUTH_CREDENTIAL` với `"client_secret"`, và `super_secret_pw_99`).
   - `COND-SHA-SYNC` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`verifier.py:655-690`, `verify-ccba-maskara/SKILL.md:20-36`): chỉ cập nhật `covered_sha256` của `_scanner.py`, giữ nguyên `sync_commit` `646cf2d79b382ba8e33bb2540676c272bfc99435` và hash `_rules.py`.
   - `COND-RESEARCH-HEADROOM` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`ccba-research/SKILL.md:7,57-59,151,159`): giữ `< 4,000` tokens (`check-ratchet` không nâng baseline), xác nhận `vongN`/`vN` cao nhất bằng 1 `grep_search` trong budget 5 lượt rồi `view_file`; agent chính chạy `validate_docs.py` & `maskara scan` trước khi bàn giao.
-- **Pass 2 (`signoff_diff`, `08570f40-f71d-4e28-975b-e357dcf4ad2e`, `grok-4.7-build`, `\$0.3303`, `94.27s`):** **`APPROVE_PLAN`** (`risk_score: 2`, `0` blocking, `0` advisory) — đóng toàn bộ `4/4` điều kiện từ Pass 1. Kế hoạch sẵn sàng triển khai trên `git worktree` cô lập khi người dùng xác nhận `proceed` (sau triển khai bắt buộc chạy `verify-patch`, Post-Impl `code_review` với `resume_session_id: "new"`, và `door-triage --require-post-impl-review`).
+- **Pass 2 (`signoff_diff`, `08570f40-f71d-4e28-975b-e357dcf4ad2e`, `grok-4.7-build`, `\$0.3303`, `94.27s`):** **`APPROVE_PLAN`** (`risk_score: 2`, `0` blocking, `0` advisory) — đóng toàn bộ `4/4` điều kiện từ Pass 1.
+- **Post-Impl `code_review` (`7b7e85ce-c63b-48a0-927a-a544d6832529`, `grok-4.7-build`, `\$0.5311`, `369.42s`):** `APPROVE_WITH_CONDITIONS` (`risk_score: 2`, `0` blocking, `2` advisory) trên nhánh `feat/ccba-research-hub-deterministic-gates` (`438e87c4`, `b07366fe`):
+  - `COND-LINK-GIT-ENV` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`link_auditor.py`): lọc `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` trước khi gọi `git -C <root> check-ignore -z --stdin` và bổ sung `test_gitignored_check_ignores_polluted_git_env`.
+  - `COND-MASKARA-LINE-ANCHOR` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`verify-ccba-maskara/SKILL.md:52-53`): cập nhật neo dòng `_scanner.py:322-348` (`ask_llm_gateway`) và `_scanner.py:498-509` (`scan_file`).
