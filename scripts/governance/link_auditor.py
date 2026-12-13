@@ -23,6 +23,26 @@ from .base import (
     BaseAuditor,
 )
 
+_CODE_EXTENSIONS: tuple[str, ...] = (".py", ".js", ".cjs", ".ts", ".go", ".sh")
+_BASE_CODE_EXCLUDES: frozenset[str] = frozenset(
+    {
+        "tests",
+        "venv",
+        ".venv",
+        "node_modules",
+        "dist",
+        "build",
+        ".md",
+        ".git",
+        "__pycache__",
+    }
+)
+# Lookahead prevents overlapping keywords (e.g. "def class Foo") from masking the second declaration.
+_DECL_SYMBOL_RE = re.compile(
+    r"\b(?:def|class|function)(?=\s+(\w+)\b)|\b(?:const|let)(?=\s+(\w+)\s*=)"
+)
+_WORD_SYMBOL_RE = re.compile(r"^\w+$")
+
 
 class LinkAuditor(BaseAuditor):
     """Deep Sub-Auditor for Markdown links, code symbols, and auto-fixing non-portable paths."""
@@ -31,6 +51,8 @@ class LinkAuditor(BaseAuditor):
         super().__init__(project_root)
         self._symbol_cache: dict[tuple[str, tuple[str, ...]], bool] = {}
         self._file_list_cache: dict[tuple[str, ...], list[Path]] = {}
+        self._declared_symbols_cache: dict[tuple[str, ...], set[str]] = {}
+        self._file_symbols_cache: dict[Path, frozenset[str]] = {}
 
     def parse_frontmatter(self, content: str) -> tuple[dict[str, Any] | None, str]:
         """Parse YAML frontmatter from document content."""
@@ -88,6 +110,72 @@ class LinkAuditor(BaseAuditor):
                 links.append((idx + 1, text, href))
         return links
 
+    def _collect_source_files(
+        self, search_dirs: list[Path], dirs_key: tuple[str, ...]
+    ) -> list[Path]:
+        """Collect deduplicated source files under search_dirs using pruned directory walks."""
+        if dirs_key in self._file_list_cache:
+            return self._file_list_cache[dirs_key]
+
+        files: list[Path] = []
+        seen_paths: set[Path] = set()
+        for sdir in search_dirs:
+            if not sdir.exists():
+                continue
+            sdir_excludes = set(_BASE_CODE_EXCLUDES)
+            if ".agents" not in sdir.parts:
+                sdir_excludes.add(".agents")
+            if any(p in sdir.parts for p in sdir_excludes):
+                continue
+
+            for dirpath, dirnames, filenames in os.walk(sdir):
+                dirnames[:] = sorted(d for d in dirnames if d not in sdir_excludes)
+                for fname in sorted(filenames):
+                    if not fname.endswith(_CODE_EXTENSIONS):
+                        continue
+                    candidate = Path(dirpath) / fname
+                    try:
+                        resolved = candidate.resolve()
+                    except OSError:
+                        resolved = candidate
+                    if resolved not in seen_paths:
+                        seen_paths.add(resolved)
+                        files.append(candidate)
+
+        self._file_list_cache[dirs_key] = files
+        return files
+
+    def _extract_declared_symbols(self, filepath: Path) -> frozenset[str]:
+        """Extract declared symbol names from a single source file with per-file caching."""
+        try:
+            resolved = filepath.resolve()
+        except OSError:
+            resolved = filepath
+        if resolved in self._file_symbols_cache:
+            return self._file_symbols_cache[resolved]
+
+        try:
+            with open(filepath, encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except OSError:
+            self._file_symbols_cache[resolved] = frozenset()
+            return frozenset()
+
+        symbols = frozenset(m.group(1) or m.group(2) for m in _DECL_SYMBOL_RE.finditer(content))
+        self._file_symbols_cache[resolved] = symbols
+        return symbols
+
+    def _get_declared_symbols_index(
+        self, search_dirs: list[Path], dirs_key: tuple[str, ...]
+    ) -> set[str]:
+        """Build and cache the union of declared symbols across all files for dirs_key."""
+        if dirs_key not in self._declared_symbols_cache:
+            index: set[str] = set()
+            for filepath in self._collect_source_files(search_dirs, dirs_key):
+                index.update(self._extract_declared_symbols(filepath))
+            self._declared_symbols_cache[dirs_key] = index
+        return self._declared_symbols_cache[dirs_key]
+
     def search_codebase_for_symbol(
         self, symbol: str, search_dirs: list[Path] | None = None
     ) -> bool:
@@ -105,56 +193,30 @@ class LinkAuditor(BaseAuditor):
             return self._symbol_cache[cache_key]
 
         clean_sym = symbol.replace("()", "")
-        patterns = [
-            re.compile(r"\bdef\s+" + re.escape(clean_sym) + r"\b"),
-            re.compile(r"\bclass\s+" + re.escape(clean_sym) + r"\b"),
-            re.compile(r"\bfunction\s+" + re.escape(clean_sym) + r"\b"),
-            re.compile(r"\bconst\s+" + re.escape(clean_sym) + r"\s*="),
-            re.compile(r"\blet\s+" + re.escape(clean_sym) + r"\s*="),
-        ]
-
-        if dirs_key not in self._file_list_cache:
-            files: list[Path] = []
-            excludes = [
-                "tests",
-                "venv",
-                ".venv",
-                "node_modules",
-                "dist",
-                "build",
-                ".md",
-                ".git",
-                "__pycache__",
+        if _WORD_SYMBOL_RE.fullmatch(clean_sym):
+            found = clean_sym in self._get_declared_symbols_index(search_dirs, dirs_key)
+        else:
+            escaped = re.escape(clean_sym)
+            patterns = [
+                re.compile(r"\bdef\s+" + escaped + r"\b"),
+                re.compile(r"\bclass\s+" + escaped + r"\b"),
+                re.compile(r"\bfunction\s+" + escaped + r"\b"),
+                re.compile(r"\bconst\s+" + escaped + r"\s*="),
+                re.compile(r"\blet\s+" + escaped + r"\s*="),
             ]
-            for sdir in search_dirs:
-                if not sdir.exists():
-                    continue
-                # If searching from project_root or general top-level dirs, exclude .agents
-                # to prevent skill-local scripts from polluting global symbol scope.
-                sdir_excludes = list(excludes)
-                if ".agents" not in sdir.parts:
-                    sdir_excludes.append(".agents")
-
-                for ext in ["*.py", "*.js", "*.cjs", "*.ts", "*.go", "*.sh"]:
-                    for filepath in sdir.rglob(ext):
-                        if any(p in filepath.parts for p in sdir_excludes):
-                            continue
-                        files.append(filepath)
-            self._file_list_cache[dirs_key] = files
-
-        file_list = self._file_list_cache[dirs_key]
-        for filepath in file_list:
-            try:
-                with open(filepath, encoding="utf-8", errors="ignore") as f:
-                    file_content = f.read()
+            found = False
+            for filepath in self._collect_source_files(search_dirs, dirs_key):
+                try:
+                    with open(filepath, encoding="utf-8", errors="ignore") as f:
+                        file_content = f.read()
                     if any(pat.search(file_content) for pat in patterns):
-                        self._symbol_cache[cache_key] = True
-                        return True
-            except Exception:
-                continue
+                        found = True
+                        break
+                except OSError:
+                    continue
 
-        self._symbol_cache[cache_key] = False
-        return False
+        self._symbol_cache[cache_key] = found
+        return found
 
     def validate_markdown_file(
         self,
