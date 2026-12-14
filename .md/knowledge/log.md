@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-14] [synthesize] | Tổng Kết Phiên M106 — Nâng Cấp `ccba-research` `v1.5.0`, `LinkAuditor` `.gitignore`, `Maskara` 2-Factor & Ranh Giới Playwright (`PR #1088` & `#1089`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md)
+- **Summary**: Hoàn tất `/ccba-grilling` (`Q1`–`Q4`), Peer Plan Audit (`ab77a8fe` $\to$ `08570f40` `APPROVE_PLAN`), triển khai & nghiệm thu Post-Impl (`7b7e85ce` $\to$ `6a749541` $\to$ `bd06d62c` `APPROVE`, Risk `1`, `0` blocking) và hợp nhất [PR #1088](https://github.com/vvChu/ccba-agent-platform/pull/1088) (`f13df24f`: `LinkAuditor._find_gitignored_paths`, `Maskara` `_is_safe_auth_config_enum`, `ccba-research` `v1.5.0`, `execution_runtime_guardrails.md` §15 + `ccba-web-testing` `v3.1.1`, TRIHT `12/12` targets & `8/8` CI PASS) cùng Walkthrough [PR #1089](https://github.com/vvChu/ccba-agent-platform/pull/1089) (`41c39cc8`) trên worktree cô lập; ghi nhận Mục 106 vào `session_learnings_history.md`, giữ nguyên `session_learnings.md` (`10,228 B <= 10,240 B`, `404` steps, `134` turns, `12,603,113` tokens, `0` `ERROR`, `0` `CLEARED`, `0` `TOOL_EXCEPTION`).
+
 ## [2026-12-14] [synthesize] | Hoàn Tất Triển Khai & Tiếp Thu `2/2` Advisory Post-Impl (`7b7e85ce`) Trên `feat/ccba-research-hub-deterministic-gates`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../scripts/governance/link_auditor.py](../../scripts/governance/link_auditor.py), [../../scripts/tests/test_validate_docs.py](../../scripts/tests/test_validate_docs.py), [../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md](../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md)
