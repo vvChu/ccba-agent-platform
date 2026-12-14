@@ -46,6 +46,41 @@ _WORD_SYMBOL_RE = re.compile(r"^\w+$")
 _GIT_ENV_STRIP: tuple[str, ...] = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
+def strip_inline_code_spans(line: str) -> str:
+    """Strip CommonMark inline code spans matching exact opening/closing backtick run lengths."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            out.append(line[i])
+            i += 1
+            continue
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        ticks = j - i
+        k = j
+        found = -1
+        while k < n:
+            if line[k] == "`":
+                m = k
+                while m < n and line[m] == "`":
+                    m += 1
+                if m - k == ticks:
+                    found = m
+                    break
+                k = m
+            else:
+                k += 1
+        if found != -1:
+            i = found
+        else:
+            out.append(line[i:j])
+            i = j
+    return "".join(out)
+
+
 class LinkAuditor(BaseAuditor):
     """Deep Sub-Auditor for Markdown links, code symbols, and auto-fixing non-portable paths."""
 
@@ -165,8 +200,8 @@ class LinkAuditor(BaseAuditor):
             if in_code_block:
                 continue
 
-            # Loại bỏ inline code spans (ví dụ `[link](url)`) để không bắt nhầm link ví dụ
-            line_no_inline_code = re.sub(r"`[^`]+`", "", line)
+            # Loại bỏ inline code spans (kể cả multi-backtick theo CommonMark) để không bắt nhầm link ví dụ
+            line_no_inline_code = strip_inline_code_spans(line)
             matches = LINK_RE.findall(line_no_inline_code)
             for text, href in matches:
                 if href.startswith("http") or href.startswith("#") or href.startswith("mailto:"):

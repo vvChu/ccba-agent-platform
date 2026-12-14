@@ -316,8 +316,8 @@ def test_resolve_preset_commands() -> None:
     assert any("budget-check" in c for c in telemetry_cmds)
 
     ci_cmds = resolve_preset_commands("ci")
-    assert any("ruff check" in c for c in ci_cmds)
-    assert any("ruff format --check" in c for c in ci_cmds)
+    assert any("ruff check packages/ scripts/ tests/" in c for c in ci_cmds)
+    assert any("ruff format --check packages/ scripts/ tests/" in c for c in ci_cmds)
     assert any("mypy" in c for c in ci_cmds)
     assert any("validate_skills.py" in c for c in ci_cmds)
     assert any("compile_catalog.py" in c for c in ci_cmds)
