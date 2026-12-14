@@ -20,7 +20,7 @@ metadata:
 sync_commit: "646cf2d79b382ba8e33bb2540676c272bfc99435"
 covered_sha256:
   packages/ccba-maskara/src/ccba_maskara/__init__.py: "b91f469756a712b010193590ca7d524e318a8bafae181917014493b7370830ca"
-  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "154596eb5596580db8b5a2e3b3f032e59418faae9f6128ca006d9239d6ee9333"
+  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "6836a54c342f9b04c5ae5beaa65bc57a77c0f218db1567d77bf82adf24d06880"
   packages/ccba-maskara/src/ccba_maskara/_redactor.py: "1384313848736d9569cc69d1d7bc13cb47b2da0382b838151c54d53e34b3e895"
   packages/ccba-maskara/src/ccba_maskara/_rules.py: "89db39f2babb588da03219cdb0acce016115b9d7de3594d054a8707964d676cf"
   packages/ccba-maskara/src/ccba_maskara/_locator.py: "e568f2801703a890835675541fa3cd5a5c2d128b6e528063b6c21f677992891f"
@@ -49,8 +49,8 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-mas
 - **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp các Public Deep Seams của `ccba_maskara` (`MaskaraScanner`, `detect_secrets_in_text`, `redact_secrets_in_text`, `redact_secrets_and_pii`, `apply_raw_redactions`, `backup_and_write`, `is_binary`, `REGEX_PATTERNS`, `PII_REGEX_PATTERNS`) tương ứng với kỹ năng `ccba-maskara`.
 - **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit PR-2 `646cf2d79b382ba8e33bb2540676c272bfc99435` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
-  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:213-237`), không gọi mạng tới LiteLLM Gateway thực.
-  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:343-348`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
+  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:322-348`), không gọi mạng tới LiteLLM Gateway thực.
+  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:498-509`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
 
 ---
 

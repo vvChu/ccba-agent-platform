@@ -89,6 +89,7 @@
 - **Bắt buộc `--remote-allow-origins=*` & Khóa Loopback `127.0.0.1`:** Mọi lệnh mở Chrome Debug trên cổng `9222` (SSOT duy nhất) phải kèm `--remote-allow-origins=*` và chỉ lắng nghe trên `127.0.0.1` (cấm `0.0.0.0`).
 - **Attach-First & Profile Dùng Chung:** Dùng chung profile bền vững `~/.gemini/antigravity-browser-profile`; tự động dọn `~/.gemini/antigravity-browser-profile/LOCK` bị treo nếu cổng `9222` trống.
 - **Dừng An Toàn Chọn Lọc:** Chỉ tắt tiến trình gắn với cổng `9222` hoặc `antigravity-browser-profile`; nghiêm cấm `taskkill /IM chrome.exe /F` hàng loạt.
+- **Antigravity Linux Sandbox Egress Proxy & Playwright:** Trong `run_command` trên Antigravity Linux (`v2.37.0+`), cặp `HTTP_PROXY`/`HTTPS_PROXY` + `SSL_CERT_FILE` không tự nạp vào NSS (`~/.pki/nssdb`) của Chromium headless, gây `net::ERR_CERT_AUTHORITY_INVALID` khi kiểm thử đích HTTPS ngoài (M365, Power Apps). Ưu tiên gắn Chrome host ngoài sandbox qua `--cdp-url http://127.0.0.1:9222` hoặc tái sử dụng `storageState`; chỉ chạy Chromium headless nội bộ cho máy chủ HTTP tĩnh `127.0.0.1`. Cấm tự `unset` proxy trong mã nguồn hoặc shell để vượt sandbox.
 
 ---
 

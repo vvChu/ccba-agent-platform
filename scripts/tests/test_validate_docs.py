@@ -374,6 +374,96 @@ Here is a link: [Sec 1](/target.md#sec1)
             self.assertIn("[Link](../sub/target.md)", fixed_content)
             self.assertNotIn("file:///", fixed_content)
 
+    def test_detect_gitignored_relative_links(self) -> None:
+        """Detect links to existing gitignored files while allowing force-tracked, anchor-only, and non-git."""
+        import subprocess
+
+        from scripts.doc_auditor import DocumentAuditor
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmppath = Path(tmpdir)
+            subprocess.run(["git", "init"], cwd=tmppath, check=True, capture_output=True)
+            (tmppath / ".gitignore").write_text("tools/output/\n", encoding="utf-8")
+
+            ignored_file = tmppath / "tools" / "output" / "state" / "run.json"
+            ignored_file.parent.mkdir(parents=True, exist_ok=True)
+            ignored_file.write_text('{"ok": true}\n', encoding="utf-8")
+
+            tracked_ignored = tmppath / "tools" / "output" / "state" / "kept.json"
+            tracked_ignored.write_text('{"kept": true}\n', encoding="utf-8")
+            subprocess.run(
+                ["git", "add", "-f", "tools/output/state/kept.json"],
+                cwd=tmppath,
+                check=True,
+                capture_output=True,
+            )
+
+            tracked_doc = tmppath / "docs" / "guide.md"
+            tracked_doc.parent.mkdir(parents=True, exist_ok=True)
+            tracked_doc.write_text("# Guide\n", encoding="utf-8")
+
+            report = tmppath / ".md" / "knowledge" / "research" / "rep.md"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(
+                "# Rep\n"
+                "[Run](../../../tools/output/state/run.json#sec1)\n"
+                "[Kept](../../../tools/output/state/kept.json)\n"
+                "[Guide](../../../docs/guide.md)\n"
+                "[Top](#sec1)\n",
+                encoding="utf-8",
+            )
+
+            issues = DocumentAuditor(project_root=tmppath).validate_markdown_file(report)
+            link_errors = [err for _, _, err in issues.get("links", [])]
+            self.assertEqual(len(link_errors), 1, f"Unexpected link issues: {link_errors}")
+            self.assertIn("gitignored file 'tools/output/state/run.json'", link_errors[0])
+
+    def test_gitignored_check_fails_open_outside_git_repo(self) -> None:
+        """Non-git directories must fail open without raising gitignored link errors."""
+        from scripts.doc_auditor import DocumentAuditor
+
+        with tempfile.TemporaryDirectory() as non_git_dir:
+            ng_path = Path(non_git_dir)
+            (ng_path / ".gitignore").write_text("tools/output/\n", encoding="utf-8")
+            runtime = ng_path / "tools" / "output" / "run.json"
+            runtime.parent.mkdir(parents=True, exist_ok=True)
+            runtime.write_text("{}\n", encoding="utf-8")
+            doc = ng_path / "rep.md"
+            doc.write_text("[Run](tools/output/run.json)\n", encoding="utf-8")
+            ng_issues = DocumentAuditor(project_root=ng_path).validate_markdown_file(doc)
+            self.assertEqual(ng_issues.get("links", []), [])
+
+    def test_gitignored_check_ignores_polluted_git_env(self) -> None:
+        """Clear GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE so nested git hooks do not misroute check-ignore."""
+        import os
+        import subprocess
+        from unittest.mock import patch
+
+        from scripts.doc_auditor import DocumentAuditor
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmppath = Path(tmpdir)
+            subprocess.run(["git", "init"], cwd=tmppath, check=True, capture_output=True)
+            (tmppath / ".gitignore").write_text("tools/output/\n", encoding="utf-8")
+            ignored_file = tmppath / "tools" / "output" / "run.json"
+            ignored_file.parent.mkdir(parents=True, exist_ok=True)
+            ignored_file.write_text("{}\n", encoding="utf-8")
+            doc = tmppath / "rep.md"
+            doc.write_text("[Run](tools/output/run.json)\n", encoding="utf-8")
+
+            polluted = {
+                "GIT_DIR": "/nonexistent/.git",
+                "GIT_WORK_TREE": "/nonexistent",
+                "GIT_INDEX_FILE": "/nonexistent/.git/index",
+            }
+            with patch.dict(os.environ, polluted):
+                issues = DocumentAuditor(project_root=tmppath).validate_markdown_file(doc)
+            link_errors = [err for _, _, err in issues.get("links", [])]
+            self.assertEqual(
+                len(link_errors), 1, f"Expected gitignored link error, got: {link_errors}"
+            )
+            self.assertIn("gitignored file 'tools/output/run.json'", link_errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()
