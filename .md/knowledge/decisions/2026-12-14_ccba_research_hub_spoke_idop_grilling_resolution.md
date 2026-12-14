@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q4`) — Nâng Cấp `ccba-research`, Kiểm Định Tất Định Trên Hub & Phân Định Ranh Giới `verify-idop` / Playwright
 
 > **Ngày chốt:** 2026-12-14  
-> **Trạng thái:** `[IMPLEMENTED & VERIFIED — Ready for PR]`  
+> **Trạng thái:** `[COMPLETED — PR #1088 @ f13df24f]`  
 > **Cổng bàn giao:** Multi-module Plan Audit (`5` tệp nguồn/kỹ năng/quy chuẩn trên Hub, vượt ngưỡng Fast-Path $\le 3$ tệp — `ADR-0067`)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - `ccba-platform find-seam --in text --out redacted_text --json` $\rightarrow$ `MATCH` (`maskara_scanner.v1`, `ccba_maskara:MaskaraScanner`)
@@ -62,3 +62,4 @@ Bài học rút ra từ đợt chạy Spoke `IDOP-CCBA-WAY` (`PR #319`, `ea187b0
 - **Post-Impl `code_review` (`7b7e85ce-c63b-48a0-927a-a544d6832529`, `grok-4.7-build`, `\$0.5311`, `369.42s`):** `APPROVE_WITH_CONDITIONS` (`risk_score: 2`, `0` blocking, `2` advisory) trên nhánh `feat/ccba-research-hub-deterministic-gates` (`438e87c4`, `b07366fe`):
   - `COND-LINK-GIT-ENV` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`link_auditor.py`): lọc `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` trước khi gọi `git -C <root> check-ignore -z --stdin` và bổ sung `test_gitignored_check_ignores_polluted_git_env`.
   - `COND-MASKARA-LINE-ANCHOR` *(non-blocking)* — **`[ADOPT_AS_IS]`** (`verify-ccba-maskara/SKILL.md:52-53`): cập nhật neo dòng `_scanner.py:322-348` (`ask_llm_gateway`) và `_scanner.py:498-509` (`scan_file`).
+- **Post-Impl `signoff_diff` (`6a749541` $\to$ `bd06d62c`, `grok-4.7-build`, `\$0.2097` + `\$0.3528`):** **`APPROVE`** (`risk_score: 1`, `0` blocking, `0` advisory); `door-triage --require-post-impl-review --enforce-tradeoff-card` `valid: true`, `8/8` CI PASS, TRIHT `12/12` targets PASS (`root-tests`: `681 passed`), merged vào `main` qua PR `#1088` (`f13df24f`).

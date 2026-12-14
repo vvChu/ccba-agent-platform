@@ -1,5 +1,28 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Observability `max_turns_reached` & Auto-Synthesis (`PR #1086`)
-## `feat(peer)`: Hiển Thị Lý Do `max_turns_reached` Và Cờ Chuyển Pha `[PEER-AUTO-SYNTHESIS]`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Nâng Cấp `ccba-research` `v1.5.0`, Kiểm Định Tất Định `LinkAuditor` / `Maskara` & Ranh Giới Playwright (`PR #1088`)
+## `feat(governance,maskara,skills)`: Chặn Liên Kết `.gitignore`, Bộ Lọc 2 Yếu Tố Maskara & Quy Chuẩn Proxy Sandbox
+
+> **Pull Request Đã Hợp Nhất (`2026-12-14`):**
+> - [#1088](https://github.com/vvChu/ccba-agent-platform/pull/1088) (`f13df24f6a43f0cf7a0247720f49e04e56b46a68`, `--squash` từ `3db2fedf`, branch `feat/ccba-research-hub-deterministic-gates` đã xóa local & remote)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q4`, [biên bản quyết định](../decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md), `ADR-0061` receipt `4f877081`); Peer Plan Audit (`ab77a8fe` `APPROVE_WITH_CONDITIONS` `\$0.6214` $\to$ `08570f40` `APPROVE_PLAN` `\$0.3303`, `0` blocking); Post-Impl `code_review` (`7b7e85ce` `grok-4.7-build` `APPROVE_WITH_CONDITIONS` `0` blocking `2` advisory `\$0.5311` $\to$ `signoff_diff` `6a749541` `APPROVE` `\$0.2097` $\to$ `bd06d62c` `APPROVE` `\$0.3528`, Risk `1`, `0` blocking); `door-triage --require-post-impl-review --enforce-tradeoff-card` (`ONE_WAY_DOOR`, `AUTHZ_SECURITY` + `HUB_CONSTITUTION`, `tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`, `same_family: false`); `audit_pr_comments.py --pr 1088` Exit `0` (`CodeRabbit SKIPPED`); `verify-patch --preset ci` (`7/7 PASS`) & `--preset skill` (`4/4 PASS`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1088` MERGED (`f13df24f`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-maskara` `0.40s`, `scripts` `17.98s`, `root-tests`: `681 passed, 1 skipped, 10 deselected in 22.23s`), Cổng 0.3 `PASS`, `pytest` (`33 passed`), `run_verify_maskara.py` (`6 passed`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `origin/main` PASS (`git merge-base --is-ancestor 646cf2d7^{commit} HEAD` = `0`, `compile_catalog.py --check` OK, `run_verify_maskara.py` `6 passed in 0.06s`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1088` (`Q1`–`Q4`)
+
+| Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
+| :--- | :--- | :--- | :---: |
+| **Chặn Liên Kết `.gitignore`** | [`link_auditor.py`](../../../scripts/governance/link_auditor.py#L46-L120), [`test_validate_docs.py`](../../../scripts/tests/test_validate_docs.py#L377-L468) | Thêm `_lexical_in_root` & `_find_gitignored_paths` chạy theo lô `git -C <root> check-ignore -z --stdin` (không `--no-index`, lọc `_GIT_ENV_STRIP`: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, tách biệt exit `0`/`1`/non-worktree), chặn liên kết tới tệp untracked bị `.gitignore` và giữ ngoại lệ `git add -f`, `#...`, non-git fail-open. | `15 passed` (`0.07s`), `polluted_git_env` |
+| **Bộ Lọc 2 Yếu Tố Maskara** | [`_scanner.py`](../../../packages/ccba-maskara/src/ccba_maskara/_scanner.py#L149-L236), [`test_secret_patterns.py`](../../../packages/ccba-maskara/tests/test_secret_patterns.py#L365-L386), [`verify-ccba-maskara/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md#L21-L54) | Thêm `_is_safe_auth_config_enum` (`_NON_SECRET_CONFIG_KEY_SUFFIXES` $\times$ exact `_SAFE_AUTH_CONFIG_ENUMS`) trong `is_safe_or_template`, kèm `4` negative tests assert `env-secret`, đồng bộ `covered_sha256` (`6836a54c...`) & neo dòng `_scanner.py:322-348` / `:498-509` (giữ `sync_commit` `646cf2d7`). | `6 passed` (`0.06s`), `18 passed` (`test_secret_patterns.py`) |
+| **Nâng Cấp `ccba-research` `v1.5.0`** | [`ccba-research/SKILL.md`](../../../.agents/skills/ccba-research/SKILL.md#L7-L154) | Gỡ dòng lặp `#L159`, giữ `3,847 / 4,000` tokens (`check-ratchet` PASS), bổ sung rào chắn Pha 2 (xác nhận path thật & phiên bản `vongN`/`vN` cao nhất bằng `1` lượt `grep_search` trước `view_file`) và Pha 3 (cấm Markdown link tới path `.gitignore`, env var an toàn Maskara, exit check `validate_docs.py` + `maskara scan`). | `validate_skills.py --enforce-gpi`, `GPI = 16.50` |
+| **Quy Chuẩn Proxy Playwright** | [`execution_runtime_guardrails.md`](../../../docs/rules/execution_runtime_guardrails.md#L88-L93), [`ccba-web-testing/SKILL.md`](../../../.agents/skills/ccba-web-testing/SKILL.md#L22-L61) | Bổ sung quy chuẩn Antigravity Linux Sandbox Egress Proxy + Playwright (`--cdp-url http://127.0.0.1:9222` / `storageState` cho HTTPS ngoài, headless nội bộ chỉ cho `127.0.0.1` HTTP) vào §15 và dẫn chiếu ở `ccba-web-testing` `v3.1.1`; giữ nguyên `session_learnings.md` (`10,228 B`) và tách `verify-idop` sang PR riêng tại `IDOP-CCBA-WAY`. | `wiki_health_linter.py` (`100%`), `8/8` CI |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Observability `max_turns_reached` & Auto-Synthesis (`PR #1086`)
+### `feat(peer)`: Hiển Thị Lý Do `max_turns_reached` Và Cờ Chuyển Pha `[PEER-AUTO-SYNTHESIS]`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-14`):**
 > - [#1086](https://github.com/vvChu/ccba-agent-platform/pull/1086) (`a6fd9f12375e2e9378737868de1313727889f5e6`, `--squash` từ `84ce7c7e`, branch `feat/peer-auto-synthesis-observability` đã xóa local & remote)
@@ -10,7 +33,7 @@
 
 ---
 
-## 1. Tổng Kết Thay Đổi — PR `#1086` (`Q1`–`Q2`)
+## Tổng Kết Thay Đổi — PR `#1086` (`Q1`–`Q2`)
 
 | Thành Phần | Tệp Thay Đổi | Nội Dung Kỹ Thuật Cốt Lõi | Kiểm Chứng |
 | :--- | :--- | :--- | :---: |
