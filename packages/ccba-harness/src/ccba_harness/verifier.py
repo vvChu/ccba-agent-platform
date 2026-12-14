@@ -440,8 +440,8 @@ def _resolve_ci_preset_commands(
         *root_skill_targets,
     ]
     return [
-        f"{python_exec} -m ruff check packages/ scripts/governance/ tests/governance/",
-        f"{python_exec} -m ruff format --check packages/ scripts/governance/ tests/governance/",
+        f"{python_exec} -m ruff check packages/ scripts/ tests/",
+        f"{python_exec} -m ruff format --check packages/ scripts/ tests/",
         f"{python_exec} -m mypy packages/*/src --follow-imports=silent",
         _build_pytest_command(python_exec, ws_root, pytest_targets),
         f"{python_exec} scripts/validate_skills.py --enforce-gpi",

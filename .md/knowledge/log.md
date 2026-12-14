@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-14] [synthesize] | Triển Khai & Nghiệm Thu Fast-Path CommonMark Code-Span Stripper & `verify-patch --preset ci` Ruff Parity (`fix/link-auditor-codespans-and-ci-ruff`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Fast-Path)
+- **Affected Files**: [decisions/2026-12-14_link_auditor_code_spans_and_ci_ruff_parity_grilling_resolution.md](decisions/2026-12-14_link_auditor_code_spans_and_ci_ruff_parity_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [../../scripts/governance/link_auditor.py](../../scripts/governance/link_auditor.py), [../../scripts/tests/test_validate_docs.py](../../scripts/tests/test_validate_docs.py), [../../packages/ccba-harness/src/ccba_harness/verifier.py](../../packages/ccba-harness/src/ccba_harness/verifier.py), [../../packages/ccba-harness/tests/test_verify_patch.py](../../packages/ccba-harness/tests/test_verify_patch.py), [../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md](../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md)
+- **Summary**: Triển khai `Q1`–`Q2` trên `fix/link-auditor-codespans-and-ci-ruff`: thêm `strip_inline_code_spans` (CommonMark linear scanner $O(N)$) vào `link_auditor.py` + test multi-backtick trong `test_validate_docs.py`, mở rộng `ruff check` & `ruff format --check` của `verify-patch --preset ci` sang `packages/ scripts/ tests/` (`verifier.py:443-444`), và đồng bộ `covered_sha256` của `verifier.py` trong `verify-ccba-harness/SKILL.md` (giữ nguyên `sync_commit` `2777d007`).
+
 ## [2026-12-14] [synthesize] | Tổng Kết Phiên M106 — Nâng Cấp `ccba-research` `v1.5.0`, `LinkAuditor` `.gitignore`, `Maskara` 2-Factor & Ranh Giới Playwright (`PR #1088` & `#1089`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-14_ccba_research_hub_spoke_idop_grilling_resolution.md)

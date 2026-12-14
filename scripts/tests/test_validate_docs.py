@@ -464,6 +464,33 @@ Here is a link: [Sec 1](/target.md#sec1)
             )
             self.assertIn("gitignored file 'tools/output/run.json'", link_errors[0])
 
+    def test_extract_internal_links_handles_multi_backtick_code_spans(self) -> None:
+        """Strip multi-backtick CommonMark code spans without flipping parity."""
+        from scripts.doc_auditor import DocumentAuditor
+
+        auditor = DocumentAuditor()
+        # Repro PR #1088: double-backtick wrapping single-backtick before `[...](...)`
+        line_repro = "- Path `` `path` ``, ban `[...](...)`."
+        self.assertEqual(auditor.extract_internal_links(line_repro), [])
+
+        # Triple-backtick inline span
+        self.assertEqual(
+            auditor.extract_internal_links("Sample ```[fake](nope.md)``` text."),
+            [],
+        )
+
+        # Unclosed backtick run does not swallow following real link
+        self.assertEqual(
+            auditor.extract_internal_links("Unclosed `` run then [Guide](docs/guide.md)."),
+            [(1, "Guide", "docs/guide.md")],
+        )
+
+        # Single-backtick span + real link on same line
+        self.assertEqual(
+            auditor.extract_internal_links("Ignore `[fake](nope.md)` keep [Guide](docs/guide.md)."),
+            [(1, "Guide", "docs/guide.md")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
