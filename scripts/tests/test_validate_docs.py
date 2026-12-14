@@ -377,6 +377,7 @@ Here is a link: [Sec 1](/target.md#sec1)
     def test_detect_gitignored_relative_links(self) -> None:
         """Detect links to existing gitignored files while allowing force-tracked, anchor-only, and non-git."""
         import subprocess
+
         from scripts.doc_auditor import DocumentAuditor
 
         with tempfile.TemporaryDirectory() as tmpdir:

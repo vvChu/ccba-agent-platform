@@ -149,7 +149,7 @@ Khi các subagents hoàn tất và gửi thông báo hoàn thành (Reactive Wake
 ```
 
 **Tiêu chí hoàn thành:** Agent chính lưu báo cáo đúng đường dẫn và kiểm tra trước bàn giao:
-- Đường dẫn runtime / `.gitignore` (`tools/output/state/*`, `extracted_docs/*`, `peer_exchange/*`) viết dạng inline code `` `path` ``, cấm Markdown link `[...](...)`.
+- Đường dẫn runtime / `.gitignore` (`tools/output/state/*`, `extracted_docs/*`, `peer_exchange/*`) viết dạng inline code (`path`), cấm Markdown link `[...](...)`.
 - Ví dụ env var dùng placeholder/enum an toàn với Maskara.
 - Đạt exit `0` với `validate_docs.py` + `maskara scan`.
 
