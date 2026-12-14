@@ -133,7 +133,8 @@ gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
 REST `issues/<PR_NUMBER>/assignees` yêu cầu login GitHub thực (không chấp nhận `@me`; tra login trước bằng `gh api user --jq .login`):
 
 ```bash
-# Cập nhật PR body từ tệp tạm:
+# Viết tệp tạm bằng single-quoted heredoc để tránh bash mở rộng backticks/`$0`, rồi PATCH:
+# cat <<'EOF' > /tmp/pr_body.md
 gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>" -X PATCH -F body=@/tmp/pr_body.md
 # Gán / gỡ nhãn (URL-encode tên nhãn khi DELETE):
 gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/labels" -X POST -f 'labels[]=in-progress'
@@ -141,4 +142,14 @@ gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/labels/<url-encoded-label>" -X D
 # Gán / gỡ assignee (thay <owner_or_login> bằng kết quả gh api user --jq .login):
 gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/assignees" -X POST -f "assignees[]=<owner_or_login>"
 gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/assignees" -X DELETE -f "assignees[]=<owner_or_login>"
+```
+
+## 6. Cô Lập `check_spoke_cleanliness.py` Khi Repo Có Cache UAT (`chrome_cdp_profile/`)
+
+Nếu thư mục gốc Spoke chứa cache trình duyệt/UAT gitignored (ví dụ `tools/output/state/uat/chrome_cdp_profile/`) làm `[Module Size Budget]` báo giả, chạy kiểm tra trên detached `git worktree` cô lập rồi tháo ngay để không làm mất phiên UAT của người dùng:
+
+```bash
+git worktree add --detach /tmp/wt-clean-check HEAD
+python scripts/_guardrails/check_spoke_cleanliness.py --path /tmp/wt-clean-check
+git worktree remove /tmp/wt-clean-check && git worktree prune
 ```
