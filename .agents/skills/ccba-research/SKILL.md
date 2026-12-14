@@ -4,7 +4,7 @@ description: Nghiên cứu chuyên sâu một vấn đề kỹ thuật hoặc ph
   các nguồn tài liệu gốc đáng tin cậy bằng cách khởi chạy subagent chạy ngầm (hỗ trợ
   Dual-Agent Adversarial).
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: "CCBA Hub"
 user-invocable: true
 command: /ccba-research
@@ -152,6 +152,7 @@ Khi các subagents hoàn tất và gửi thông báo hoàn thành (Reactive Wake
 - Đường dẫn runtime / `.gitignore` (`tools/output/state/*`, `extracted_docs/*`, `peer_exchange/*`) viết dạng inline code (`path`), cấm Markdown link `[...](...)`.
 - Ví dụ env var dùng placeholder/enum an toàn với Maskara.
 - Đạt exit `0` với `validate_docs.py` + `maskara scan`.
+- Nếu repo Spoke có bài kiểm định thuật ngữ/SSOT tài liệu (ví dụ bộ test rà chuỗi cấm trong `.md/knowledge/**`), chạy bộ test liên quan trước khi mở Docs PR để tránh fail CI trên câu chữ.
 
 ---
 

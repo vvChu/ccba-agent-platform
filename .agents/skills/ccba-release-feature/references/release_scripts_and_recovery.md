@@ -133,7 +133,8 @@ gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
 REST `issues/<PR_NUMBER>/assignees` yêu cầu login GitHub thực (không chấp nhận `@me`; tra login trước bằng `gh api user --jq .login`):
 
 ```bash
-# Cập nhật PR body từ tệp tạm:
+# Viết tệp tạm bằng single-quoted heredoc để tránh bash mở rộng backticks/`$0`, rồi PATCH:
+# cat <<'EOF' > /tmp/pr_body.md
 gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>" -X PATCH -F body=@/tmp/pr_body.md
 # Gán / gỡ nhãn (URL-encode tên nhãn khi DELETE):
 gh api "repos/<owner>/<repo>/issues/<PR_NUMBER>/labels" -X POST -f 'labels[]=in-progress'
