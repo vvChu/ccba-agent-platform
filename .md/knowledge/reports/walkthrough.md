@@ -1,5 +1,27 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Nâng Cấp `ccba-research` `v1.5.0`, Kiểm Định Tất Định `LinkAuditor` / `Maskara` & Ranh Giới Playwright (`PR #1088`)
-## `feat(governance,maskara,skills)`: Chặn Liên Kết `.gitignore`, Bộ Lọc 2 Yếu Tố Maskara & Quy Chuẩn Proxy Sandbox
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — CommonMark Code-Span Stripper (`LinkAuditor`) & Đồng Bộ Ruff CI (`PR #1091`)
+## `fix(governance,harness)`: Quét Inline Code Span Chuẩn CommonMark & Mở Rộng Phạm Vi Ruff Trong `--preset ci`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-14`):**
+> - [#1091](https://github.com/vvChu/ccba-agent-platform/pull/1091) (`6ccd023f380ad5d4cf2513464e15f80537d8b6a8`, `--squash` từ `62d4dd6a`, branch `fix/link-auditor-codespans-and-ci-ruff` đã xóa local & remote)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` Fast-Path (`Q1`–`Q2`, [biên bản quyết định](../decisions/2026-12-14_link_auditor_code_spans_and_ci_ruff_parity_grilling_resolution.md), `ADR-0061` receipt `4f877081`); `door-triage --logic-loc 30` (`PAVED_ROAD`, `post_impl_review_required: false`); `audit_pr_comments.py --pr 1091` Exit `0` (`CodeRabbit SKIPPED`); `verify-patch --preset ci` (`7/7 PASS`, Ruff `21.5ms`/`34.5ms`); `sanitize_review_diff.py` PASS.
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1091` MERGED (`6ccd023f`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets: `ccba-ai` `4.57s`, `ccba-harness` `18.66s`, `scripts` `17.76s`, `root-tests`: `681 passed, 1 skipped, 10 deselected in 22.25s`), Cổng 0.3 `PASS`, `pytest` (`53 passed in 4.79s`), `ruff check/format` (`All checks passed!`, `955 files already formatted`), `run_verify_harness.py` (`8 passed`), `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), POST-MERGE trên `origin/main` PASS (`git merge-base --is-ancestor 2777d007f360bceae30ba68201079135843c4a99^{commit} HEAD` = `0`, `compile_catalog.py --check` OK, `run_verify_harness.py` `8 passed in 0.33s`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1091` (`Q1`–`Q2`)
+
+| Hạng mục | Thành phần / File | Thay đổi chính | Kết quả kiểm chứng |
+| :--- | :--- | :--- | :--- |
+| **`Q1`: CommonMark Code-Span Stripper** | [link_auditor.py](../../../scripts/governance/link_auditor.py), [test_validate_docs.py](../../../scripts/tests/test_validate_docs.py) | Thay `re.sub` ở `extract_internal_links` bằng bộ quét tuyến tính chuẩn CommonMark `strip_inline_code_spans` ($O(N)$), hỗ trợ backtick fence độ dài bất kỳ; thêm `test_extract_internal_links_handles_multi_backtick_code_spans` (`wiki_health_linter.py` giữ nguyên) | `53 passed` (cùng suite `test_verify_patch.py`), `0` false-positive trên Hub |
+| **`Q2`: CI Ruff Parity & SHA Sync** | [verifier.py](../../../packages/ccba-harness/src/ccba_harness/verifier.py), [test_verify_patch.py](../../../packages/ccba-harness/tests/test_verify_patch.py), [verify-ccba-harness/SKILL.md](../../../packages/ccba-harness/.agents/skills/verify-ccba-harness/SKILL.md) | Mở rộng `ruff check` & `ruff format --check` trong `_resolve_ci_preset_commands` (`--preset ci`) sang `packages/ scripts/ tests/`; cập nhật `covered_sha256` của `verifier.py` (`3f94aad3...`), giữ `sync_commit` `2777d007f360bceae30ba68201079135843c4a99` | `ruff check/format` `955` files OK, `verify-patch --preset ci` `7/7 PASS`, `run_verify_harness.py` `8 passed` |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — Nâng Cấp `ccba-research` `v1.5.0`, Kiểm Định Tất Định `LinkAuditor` / `Maskara` & Ranh Giới Playwright (`PR #1088`)
+
+### `feat(governance,maskara,skills)`: Chặn Liên Kết `.gitignore`, Bộ Lọc 2 Yếu Tố Maskara & Quy Chuẩn Proxy Sandbox
 
 > **Pull Request Đã Hợp Nhất (`2026-12-14`):**
 > - [#1088](https://github.com/vvChu/ccba-agent-platform/pull/1088) (`f13df24f6a43f0cf7a0247720f49e04e56b46a68`, `--squash` từ `3db2fedf`, branch `feat/ccba-research-hub-deterministic-gates` đã xóa local & remote)

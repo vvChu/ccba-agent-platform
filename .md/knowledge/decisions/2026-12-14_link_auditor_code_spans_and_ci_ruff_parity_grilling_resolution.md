@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q2`) — CommonMark Code-Span Stripper (`LinkAuditor`) & Đồng Bộ Ruff CI (`verify-patch --preset ci`)
 
 > **Ngày chốt:** 2026-12-14  
-> **Trạng thái:** `[IMPLEMENTED & VERIFIED — Ready for PR]`  
+> **Trạng thái:** `[COMPLETED — PR #1091 @ 6ccd023f]`  
 > **Cổng bàn giao:** Fast-Path (`2` tệp mã nguồn, `~27` LOC logic, `PAVED_ROAD`, không đổi Public Seam — `ADR-0067`)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - Nâng cấp trực tiếp trong `LinkAuditor` ([link_auditor.py](../../../scripts/governance/link_auditor.py)) và `verify-patch` ([verifier.py](../../../packages/ccba-harness/src/ccba_harness/verifier.py)) theo tinh thần KISS.
