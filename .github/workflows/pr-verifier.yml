@@ -56,10 +56,17 @@ jobs:
             -e "packages/ccba-ooxml[dev]" \
             -e "packages/mdconverter[dev]"
 
+      - name: Checkout Trusted Base Harness
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          rm -rf "${RUNNER_TEMP}/base-harness"
+          git worktree add --detach "${RUNNER_TEMP}/base-harness" "$BASE_REF"
+
       - name: Door Triage & Tradeoff Card Gate (ADR-0067)
         id: triage
         env:
-          PYTHONPATH: .
+          PYTHONPATH: ${{ runner.temp }}/base-harness/packages/ccba-harness/src
           BASE_REF: origin/${{ github.base_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO_SLUG: ${{ github.repository }}
@@ -153,10 +160,10 @@ jobs:
           except (json.JSONDecodeError, TypeError, ValueError):
               door_exit = triage_proc.returncode if triage_proc.returncode != 0 else 1
 
-          size_warning = "true" if total_loc > 300 else "false"
+          size_warning = "true" if total_loc > 200 else "false"
           if size_warning == "true":
               print(
-                  f"::warning title=Micro-PR Size Exceeded::PR contains {total_loc} lines of code diff (>300 LOC budget)."
+                  f"::warning title=Micro-PR Size Exceeded::PR contains {total_loc} lines of code diff (>200 LOC Paved Road budget)."
               )
 
           print(f"Changed files ({len(changed_files)}): {changed_files}")
@@ -193,27 +200,35 @@ jobs:
       - name: Run Deterministic Verifier (ADR-0058)
         id: verifier
         env:
-          PYTHONPATH: .
+          PYTHONPATH: ${{ runner.temp }}/base-harness/packages/ccba-harness/src
           CCBA_AI_MOCK: "1"
           DOOR_TYPE: ${{ steps.triage.outputs.door_type }}
         run: |
-          mkdir -p .reports
-          REPORT_FILE=".reports/pr_verification_report.md"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from ccba_harness.verifier import verify_patch_execution
 
-          if [ "$DOOR_TYPE" = "PAVED_ROAD" ] || [ "$DOOR_TYPE" = "TWO_WAY_DOOR" ]; then
-            PRESET="code"
-          else
-            PRESET="ci"
-          fi
+          reports_dir = Path(".reports")
+          reports_dir.mkdir(parents=True, exist_ok=True)
+          report_file = reports_dir / "pr_verification_report.md"
 
-          echo "Running ccba-harness verify-patch with preset: $PRESET (door_type=$DOOR_TYPE)"
-          set +e
-          python -m ccba_harness verify-patch --preset "$PRESET" --report-file "$REPORT_FILE"
-          VERIFY_EXIT=$?
-          set -e
+          door_type = os.environ.get("DOOR_TYPE", "ONE_WAY_DOOR")
+          preset = "ci"
+          print(f"Running trusted base ccba-harness verify-patch with preset: {preset} (door_type={door_type})")
 
-          echo "verify_exit=$VERIFY_EXIT" >> $GITHUB_OUTPUT
-          echo "Verification exited with code: $VERIFY_EXIT"
+          # Reset PYTHONPATH so child pytest/mypy/ruff validate the PR checkout, not base-harness.
+          os.environ["PYTHONPATH"] = "."
+          report = verify_patch_execution(preset=preset, cwd=Path.cwd())
+          report_file.write_text(report.to_markdown(), encoding="utf-8")
+          print(report.to_markdown())
+
+          verify_exit = 0 if report.all_passed else 1
+          print(f"Verification exited with code: {verify_exit}")
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as fh:
+              fh.write(f"verify_exit={verify_exit}\n")
+          PY
 
       - name: Fetch Open One-Way Door Queue (ADR-0067 Backpressure)
         if: always()
@@ -258,7 +273,7 @@ jobs:
       - name: Evaluate Backpressure Queue (ADR-0067)
         if: always()
         env:
-          PYTHONPATH: .
+          PYTHONPATH: ${{ runner.temp }}/base-harness/packages/ccba-harness/src
           PR_ACTION: ${{ github.event.action }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
@@ -304,6 +319,7 @@ jobs:
           PY
 
       - name: Post PR Comment, Sync Labels & Auto-Approve / Dismiss
+        id: report
         if: always()
         uses: actions/github-script@v9
         env:
@@ -368,7 +384,7 @@ jobs:
             commentBody += `| **Door Classification** | \`${doorType}\` ${doorIcon} |\n`;
             commentBody += `| **Tradeoff Card Gate** | ${cardStatus} |\n`;
             commentBody += `| **Backpressure Queue (Advisory)** | ${bpSummary} |\n`;
-            commentBody += `| **Logic Diff Size** | \`${totalLoc} LOC\` ${sizeWarning ? '⚠️ *(Exceeds 300 LOC micro-PR budget)*' : '✅ *(Within micro-PR budget)*'} |\n`;
+            commentBody += `| **Logic Diff Size** | \`${totalLoc} LOC\` ${sizeWarning ? '⚠️ *(Exceeds 200 LOC Paved Road budget)*' : '✅ *(Within 200 LOC micro-PR budget)*'} |\n`;
             commentBody += `| **Maskara Secret Audit** | ${maskaraOk ? '✅ PASSED (Clean)' : `🔴 FAILED (Exit ${maskaraExitRaw || 'missing'})`} |\n`;
             commentBody += `| **Verifier Status** | ${verifyOk ? '✅ PASSED (Exit 0)' : `❌ FAILED (Exit ${verifyExitRaw || 'missing'})`} |\n\n`;
 
@@ -389,7 +405,7 @@ jobs:
             }
 
             if (sizeWarning) {
-              commentBody += `> ⚠️ **Micro-PR Notice:** This PR introduces ${totalLoc} lines of logic changes (>300 LOC). Consider splitting into atomic slices (<= 200 LOC).\n\n`;
+              commentBody += `> ⚠️ **Micro-PR Notice:** This PR introduces ${totalLoc} lines of logic changes (>200 LOC Paved Road budget). Consider splitting into atomic slices (<= 200 LOC).\n\n`;
             }
 
             const maskaraReportPath = '.reports/maskara_diff_report.json';
@@ -459,7 +475,11 @@ jobs:
                   repo: context.repo.repo,
                   name: stale,
                 });
-              } catch (err) {}
+              } catch (err) {
+                if (err.status !== 404) {
+                  core.warning(`Failed removing stale label '${stale}': ${err.message}`);
+                }
+              }
             }
             try {
               await github.rest.issues.addLabels({
@@ -469,7 +489,7 @@ jobs:
                 labels: addLabels,
               });
             } catch (err) {
-              core.warning(`Label sync skipped (fork or permissions): ${err.message}`);
+              core.warning(`Label sync failed (${err.status || 'err'}): ${err.message}`);
             }
 
             const shouldAutoApprove =
@@ -477,6 +497,8 @@ jobs:
               doorOk &&
               verifyOk &&
               (doorType === 'TWO_WAY_DOOR' || (doorType === 'PAVED_ROAD' && !sampledForAudit));
+
+            let staleApprovalRemains = false;
 
             if (shouldAutoApprove) {
               const reason = doorType === 'TWO_WAY_DOOR'
@@ -514,13 +536,17 @@ jobs:
                       message: 'Dismissed prior bot auto-approval: PR escalated, sampled for audit, or gate failed.',
                     });
                   } catch (err) {
-                    core.warning(`Failed to dismiss prior bot approval ${rev.id}: ${err.message}`);
+                    staleApprovalRemains = true;
+                    core.error(`Failed to dismiss prior bot approval ${rev.id}: ${err.message}`);
                   }
                 }
               } catch (err) {
-                core.warning(`Review check skipped (fork or permissions): ${err.message}`);
+                staleApprovalRemains = true;
+                core.error(`Failed to verify/dismiss prior bot approvals: ${err.message}`);
               }
             }
+
+            core.setOutput('stale_approval_remains', staleApprovalRemains ? 'true' : 'false');
 
       - name: Enforce ADR-0067 & Deterministic Quality Gate
         if: always()
@@ -528,6 +554,7 @@ jobs:
           MASKARA_EXIT: ${{ steps.maskara.outputs.maskara_exit }}
           DOOR_EXIT: ${{ steps.triage.outputs.door_exit }}
           VERIFY_EXIT: ${{ steps.verifier.outputs.verify_exit }}
+          STALE_APPROVAL_REMAINS: ${{ steps.report.outputs.stale_approval_remains }}
         run: |
           if [ "${MASKARA_EXIT:-}" != "0" ]; then
             echo "::error title=Secret Leak Detected::Maskara audit failed or missing (exit='${MASKARA_EXIT:-missing}'). Merging is strictly locked."
@@ -541,6 +568,11 @@ jobs:
 
           if [ "${VERIFY_EXIT:-}" != "0" ]; then
             echo "::error title=Deterministic Quality Gate Failed::verify-patch failed or missing (exit='${VERIFY_EXIT:-missing}'). Merging is strictly locked (ADR-0058)."
+            exit 1
+          fi
+
+          if [ "${STALE_APPROVAL_REMAINS:-}" != "false" ]; then
+            echo "::error title=Stale Bot Approval Remains::Failed to dismiss or verify prior github-actions[bot] approval (stale='${STALE_APPROVAL_REMAINS:-missing}')."
             exit 1
           fi
 

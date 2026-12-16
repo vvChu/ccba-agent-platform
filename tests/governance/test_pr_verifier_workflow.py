@@ -50,6 +50,9 @@ def test_legacy_bash_classifiers_and_injection_removed() -> None:
     assert "DANGER_LEVEL" not in raw
     assert "IS_TWO_WAY_DOOR" not in raw
     assert "xargs" not in raw
+    assert "> 300" not in raw
+    assert ">300 LOC" not in raw
+    assert "total_loc > 200" in raw
 
     for step in steps:
         run_script = step.get("run", "")
@@ -69,16 +72,25 @@ def test_door_triage_uses_null_delimited_single_invocation() -> None:
     assert "pr_body_path.write_text" in run_script
 
 
-def test_verifier_preset_maps_from_door_type_fail_closed() -> None:
-    """Verify verifier uses code preset for PAVED_ROAD/TWO_WAY_DOOR and ci otherwise."""
+def test_trusted_base_harness_and_ci_preset_behavioral_parity() -> None:
+    """Verify triage/verifier run from base-harness and ci preset covers mypy + package tests."""
+    from ccba_harness.verifier import resolve_preset_commands
+
     steps = _get_steps()
+    checkout_base = next(s for s in steps if s.get("name") == "Checkout Trusted Base Harness")
+    assert "git worktree add --detach" in checkout_base["run"]
+
+    triage = next(s for s in steps if s.get("id") == "triage")
+    assert "base-harness/packages/ccba-harness/src" in triage["env"]["PYTHONPATH"]
+
     verifier = next(s for s in steps if s.get("id") == "verifier")
-    assert verifier["env"]["DOOR_TYPE"] == "${{ steps.triage.outputs.door_type }}"
-    run_script = verifier["run"]
-    assert 'PRESET="code"' in run_script
-    assert 'PRESET="ci"' in run_script
-    assert '"PAVED_ROAD"' in run_script
-    assert '"TWO_WAY_DOOR"' in run_script
+    assert "base-harness/packages/ccba-harness/src" in verifier["env"]["PYTHONPATH"]
+    assert 'preset = "ci"' in verifier["run"]
+    assert 'os.environ["PYTHONPATH"] = "."' in verifier["run"]
+
+    ci_cmds = resolve_preset_commands("ci", cwd=REPO_ROOT)
+    assert any("mypy packages/*/src" in c for c in ci_cmds)
+    assert any("packages/ccba-harness/tests/" in c for c in ci_cmds)
 
 
 def test_backpressure_steps_use_pagination_created_at_and_unavailable_fallback() -> None:
@@ -119,11 +131,13 @@ def test_comment_labels_and_review_dismissal_contract() -> None:
     assert "github.paginate(github.rest.issues.listComments" in script
     assert "doorType === 'PAVED_ROAD' && !sampledForAudit" in script
     assert "github.rest.pulls.dismissReview" in script
+    assert "staleApprovalRemains = true" in script
+    assert "core.setOutput('stale_approval_remains'" in script
     assert "Unavailable" in script
 
 
 def test_final_gate_runs_always_and_fails_closed() -> None:
-    """Verify final gate uses if: always() and rejects any non-'0' or missing exit code."""
+    """Verify final gate uses if: always() and rejects missing/failed exits or stale approvals."""
     steps = _get_steps()
     gate = steps[-1]
     assert "Enforce ADR-0067" in gate["name"]
@@ -131,3 +145,4 @@ def test_final_gate_runs_always_and_fails_closed() -> None:
     run_script = gate["run"]
     for var in ("MASKARA_EXIT", "DOOR_EXIT", "VERIFY_EXIT"):
         assert f'"${{{var}:-}}" != "0"' in run_script
+    assert '"${STALE_APPROVAL_REMAINS:-}" != "false"' in run_script
