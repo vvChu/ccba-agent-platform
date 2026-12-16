@@ -129,7 +129,7 @@ class TelemetryEvent:
             conversation_id=data.get("conversation_id", "unknown"),
             timestamp=data.get("timestamp", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
             step_index=data.get("step_index", 0),
-            model_name=data.get("model_name", "gemini-pro"),  # ccba:allow-raw-model
+            model_name=data.get("model_name", "unknown"),
             payload=data.get("payload", {}),
         )
 
@@ -317,7 +317,7 @@ class AsyncTranscriptFollower:
                 conversation_id=conv_id,
                 timestamp=created_at,
                 step_index=step_index,
-                model_name="gemini-pro",  # ccba:allow-raw-model
+                model_name="unknown",
                 payload={
                     "turn_index": self._turn_index,
                     "prompt_tokens": prompt_toks,

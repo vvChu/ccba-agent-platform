@@ -7,7 +7,6 @@ No need for separate provider routing — the gateway handles it.
 
 import asyncio
 import logging
-import os
 import time
 import warnings
 from pathlib import Path
@@ -291,14 +290,9 @@ class LLMConverter(BaseConverter):
     def _get_pdf_page_count(source_path: Path) -> int | None:
         """Get page count from a PDF file path."""
         try:
-            os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-            import pymupdf  # ccba:allow-raw-bypass (lightweight page count fallback)
+            from ccba_pdf_prep import get_pdf_page_count
 
-            fitz_mod: Any = pymupdf
-            doc = fitz_mod.open(str(source_path))
-            count = len(doc)
-            doc.close()
-            return count
+            return get_pdf_page_count(source_path)
         except Exception:
             return None
 

@@ -270,7 +270,7 @@ class TestPDFAnalyzerWithRealPDF:
         report = analyzer.analyze(pdf_path)
 
         assert report.category == PDFCategory.TEXT_RICH
-        assert report.recommended_model == "qwen-local-primary"
+        assert report.recommended_model == "tier-local"
         assert report.text_pages == 5
         assert report.should_skip is False
 

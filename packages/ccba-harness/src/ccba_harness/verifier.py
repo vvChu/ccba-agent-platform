@@ -439,7 +439,7 @@ def _resolve_ci_preset_commands(
         "tests/governance/",
         *root_skill_targets,
     ]
-    return [
+    cmds = [
         f"{python_exec} -m ruff check packages/ scripts/ tests/",
         f"{python_exec} -m ruff format --check packages/ scripts/ tests/",
         f"{python_exec} -m mypy packages/*/src --follow-imports=silent",
@@ -448,6 +448,11 @@ def _resolve_ci_preset_commands(
         f"{python_exec} scripts/governance/compile_catalog.py --check",
         f"{python_exec} scripts/sync_hub_adr_matrix.py --check",
     ]
+    if is_hub:
+        cmds.append(
+            f"{python_exec} scripts/governance/check_dependency_contracts.py --strict-quarantine"
+        )
+    return cmds
 
 
 def _resolve_skill_preset_commands(

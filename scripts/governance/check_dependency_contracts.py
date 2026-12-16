@@ -62,6 +62,7 @@ VALID_QUARANTINE_REASONS = {
     "seam_regression",
     "health_timeout",
     "version_conflict",
+    "seam_capability_gap",
 }
 ISSUE_URL_PATTERN = re.compile(r"^https://github\.com/vvChu/ccba-agent-platform/issues/\d+$")
 QUARANTINE_KV_PATTERN = re.compile(r'(\w+)=(?:"([^"]*)"|\'([^\']*)\'|([^\s#]+))')

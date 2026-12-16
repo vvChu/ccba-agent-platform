@@ -708,7 +708,7 @@ def harvest_pdf_formula_images(
     """
     try:
         os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-        import pymupdf as fitz  # ccba:allow-raw-bypass (low-level PDF image xref extraction for formula harvesting)
+        import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096
     except ImportError:
         logger.warning("PyMuPDF khong duoc cai dat. Bo qua PDF formula harvesting.")
         return []
