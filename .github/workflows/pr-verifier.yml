@@ -2,8 +2,12 @@ name: PR Danger Triage & Verifier Gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     branches: [main, master]
+
+concurrency:
+  group: pr-verifier-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,7 +16,7 @@ permissions:
 
 jobs:
   triage-and-verify:
-    name: Danger Triage & Deterministic Gate
+    name: ADR-0067 Door Triage & Deterministic Gate
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
 
@@ -52,92 +56,123 @@ jobs:
             -e "packages/ccba-ooxml[dev]" \
             -e "packages/mdconverter[dev]"
 
-      - name: Danger Triage & PR Size Inspection
+      - name: Door Triage & Tradeoff Card Gate (ADR-0067)
         id: triage
+        env:
+          PYTHONPATH: .
+          BASE_REF: origin/${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_SLUG: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          # Compare against base branch
-          BASE_REF="origin/${{ github.base_ref }}"
-          CHANGED_FILES=$(git diff --name-only "$BASE_REF"...HEAD)
-          echo "=== Changed Files ==="
-          echo "$CHANGED_FILES"
-          echo "======================"
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
 
-          # Check if changes touch core architecture or governance (High Danger)
-          DANGER_LEVEL="LOW"
-          for file in $CHANGED_FILES; do
-            case "$file" in
-              packages/ccba-harness/*|*AGENTS.md|scripts/governance/*|scripts/validate_skills.py|scripts/sync_hub_adr_matrix.py|.github/workflows/*|pyproject.toml)
-                DANGER_LEVEL="HIGH"
-                break
-                ;;
-            esac
-          done
-          echo "danger_level=$DANGER_LEVEL" >> $GITHUB_OUTPUT
-          echo "Danger Level evaluated as: $DANGER_LEVEL"
+          reports_dir = Path(".reports")
+          reports_dir.mkdir(parents=True, exist_ok=True)
+          pr_body_path = reports_dir / "pr_body.md"
+          pr_body_path.write_text(os.environ.get("PR_BODY") or "", encoding="utf-8")
 
-          # Calculate code diff size using native git diff --shortstat
-          DIFF_STAT=$(git diff --shortstat "$BASE_REF"...HEAD -- . ':(exclude)*.md' ':(exclude)*.lock' ':(exclude)*.json' ':(exclude)tests/fixtures/*' ':(exclude).md/*')
-          ADDED_LINES=0
-          DELETED_LINES=0
-          if [[ "$DIFF_STAT" =~ ([0-9]+)\ insertion ]]; then
-            ADDED_LINES="${BASH_REMATCH[1]}"
-          fi
-          if [[ "$DIFF_STAT" =~ ([0-9]+)\ deletion ]]; then
-            DELETED_LINES="${BASH_REMATCH[1]}"
-          fi
-          TOTAL_LOC=$((ADDED_LINES + DELETED_LINES))
-          echo "total_loc=$TOTAL_LOC" >> $GITHUB_OUTPUT
-          echo "Total Logic LOC diff: $TOTAL_LOC ($DIFF_STAT)"
+          base_ref = os.environ["BASE_REF"]
+          diff_proc = subprocess.run(
+              ["git", "diff", "-z", "--name-only", f"{base_ref}...HEAD"],
+              capture_output=True,
+              check=True,
+          )
+          changed_files = [
+              p for p in diff_proc.stdout.decode("utf-8", errors="replace").split("\0") if p
+          ]
 
-          # Warning if PR exceeds Micro-PR budget (>300 LOC)
-          if [ "$TOTAL_LOC" -gt 300 ]; then
-            echo "size_warning=true" >> $GITHUB_OUTPUT
-            echo "::warning title=Micro-PR Size Exceeded::PR contains $TOTAL_LOC lines of code diff (>300 LOC budget). Recommend decomposition into atomic slices."
-          else
-            echo "size_warning=false" >> $GITHUB_OUTPUT
-          fi
+          stat_proc = subprocess.run(
+              [
+                  "git",
+                  "diff",
+                  "--shortstat",
+                  f"{base_ref}...HEAD",
+                  "--",
+                  ".",
+                  ":(exclude)*.md",
+                  ":(exclude)*.lock",
+                  ":(exclude)*.json",
+                  ":(exclude)tests/fixtures/*",
+                  ":(exclude).md/*",
+              ],
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          stat_text = stat_proc.stdout.strip()
+          ins_match = re.search(r"(\d+)\s+insertion", stat_text)
+          del_match = re.search(r"(\d+)\s+deletion", stat_text)
+          total_loc = (int(ins_match.group(1)) if ins_match else 0) + (
+              int(del_match.group(1)) if del_match else 0
+          )
 
-          # Two-way Door Evaluation (Pure documentation fast path with Defense-in-Depth)
-          IS_TWO_WAY_DOOR="true"
-          if [ -z "$CHANGED_FILES" ]; then
-            IS_TWO_WAY_DOOR="false"
-          fi
+          triage_cmd = [
+              sys.executable,
+              "-m",
+              "ccba_harness",
+              "door-triage",
+              "--logic-loc",
+              str(total_loc),
+              "--pr-number",
+              os.environ["PR_NUMBER"],
+              "--repo",
+              os.environ["REPO_SLUG"],
+              "--enforce-tradeoff-card",
+              "--pr-body-file",
+              str(pr_body_path),
+              "--json",
+              "--",
+              *changed_files,
+          ]
+          triage_proc = subprocess.run(triage_cmd, capture_output=True, text=True)
+          if triage_proc.stderr:
+              print(triage_proc.stderr, file=sys.stderr, end="")
 
-          for file in $CHANGED_FILES; do
-            # Denylist: sensitive components, core architecture, workflows, rules and executable code
-            case "$file" in
-              *AGENTS.md|.agents/*|.github/*|docs/adr/*|docs/rules/*|docs/governance/*|packages/*|scripts/*|pyproject.toml|*.py|*.sh|*.yml|*.yaml|*.json|*.toml|*.lock|Dockerfile|Makefile)
-                IS_TWO_WAY_DOOR="false"
-                break
-                ;;
-            esac
+          triage_out = reports_dir / "door_triage.json"
+          triage_out.write_text(triage_proc.stdout, encoding="utf-8")
 
-            # Allowlist check: must be in .md/, docs/ or standard root documentation files
-            case "$file" in
-              .md/*|docs/*|README.md|WALKTHROUGH.md|walkthrough.md|CONTRIBUTING.md|PLATFORM.md|CONTEXT.md)
-                ;;
-              *)
-                IS_TWO_WAY_DOOR="false"
-                break
-                ;;
-            esac
-          done
+          door_type = "ONE_WAY_DOOR"
+          sampled_for_audit = False
+          door_exit = triage_proc.returncode
 
-          echo "is_two_way_door=$IS_TWO_WAY_DOOR" >> $GITHUB_OUTPUT
-          echo "Two-way Door evaluated as: $IS_TWO_WAY_DOOR"
+          try:
+              data = json.loads(triage_proc.stdout)
+              parsed_door = data.get("door_type") if isinstance(data, dict) else None
+              if parsed_door in ("TWO_WAY_DOOR", "PAVED_ROAD", "ONE_WAY_DOOR"):
+                  door_type = parsed_door
+                  sampled_for_audit = bool(data.get("sampled_for_audit", False))
+              else:
+                  door_exit = triage_proc.returncode if triage_proc.returncode != 0 else 1
+          except (json.JSONDecodeError, TypeError, ValueError):
+              door_exit = triage_proc.returncode if triage_proc.returncode != 0 else 1
 
-          # 3-Tier Door Policy, Cumulative Escalation & 10% Sample Audit (ADR-0067 / Issue #519)
-          mkdir -p .reports
-          python -m ccba_harness door-triage $CHANGED_FILES \
-            --logic-loc "$TOTAL_LOC" \
-            --pr-number "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" \
-            --json > .reports/door_triage.json
-          DOOR_TYPE=$(python -c "import json; print(json.load(open('.reports/door_triage.json'))['door_type'])")
-          SAMPLED_AUDIT=$(python -c "import json; print(str(json.load(open('.reports/door_triage.json'))['sampled_for_audit']).lower())")
-          echo "door_type=$DOOR_TYPE" >> $GITHUB_OUTPUT
-          echo "sampled_for_audit=$SAMPLED_AUDIT" >> $GITHUB_OUTPUT
-          echo "Door Classification evaluated as: $DOOR_TYPE (Sampled for Audit: $SAMPLED_AUDIT)"
+          size_warning = "true" if total_loc > 300 else "false"
+          if size_warning == "true":
+              print(
+                  f"::warning title=Micro-PR Size Exceeded::PR contains {total_loc} lines of code diff (>300 LOC budget)."
+              )
+
+          print(f"Changed files ({len(changed_files)}): {changed_files}")
+          print(f"Total Logic LOC diff: {total_loc} ({stat_text})")
+          print(
+              f"Door Classification: {door_type} | Sampled: {sampled_for_audit} | Door Exit: {door_exit}"
+          )
+
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as fh:
+              fh.write(f"door_type={door_type}\n")
+              fh.write(f"sampled_for_audit={'true' if sampled_for_audit else 'false'}\n")
+              fh.write(f"door_exit={door_exit}\n")
+              fh.write(f"total_loc={total_loc}\n")
+              fh.write(f"size_warning={size_warning}\n")
+          PY
 
       - name: Maskara Diff Sanitizer & Security Audit Gate
         id: maskara
@@ -160,19 +195,18 @@ jobs:
         env:
           PYTHONPATH: .
           CCBA_AI_MOCK: "1"
-          DANGER_LEVEL: ${{ steps.triage.outputs.danger_level }}
+          DOOR_TYPE: ${{ steps.triage.outputs.door_type }}
         run: |
           mkdir -p .reports
           REPORT_FILE=".reports/pr_verification_report.md"
-          
-          # Choose preset: 'ci' for high danger, 'code' for low danger
-          if [ "$DANGER_LEVEL" = "HIGH" ]; then
-            PRESET="ci"
-          else
+
+          if [ "$DOOR_TYPE" = "PAVED_ROAD" ] || [ "$DOOR_TYPE" = "TWO_WAY_DOOR" ]; then
             PRESET="code"
+          else
+            PRESET="ci"
           fi
 
-          echo "Running ccba-harness verify-patch with preset: $PRESET"
+          echo "Running ccba-harness verify-patch with preset: $PRESET (door_type=$DOOR_TYPE)"
           set +e
           python -m ccba_harness verify-patch --preset "$PRESET" --report-file "$REPORT_FILE"
           VERIFY_EXIT=$?
@@ -181,45 +215,181 @@ jobs:
           echo "verify_exit=$VERIFY_EXIT" >> $GITHUB_OUTPUT
           echo "Verification exited with code: $VERIFY_EXIT"
 
-      - name: Post PR Comment & Diagnostic Summary
+      - name: Fetch Open One-Way Door Queue (ADR-0067 Backpressure)
+        if: always()
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            fs.mkdirSync('.reports', { recursive: true });
+            const outPath = '.reports/open_one_way_prs.json';
+            try {
+              const openPrs = await github.paginate(github.rest.pulls.list, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: 'open',
+                per_page: 100,
+              });
+              const nowMs = Date.now();
+              const items = openPrs
+                .filter(pr => pr.number !== context.issue.number)
+                .filter(pr => (pr.labels || []).some(l => l.name === 'one-way-door'))
+                .map(pr => {
+                  const createdMs = Date.parse(pr.created_at);
+                  const ageHours = Number.isFinite(createdMs)
+                    ? Math.max(0, (nowMs - createdMs) / 3600000)
+                    : 0;
+                  return {
+                    pr_number: pr.number,
+                    age_hours: ageHours,
+                    door_type: 'ONE_WAY_DOOR',
+                  };
+                });
+              fs.writeFileSync(outPath, JSON.stringify({ ok: true, items }, null, 2), 'utf8');
+            } catch (err) {
+              core.warning(`Backpressure queue query failed: ${err.message}`);
+              fs.writeFileSync(
+                outPath,
+                JSON.stringify({ ok: false, error: err.message, items: [] }, null, 2),
+                'utf8'
+              );
+            }
+
+      - name: Evaluate Backpressure Queue (ADR-0067)
+        if: always()
+        env:
+          PYTHONPATH: .
+          PR_ACTION: ${{ github.event.action }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from ccba_harness.backpressure import PendingReviewItem, evaluate_backpressure_queue
+
+          reports_dir = Path(".reports")
+          reports_dir.mkdir(parents=True, exist_ok=True)
+          in_path = reports_dir / "open_one_way_prs.json"
+          out_path = reports_dir / "backpressure.json"
+
+          try:
+              raw = json.loads(in_path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              out_path.write_text(
+                  json.dumps({"available": False, "error": f"Queue input unreadable: {exc}"}),
+                  encoding="utf-8",
+              )
+              raise SystemExit(0)
+
+          if not raw.get("ok"):
+              out_path.write_text(
+                  json.dumps({"available": False, "error": raw.get("error", "GitHub API error")}),
+                  encoding="utf-8",
+              )
+              raise SystemExit(0)
+
+          items = [PendingReviewItem(**item) for item in raw.get("items", [])]
+          pr_action = os.environ.get("PR_ACTION", "")
+          head_ref = os.environ.get("HEAD_REF", "")
+          status = evaluate_backpressure_queue(
+              items,
+              is_existing_pr_update=pr_action in ("synchronize", "edited"),
+              is_hotfix=head_ref.lower().startswith("hotfix/"),
+          )
+          out_path.write_text(
+              json.dumps({"available": True, **status.model_dump()}),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Post PR Comment, Sync Labels & Auto-Approve / Dismiss
         if: always()
         uses: actions/github-script@v9
         env:
-          DANGER_LEVEL: ${{ steps.triage.outputs.danger_level }}
-          SIZE_WARNING: ${{ steps.triage.outputs.size_warning }}
-          TOTAL_LOC: ${{ steps.triage.outputs.total_loc }}
-          IS_TWO_WAY_DOOR: ${{ steps.triage.outputs.is_two_way_door }}
           DOOR_TYPE: ${{ steps.triage.outputs.door_type }}
           SAMPLED_FOR_AUDIT: ${{ steps.triage.outputs.sampled_for_audit }}
+          DOOR_EXIT: ${{ steps.triage.outputs.door_exit }}
+          TOTAL_LOC: ${{ steps.triage.outputs.total_loc }}
+          SIZE_WARNING: ${{ steps.triage.outputs.size_warning }}
           MASKARA_EXIT: ${{ steps.maskara.outputs.maskara_exit }}
           VERIFY_EXIT: ${{ steps.verifier.outputs.verify_exit }}
         with:
           script: |
             const fs = require('fs');
-            const dangerLevel = process.env.DANGER_LEVEL || "";
-            const sizeWarning = process.env.SIZE_WARNING === "true";
-            const totalLoc = process.env.TOTAL_LOC || "0";
-            const isTwoWayDoor = process.env.IS_TWO_WAY_DOOR === "true";
-            const doorType = process.env.DOOR_TYPE || (isTwoWayDoor ? "TWO_WAY_DOOR" : "ONE_WAY_DOOR");
-            const sampledForAudit = process.env.SAMPLED_FOR_AUDIT === "true";
-            const maskaraExit = parseInt(process.env.MASKARA_EXIT || "0", 10);
-            const verifyExit = parseInt(process.env.VERIFY_EXIT || "0", 10);
+            const doorType = process.env.DOOR_TYPE || 'ONE_WAY_DOOR';
+            const sampledForAudit = process.env.SAMPLED_FOR_AUDIT === 'true';
+            const totalLoc = process.env.TOTAL_LOC || '0';
+            const sizeWarning = process.env.SIZE_WARNING === 'true';
 
-            let commentBody = `### 🛡️ CCBA PR Quality Gate Report\n\n`;
+            const maskaraExitRaw = process.env.MASKARA_EXIT;
+            const doorExitRaw = process.env.DOOR_EXIT;
+            const verifyExitRaw = process.env.VERIFY_EXIT;
+            const maskaraOk = maskaraExitRaw === '0';
+            const doorOk = doorExitRaw === '0';
+            const verifyOk = verifyExitRaw === '0';
+
+            let triageData = {};
+            try {
+              triageData = JSON.parse(fs.readFileSync('.reports/door_triage.json', 'utf8'));
+            } catch (e) {}
+            const cardErrors = Array.isArray(triageData.tradeoff_card_errors)
+              ? triageData.tradeoff_card_errors
+              : [];
+
+            let bpData = { available: false, error: 'Not evaluated' };
+            try {
+              bpData = JSON.parse(fs.readFileSync('.reports/backpressure.json', 'utf8'));
+            } catch (e) {}
+
+            let bpSummary = `⚠️ Unavailable (${bpData.error || 'unknown error'})`;
+            if (bpData.available) {
+              if (bpData.is_tripped) {
+                bpSummary = `⚠️ Soft Advisory — Queue Tripped (${bpData.pending_count} open, oldest ${bpData.oldest_age_hours}h)`;
+              } else if (bpData.bypass_active) {
+                bpSummary = `🟡 Bypass Active (${bpData.pending_count} open, oldest ${bpData.oldest_age_hours}h)`;
+              } else {
+                bpSummary = `✅ Healthy (${bpData.pending_count} open, oldest ${bpData.oldest_age_hours}h)`;
+              }
+            }
+
+            const cardStatus = doorType !== 'ONE_WAY_DOOR'
+              ? '➖ N/A (Not One-Way Door)'
+              : (doorOk ? '✅ PASSED' : `❌ FAILED (${cardErrors.length} issue(s))`);
+
+            const doorIcon = doorType === 'TWO_WAY_DOOR'
+              ? '🚀 *(Docs fast path)*'
+              : (doorType === 'PAVED_ROAD'
+                ? (sampledForAudit ? '🎯 *(Sampled for 10% Audit)*' : '🛣️ *(Paved Road auto-approvable)*')
+                : '🔴 *(Taste-Holder sign-off required)*');
+
+            let commentBody = `### 🛡️ CCBA PR Quality Gate Report (ADR-0067)\n\n`;
             commentBody += `| Metric | Assessment |\n| :--- | :--- |\n`;
-            commentBody += `| **Danger Triage Level** | \`${dangerLevel}\` (${dangerLevel === 'HIGH' ? '🔴 Hard Blocking Gate' : '🟡 Soft Advisory Gate'}) |\n`;
-            commentBody += `| **Door Classification** | \`${doorType}\` ${sampledForAudit ? '🎯 *(Selected for 10% Deterministic Sample Audit)*' : ''} |\n`;
+            commentBody += `| **Door Classification** | \`${doorType}\` ${doorIcon} |\n`;
+            commentBody += `| **Tradeoff Card Gate** | ${cardStatus} |\n`;
+            commentBody += `| **Backpressure Queue (Advisory)** | ${bpSummary} |\n`;
             commentBody += `| **Logic Diff Size** | \`${totalLoc} LOC\` ${sizeWarning ? '⚠️ *(Exceeds 300 LOC micro-PR budget)*' : '✅ *(Within micro-PR budget)*'} |\n`;
-            commentBody += `| **Two-way Door Fast Path** | \`${isTwoWayDoor}\` ${isTwoWayDoor ? '🚀 *(Documentation only - eligible for auto-approval)*' : '🔒 *(Standard review flow)*'} |\n`;
-            commentBody += `| **Maskara Secret Audit** | ${maskaraExit === 0 ? '✅ PASSED (Clean)' : '🔴 FAILED (Secrets detected in diff)'} |\n`;
-            commentBody += `| **Verifier Status** | ${verifyExit === 0 ? '✅ PASSED (Exit 0)' : '❌ FAILED (Exit ' + verifyExit + ')'} |\n\n`;
+            commentBody += `| **Maskara Secret Audit** | ${maskaraOk ? '✅ PASSED (Clean)' : `🔴 FAILED (Exit ${maskaraExitRaw || 'missing'})`} |\n`;
+            commentBody += `| **Verifier Status** | ${verifyOk ? '✅ PASSED (Exit 0)' : `❌ FAILED (Exit ${verifyExitRaw || 'missing'})`} |\n\n`;
 
-            if (maskaraExit !== 0) {
-              commentBody += `> 🔴 **Security Breach Notice:** Maskara detected sensitive tokens, secrets, or API keys in the review diff. Merging is strictly locked until credentials are fully redacted or revoked.\n\n`;
+            if (!maskaraOk) {
+              commentBody += `> 🔴 **Security Breach Notice:** Maskara detected sensitive tokens, secrets, or API keys in the review diff. Merging is strictly locked.\n\n`;
+            }
+
+            if (doorType === 'ONE_WAY_DOOR' && !doorOk) {
+              commentBody += `> 🔴 **Tradeoff Card Required (ADR-0067):**\n`;
+              for (const err of cardErrors) {
+                commentBody += `> - ${err}\n`;
+              }
+              commentBody += `\n`;
+            }
+
+            if (bpData.available && (bpData.is_tripped || bpData.bypass_active) && bpData.reason) {
+              commentBody += `> ⚠️ **Backpressure Advisory:** ${bpData.reason}\n\n`;
             }
 
             if (sizeWarning) {
-              commentBody += `> ⚠️ **Micro-PR Notice:** This PR introduces ${totalLoc} lines of logic changes. Per CCBA guidelines, please consider splitting large changes into smaller tracer-bullet vertical slices (≤ 200 LOC per PR) to reduce review fatigue and conflict risk.\n\n`;
+              commentBody += `> ⚠️ **Micro-PR Notice:** This PR introduces ${totalLoc} lines of logic changes (>300 LOC). Consider splitting into atomic slices (<= 200 LOC).\n\n`;
             }
 
             const maskaraReportPath = '.reports/maskara_diff_report.json';
@@ -238,77 +408,140 @@ jobs:
               commentBody += `<details><summary><b>📋 View Detailed Verification Diagnostics</b></summary>\n\n${reportContent}\n</details>\n`;
             }
 
-            // Find existing bot comment to update instead of spamming new comments
-            const comments = await github.rest.issues.listComments({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100,
-            });
-            const existingComment = comments.data.find(c => 
-              c.user.type === 'Bot' && c.body.includes('### 🛡️ CCBA PR Quality Gate Report')
-            );
-            if (existingComment) {
-              await github.rest.issues.updateComment({
-                comment_id: existingComment.id,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                body: commentBody
-              });
-            } else {
-              await github.rest.issues.createComment({
+            try {
+              const comments = await github.paginate(github.rest.issues.listComments, {
                 issue_number: context.issue.number,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                body: commentBody
+                per_page: 100,
               });
-            }
-
-            // Safe Two-way Door Labeling and Auto-Approval
-            if (isTwoWayDoor && verifyExit === 0 && maskaraExit === 0) {
-              try {
-                await github.rest.issues.addLabels({
+              const existingComment = comments.find(
+                c => c.user && c.user.type === 'Bot' && c.body && c.body.includes('### 🛡️ CCBA PR Quality Gate Report')
+              );
+              if (existingComment) {
+                await github.rest.issues.updateComment({
+                  comment_id: existingComment.id,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  body: commentBody,
+                });
+              } else {
+                await github.rest.issues.createComment({
                   issue_number: context.issue.number,
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  labels: ['two-way-door']
+                  body: commentBody,
                 });
-              } catch (err) {
-                core.warning(`Failed to add two-way-door label: ${err.message}`);
               }
+            } catch (err) {
+              core.warning(`PR comment skipped (fork or permissions): ${err.message}`);
+            }
 
+            const targetTierLabel = doorType === 'TWO_WAY_DOOR'
+              ? 'two-way-door'
+              : (doorType === 'PAVED_ROAD' ? 'paved-road' : 'one-way-door');
+            const staleLabels = ['two-way-door', 'paved-road', 'one-way-door'].filter(
+              l => l !== targetTierLabel
+            );
+            if (!sampledForAudit) {
+              staleLabels.push('sample-audit');
+            }
+            const addLabels = [targetTierLabel];
+            if (sampledForAudit) {
+              addLabels.push('sample-audit');
+            }
+
+            for (const stale of staleLabels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  issue_number: context.issue.number,
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name: stale,
+                });
+              } catch (err) {}
+            }
+            try {
+              await github.rest.issues.addLabels({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                labels: addLabels,
+              });
+            } catch (err) {
+              core.warning(`Label sync skipped (fork or permissions): ${err.message}`);
+            }
+
+            const shouldAutoApprove =
+              maskaraOk &&
+              doorOk &&
+              verifyOk &&
+              (doorType === 'TWO_WAY_DOOR' || (doorType === 'PAVED_ROAD' && !sampledForAudit));
+
+            if (shouldAutoApprove) {
+              const reason = doorType === 'TWO_WAY_DOOR'
+                ? 'Two-way Door (documentation only)'
+                : 'Paved Road (isolated code <= 200 LOC, non-sampled)';
               try {
                 await github.rest.pulls.createReview({
                   pull_number: context.issue.number,
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   event: 'APPROVE',
-                  body: '🤖 **CCBA Bot Auto-Approval**: Pure documentation (Two-way Door) PR with 100% passing quality gates.'
+                  body: `🤖 **CCBA Bot Auto-Approval**: ${reason} with 100% passing quality gates.`,
                 });
               } catch (err) {
                 core.warning(`Auto-approval skipped or not permitted by repo policy: ${err.message}`);
               }
+            } else {
+              try {
+                const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: context.issue.number,
+                  per_page: 100,
+                });
+                const botApprovals = reviews.filter(
+                  r => r.state === 'APPROVED' && r.user && r.user.login === 'github-actions[bot]'
+                );
+                for (const rev of botApprovals) {
+                  try {
+                    await github.rest.pulls.dismissReview({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      pull_number: context.issue.number,
+                      review_id: rev.id,
+                      message: 'Dismissed prior bot auto-approval: PR escalated, sampled for audit, or gate failed.',
+                    });
+                  } catch (err) {
+                    core.warning(`Failed to dismiss prior bot approval ${rev.id}: ${err.message}`);
+                  }
+                }
+              } catch (err) {
+                core.warning(`Review check skipped (fork or permissions): ${err.message}`);
+              }
             }
 
-      - name: Enforce Danger Triage Gate
+      - name: Enforce ADR-0067 & Deterministic Quality Gate
+        if: always()
         env:
-          DANGER_LEVEL: ${{ steps.triage.outputs.danger_level }}
           MASKARA_EXIT: ${{ steps.maskara.outputs.maskara_exit }}
+          DOOR_EXIT: ${{ steps.triage.outputs.door_exit }}
           VERIFY_EXIT: ${{ steps.verifier.outputs.verify_exit }}
         run: |
-          # Absolute blocking gate: any secret detected blocks merge immediately
-          if [ "$MASKARA_EXIT" -ne 0 ]; then
-            echo "::error title=Secret Leak Detected::Maskara detected sensitive credentials or API keys in PR diff. Merging is strictly locked."
+          if [ "${MASKARA_EXIT:-}" != "0" ]; then
+            echo "::error title=Secret Leak Detected::Maskara audit failed or missing (exit='${MASKARA_EXIT:-missing}'). Merging is strictly locked."
             exit 1
           fi
 
-          if [ "$VERIFY_EXIT" -ne 0 ]; then
-            if [ "$DANGER_LEVEL" = "HIGH" ]; then
-              echo "::error title=Hard Blocking Gate Failed::Verification failed on a HIGH-danger PR touching core/governance. Merging is strictly locked."
-              exit 1
-            else
-              echo "::warning title=Soft Advisory Check Failed::Verification failed on a LOW-danger PR. Diagnostics reported above; please review before merge."
-              exit 0
-            fi
+          if [ "${DOOR_EXIT:-}" != "0" ]; then
+            echo "::error title=Door Triage / Tradeoff Card Gate Failed::door-triage failed or missing (exit='${DOOR_EXIT:-missing}')."
+            exit 1
           fi
-          echo "Quality Gate passed successfully."
+
+          if [ "${VERIFY_EXIT:-}" != "0" ]; then
+            echo "::error title=Deterministic Quality Gate Failed::verify-patch failed or missing (exit='${VERIFY_EXIT:-missing}'). Merging is strictly locked (ADR-0058)."
+            exit 1
+          fi
+
+          echo "ADR-0067 Quality Gate passed successfully."
