@@ -3,10 +3,12 @@
 > **Ngày chốt:** `2026-12-19`  
 > **Baseline:** `main @ 8fd7ab6f` (`PR #1094`)  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/ccba_platform_cli.py find-seam --in jsonl --out json --json` $\rightarrow$ `status: "NO_MATCH"`, `count: 0`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` (thay đổi nội bộ `packages/ccba-harness`).  
-> **Trạng thái:** `AWAITING_PROCEED — Peer Plan Audit Pass 2 APPROVE_PLAN (0 blocking, Risk 2)`  
-> **Báo cáo Peer Plan Audit (`ADR-0067`, `qwen-local-primary`, `no_tools: true`, `same_family: false`):**
-> - **Pass 1 (`audit_plan`):** `1910c0e1-43c9-4e93-9b1b-2f057482b49a` · Verdict: **`APPROVE_WITH_CONDITIONS`**, Risk: **`3`**, Blocking: **`2`** (`COND-1`, `COND-2`), Advisory: **`1`** (`COND-3`) · `121.3s`, `\$0.0000` (`.md/peer_exchange/grok_peer_p1_failfast_local_qwen_plan.md`)
-> - **Pass 2 (`signoff_diff`, `--fork-session`):** `9eb5cf4d-6731-46b3-96d2-c63dd3ff1480` · Verdict: **`APPROVE_PLAN`**, Risk: **`2`**, Blocking: **`0`**, Advisory: **`0`** · `36.21s`, `\$0.0000` (`.md/peer_exchange/grok_peer_p1_failfast_local_qwen_plan_signoff_p2.md`)
+> **Trạng thái:** `COMPLETED — PR #1097 @ c8598b14 (merged --squash, branch deleted, TRIHT 12/12 PASS, 8/8 CI PASS)`  
+> **Báo cáo Peer Audit & Review (`ADR-0067`, `qwen-local-primary`, `no_tools: true`, `same_family: false`):**
+> - **Plan Pass 1 (`audit_plan`):** `1910c0e1-43c9-4e93-9b1b-2f057482b49a` · Verdict: **`APPROVE_WITH_CONDITIONS`**, Risk: **`3`**, Blocking: **`2`** (`COND-1`, `COND-2`), Advisory: **`1`** (`COND-3`) · `121.3s`, `\$0.0000` (`.md/peer_exchange/grok_peer_p1_failfast_local_qwen_plan.md`)
+> - **Plan Pass 2 (`signoff_diff`, `--fork-session`):** `9eb5cf4d-6731-46b3-96d2-c63dd3ff1480` · Verdict: **`APPROVE_PLAN`**, Risk: **`2`**, Blocking: **`0`**, Advisory: **`0`** · `36.21s`, `\$0.0000` (`.md/peer_exchange/grok_peer_p1_failfast_local_qwen_plan_signoff_p2.md`)
+> - **Post-Impl (`code_review`, `resume_session_id: "new"`):** `09f009da-dbb5-4ea4-acda-7dabb0c3455f` · Verdict: **`APPROVE`**, Risk: **`2`**, Blocking: **`0`**, Advisory: **`0`** · `70.37s`, `\$0.0000`
+> - **Post-Impl Delta (`signoff_diff`, `--fork-session`):** `41a14bf4-8c2a-4c8f-b6f7-84d1871de746` · Verdict: **`FINAL_ACCEPT`**, Risk: **`1`**, Blocking: **`0`**, Advisory: **`0`** · `36s`, `\$0.0000` (bao phủ sửa CodeRabbit `4988458077` `6d386827` + cast `figure_extractor.py:314` `d5210c31`).
 
 ---
 

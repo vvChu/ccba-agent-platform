@@ -1,5 +1,36 @@
-# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — CommonMark Code-Span Stripper (`LinkAuditor`) & Đồng Bộ Ruff CI (`PR #1091`)
-## `fix(governance,harness)`: Quét Inline Code Span Chuẩn CommonMark & Mở Rộng Phạm Vi Ruff Trong `--preset ci`
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Peer Fail-Fast (`503`/`429` Cooldown) & Local Qwen3.6-35B Guardrails (`PR #1097`)
+## `feat(ccba-harness)`: Ngắt Sớm `503`/`429`, Bảo Vệ Local Qwen3.6-35B & Sửa Lỗi Pillow `mypy` CI
+
+> **Pull Request Đã Hợp Nhất (`2026-12-19`):**
+> - [#1097](https://github.com/vvChu/ccba-agent-platform/pull/1097) (`c8598b141d86568fc2afe228c2397f7d8c6a68fc`, `--squash` từ `6d386827`, branch `feat/peer-failfast-and-local-qwen-hardening` và worktree `/tmp/wt-peer-failfast-local-qwen` đã xóa local & remote)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q4`, [biên bản quyết định](../decisions/2026-12-19_peer_failfast_and_local_qwen_hardening_grilling_resolution.md), `ADR-0061` receipt `4f877081`); Peer Plan Audit (`qwen-local-primary`, `no_tools: true`, `same_family: false`: Pass 1 `1910c0e1` `APPROVE_WITH_CONDITIONS` `2B/1A` $\to$ Pass 2 `9eb5cf4d` **`APPROVE_PLAN`**, Risk `2`, `0` blocking); Post-Impl `code_review` (`resume_session_id: "new"`, `09f009da` **`APPROVE`**, Risk `2`, `0` blocking $\to$ `signoff_diff` `41a14bf4` **`FINAL_ACCEPT`**, Risk `1`, `0` blocking, `0` advisory, `same_family: false`); `door-triage --repo-visibility private --wave-mode pre-live --require-post-impl-review --logic-loc 78` (`PAVED_ROAD`, `post_impl_review_evidence.valid: true`); CodeRabbit inline finding `4988458077` đã khắc phục (`6d386827`, phản hồi `4988486533`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1097` MERGED (`c8598b14`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `ccba-ai` `6.07s`, `ccba-diagram` `0.35s`, `ccba-harness` `20.76s`, `ccba-legal-intel` `53.40s`, `ccba-maskara` `0.40s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `7.13s`, `ccba-pdf-prep` `9.94s`, `ccba-qc-core` `1.20s`, `mdconverter` `3.16s`, `scripts` `18.25s`, `root-tests`: `688 passed, 1 skipped, 10 deselected in 32.77s`), Cổng 0.3 `PASS` (`100% Hermetic`), targeted `pytest` (`304 passed in 6.84s`), `verify-patch --preset ci` (`7/7 PASS` trong `21.9s`), Outside Checks 1 & 2 PASS, `8/8` GitHub Actions CI PASS (`Py 3.10/3.11/3.12`), `base-ancestor` check (`git merge-base --is-ancestor 2777d007f360bceae30ba68201079135843c4a99^{commit} origin/main` = `0`).**
+
+---
+
+## 1. Tổng Kết Thay Đổi — PR `#1097` (`Q1`–`Q4` + Review Fixes)
+
+| Hạng mục | Thành phần / File | Thay đổi chính | Kết quả kiểm chứng |
+| :--- | :--- | :--- | :--- |
+| **`P1`: Fail-Fast & Dynamic Cooldown (`503`/`429`)** | [`_peer_failover_signals.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py) (`645/650` LOC) | Thêm `_NO_ELIGIBLE_ACCOUNTS_RE` & `_ALL_DEPLOYMENTS_COOLDOWN_RE` vào `_QUOTA_PATTERNS` và `has_terminal_quota_retry()` (abort `15s`, giữ `503` tách khỏi `_SUBSCRIPTION_EXHAUSTION_RE` `4h` nên hưởng TTL `1800s`); mở rộng `_GATEWAY_COOLDOWN_WAIT_RE` bắt `Try again in <N> s\|sec\|seconds` (TTL động `180s`/`60s`); mở rộng `_signals_from_turn_completed()` (`37/50` LOC) truyền `tc_idx` và chỉ chấp nhận `tool_call_update` / `retry_state` không thuộc `("recovered", "cleared")` (`COND-1` + CodeRabbit `4988458077`). | Outside Check 1 replay `0624ce54` (`1800s`), `72d7cd46`/`1e989806` (`180s`); `304 passed` |
+| **`2b` & `2c`: Local Qwen3.6-35B Guardrails** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py) (`684/800`), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py) (`633/650`), [`_peer_profiles.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py) (`422/800`), `.md/peer_exchange/PEER_HANDSHAKE.md` | Thêm `apply_local_failover_turn_cap()` (`CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS=4`) chỉ kẹp khi `is_fallback=True` + `is_local_model` + có tools + không synthesis (không mutate `opts`), phát `[PEER-LOCAL-GUARD]`; siết `tool_cap = min(15, explore_cap * 4)` (`<= 8` ở `max_turns=4`); nâng `audit_direct["timeout"]` `120.0 -> 240.0` và đồng bộ `PEER_HANDSHAKE.md:59`. | Outside Check 2 mock failover (`--max-turns=4`, `<= 8 total tool calls`, `[PEER-LOCAL-GUARD]`, cooldowns `1800s`/`180s`) |
+| **Regression Tests & CI Parity (`COND-2` + `mypy`)** | [`test_peer_review_hardening.py`](../../../packages/ccba-harness/tests/test_peer_review_hardening.py), [`test_peer_profiles_routing.py`](../../../packages/ccba-harness/tests/test_peer_profiles_routing.py), [`figure_extractor.py`](../../../packages/ccba-legal-intel/src/ccba_legal/figure_extractor.py) | Bổ sung unit tests cho 3 regex mới, TTL `1800s`/`180s`/`14400s`, interleaved `exhausted`/`tool_call_update`, anti-FP `agent_message_chunk`/`recovered`/`cleared` (`4988458077`), `apply_local_failover_turn_cap`, `tool_cap`, và `audit_direct` `240s`; ép `int(max(...)) + 80` cho `canvas_w` tại `figure_extractor.py:314` sửa lỗi Pillow `mypy` trên CI (`d5210c31`). | `304 passed`, `test_figure_extractor.py` `6 passed`, `verify-patch --preset ci` `7/7 PASS`, `8/8` CI |
+| **`2a`: Cấu Hình Host (Ngoài Git)** | `~/.grok/config.toml` (backup `~/.grok/config.toml.bak.20261219_context65k`) | Hạ `context_window` từ `98304 -> 65536` cho cả `[model.qwen-local]` (L17) và `[model.local-coder]` (L24) để auto-compact `85%` (`55,706 * 1.17 = 65,176`) kích hoạt trước trần `80,000` của LiteLLM. | Áp dụng & xác minh trực tiếp trên host (`0600`) |
+
+## 2. Ma Trận Giải Trình Review (`PR #1097`)
+
+| Nguồn Review | ID / Session | Phân loại | Nội dung & Giải pháp |
+| :--- | :--- | :---: | :--- |
+| **CodeRabbit Inline** | `4988458077` (`_peer_failover_signals.py:278`) | **`[ADOPT_AS_IS]`** | Loại trừ `retry_state` có `type` trong `("recovered", "cleared")` khỏi nhánh fallback quota trong `_signals_from_turn_completed()` (commit `6d386827`), bổ sung `2` test hồi quy trong `test_peer_review_hardening.py` (khớp hợp đồng `test_peer_failover.py:1505-1515`), đã reply `4988486533`. |
+| **Peer Plan Audit Pass 1–2** | `1910c0e1` $\to$ `9eb5cf4d` (`qwen-local-primary`) | **`APPROVE_PLAN`** | `COND-1` `[ADOPT_ADAPTED]`, `COND-2` `[ADOPT_AS_IS]`, `COND-3` `[REBUT_WITH_EVIDENCE]`; hội tụ `0` blocking, `0` advisory, Risk `2`. |
+| **Post-Impl Code Review** | `09f009da` $\to$ `41a14bf4` (`qwen-local-primary`) | **`FINAL_ACCEPT`** | Phiên gốc mới `09f009da` (`APPROVE`, Risk `2`) + `signoff_diff` `41a14bf4` (`FINAL_ACCEPT`, Risk `1`, `0` blocking, `0` advisory) cho delta `6d386827` + `d5210c31`. |
+
+---
+
+## Lưu Trữ Phát Hành Trước Đó — CommonMark Code-Span Stripper (`LinkAuditor`) & Đồng Bộ Ruff CI (`PR #1091`)
+### `fix(governance,harness)`: Quét Inline Code Span Chuẩn CommonMark & Mở Rộng Phạm Vi Ruff Trong `--preset ci`
 
 > **Pull Request Đã Hợp Nhất (`2026-12-14`):**
 > - [#1091](https://github.com/vvChu/ccba-agent-platform/pull/1091) (`6ccd023f380ad5d4cf2513464e15f80537d8b6a8`, `--squash` từ `62d4dd6a`, branch `fix/link-auditor-codespans-and-ci-ruff` đã xóa local & remote)
