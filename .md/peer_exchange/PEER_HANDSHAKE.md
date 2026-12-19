@@ -56,7 +56,7 @@ Lệnh dispatch Grok CLI thực tế (chọn `profile` theo bảng chuẩn `peer
 | Kiến trúc vừa | `arch_audit` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` $\to$ `qwen-local` | 8 turns, 600s |
 | Nghiệm thu vòng 2 | `signoff_diff` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` $\to$ `gemini-4-hydrogen-xhigh` $\to$ `local-coder` (`fork_session`) | 4 turns, 600s |
 | Review code chéo họ | `code_review` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-hydrogen-xhigh` $\to$ `local-coder` | 8 turns, 600s |
-| Audit khép kín (diff $\le 100$ LOC, $\le 3$ tệp) | `audit_direct` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-neon-xhigh` $\to$ `local-coder` (`--no-tools`) | 3 turns, 120s |
+| Audit khép kín (diff $\le 100$ LOC, $\le 3$ tệp) | `audit_direct` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-neon-xhigh` $\to$ `local-coder` (`--no-tools`) | 3 turns, 240s |
 | Spec lớn (fail-closed) | `deep_spec_audit` | `grok-4.7` $\to$ `claude-opus-5-5-high` $\to$ `gemini-4-carbon-high` *(không fallback local)* | 25 turns, 900s |
 
 Các profile còn lại (`patch_fast`: `qwen-local -> gemini-4-neon-xhigh -> claude-sonnet-5-5`, `agentic_code`: `claude-sonnet-5-5-high -> claude-opus-5-5-high -> local-coder`) xem chi tiết tại [`docs/rules/execution_coordination_guardrails.md`](../docs/rules/execution_coordination_guardrails.md) (§20.1); khi thông số lệch nhau thì `peer.PROFILE_SPECS` là SSOT.
