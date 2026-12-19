@@ -311,7 +311,7 @@ def extract_docx_figures(
                         ]
                         max_img_w = max(img.width for img, _, _ in sub_items)
                         max_txt_w = max(text_widths) if text_widths else 0
-                        canvas_w = max(max_img_w, max_txt_w, 660) + 80
+                        canvas_w = int(max(max_img_w, max_txt_w, 660)) + 80
 
                         total_h = 20
                         for img, cap, _ in sub_items:
