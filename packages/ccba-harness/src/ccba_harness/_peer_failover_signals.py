@@ -275,7 +275,11 @@ def _signals_from_turn_completed(
         and sr in ("cancelled", "error")
         and 0 <= retrying_idx < eff_tc_idx
         and all(
-            e.get("sessionUpdate") in ("retry_state", "tool_call_update")
+            e.get("sessionUpdate") == "tool_call_update"
+            or (
+                e.get("sessionUpdate") == "retry_state"
+                and str(e.get("type") or "").strip().lower() not in ("recovered", "cleared")
+            )
             for e in events[retrying_idx + 1 : eff_tc_idx]
         )
     ):

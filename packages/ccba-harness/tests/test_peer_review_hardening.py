@@ -888,6 +888,28 @@ def test_p1_signals_from_turn_completed_interleaved_and_anti_fp(tmp_path: Path) 
     sig_fp = _extract_updates_failure_signals("sid-recovered-then-400", session_root=tmp_path)
     assert sig_fp.is_quota is False
 
+    for retry_end_type in ("recovered", "cleared"):
+        sid = f"sid-retry-{retry_end_type}-then-socket-err"
+        _write_updates_jsonl(
+            tmp_path,
+            sid,
+            [
+                {
+                    "sessionUpdate": "retry_state",
+                    "type": "retrying",
+                    "reason": "API error (status 429)",
+                },
+                {"sessionUpdate": "retry_state", "type": retry_end_type},
+                {
+                    "sessionUpdate": "turn_completed",
+                    "stop_reason": "error",
+                    "error": {"message": "socket closed"},
+                },
+            ],
+        )
+        sig_end = _extract_updates_failure_signals(sid, session_root=tmp_path)
+        assert sig_end.is_quota is False
+
 
 def test_local_failover_turn_cap_and_execute_candidate_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
