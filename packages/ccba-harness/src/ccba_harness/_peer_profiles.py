@@ -161,7 +161,7 @@ def inject_turn_budget_guidance(
             "emitting your complete YAML frontmatter verdict; do NOT re-audit unchanged files.\n"
         )
         return prompt_text.rstrip() + trailer
-    tool_cap = 15 if max_turns <= 10 else explore_cap * 4
+    tool_cap = min(15, explore_cap * 4) if max_turns <= 10 else explore_cap * 4
     trailer = (
         "\n\n[TURN BUDGET]\n"
         f"- Hard limit: {max_turns} turns total (finish repository exploration in <= {explore_cap} "
@@ -353,7 +353,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "rely strictly on the code excerpts and context supplied in the prompt and do NOT output a preamble "
             "stating that you will read files."
         ),
-        "timeout": 120.0,
+        "timeout": 240.0,
     },
     "deep_spec_audit": {
         "model": "grok-4.7",  # ccba:allow-raw-model

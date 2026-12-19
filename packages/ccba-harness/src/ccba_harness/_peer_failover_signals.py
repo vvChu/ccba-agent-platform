@@ -18,13 +18,16 @@ _SUBSCRIPTION_EXHAUSTION_RE = re.compile(
     r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
     re.IGNORECASE,
 )
+_NO_ELIGIBLE_ACCOUNTS_RE = re.compile(r"no\s+eligible\s+accounts\s+are\s+available", re.IGNORECASE)
+_ALL_DEPLOYMENTS_COOLDOWN_RE = re.compile(r"all_deployments_in_cooldown", re.IGNORECASE)
 _GATEWAY_COOLDOWN_WAIT_RE = re.compile(
-    r"Cooldown\s+wait\s+(\d+(?:\.\d+)?)\s*s\b",
+    r"(?:Cooldown\s+wait|Try\s+again\s+in)\s+(\d+(?:\.\d+)?)\s*(?:s|sec(?:ond)?s?)\b",
     re.IGNORECASE,
 )
 _CLOUD_GROK_PREFIXES: tuple[str, ...] = ("grok-",)  # ccba:allow-raw-model
 _QUOTA_PATTERNS = re.compile(
     r"subscription:free-usage-exhausted|"
+    r"no\s+eligible\s+accounts\s+are\s+available|all_deployments_in_cooldown|"
     r'"stop_reason"\s*:\s*"rate_limit"|"is_rate_limited"\s*:\s*true|'
     r"\b(?:status\s+)?(?:402|429)\b|rate.?limit|usage.?limit|quota|"
     r"budget\s+exceeded|insufficient.*(?:credit|quota|balance)|billing|spending.?limit",
@@ -258,25 +261,31 @@ def _signals_from_turn_completed(
     exhausted_retries: list[dict[str, Any]],
     failed_retries: list[dict[str, Any]],
     candidate: str,
+    *,
+    tc_idx: int | None = None,
 ) -> UpdatesFailureSignals:
     """Derive failure signals from a turn_completed event and adjacent retry context."""
     w_tok, w_cost = _extract_wasted_usage(tc, candidate)
     msg = _clean_error_message(tc)
     tc_quota = _is_quota_update(tc, msg)
+    sr = str(tc.get("stop_reason") or tc.get("stopReason") or "").strip().lower()
+    eff_tc_idx = (len(events) - 1) if tc_idx is None else tc_idx
     if (
         not tc_quota
-        and (tc.get("stop_reason") == "cancelled" or tc.get("stopReason") == "cancelled")
-        and retrying_idx >= 0
-        and retrying_idx == len(events) - 2
+        and sr in ("cancelled", "error")
+        and 0 <= retrying_idx < eff_tc_idx
+        and all(
+            e.get("sessionUpdate") in ("retry_state", "tool_call_update")
+            for e in events[retrying_idx + 1 : eff_tc_idx]
+        )
     ):
         retry_msg = _clean_error_message(events[retrying_idx])
         if _is_quota_update(events[retrying_idx], retry_msg):
-            return UpdatesFailureSignals(True, retry_msg, w_tok, w_cost)
+            return UpdatesFailureSignals(True, retry_msg, w_tok, w_cost, stop_reason=sr)
     if not msg and tc_quota and exhausted_retries:
         msg = _clean_error_message(exhausted_retries[-1])
     elif not msg and failed_retries:
         msg = _clean_error_message(failed_retries[-1])
-    sr = str(tc.get("stop_reason") or tc.get("stopReason") or "").strip().lower()
     return UpdatesFailureSignals(tc_quota, msg, w_tok, w_cost, stop_reason=sr)
 
 
@@ -285,11 +294,12 @@ def _signals_from_turn_events(
 ) -> UpdatesFailureSignals:
     """Derive failure signals from current-turn control events (ignoring tool/agent payloads)."""
     turn_completed, exhausted_retries, failed_retries, legacy_evts = [], [], [], []
-    retrying_idx = -1
+    retrying_idx, tc_idx = -1, -1
     for idx, evt in enumerate(events):
         su = evt.get("sessionUpdate")
         if su == "turn_completed":
             turn_completed.append(evt)
+            tc_idx = idx
         elif su == "retry_state" and evt.get("type") == "exhausted":
             exhausted_retries.append(evt)
         elif su == "retry_state" and evt.get("type") == "failed":
@@ -302,7 +312,13 @@ def _signals_from_turn_events(
             legacy_evts.append(evt)
     if turn_completed:
         return _signals_from_turn_completed(
-            turn_completed[-1], events, retrying_idx, exhausted_retries, failed_retries, candidate
+            turn_completed[-1],
+            events,
+            retrying_idx,
+            exhausted_retries,
+            failed_retries,
+            candidate,
+            tc_idx=tc_idx,
         )
     fallback_evts = (
         exhausted_retries
@@ -354,7 +370,11 @@ def has_terminal_quota_retry(
     msg = _clean_error_message(last)
     if not _is_quota_update(last, msg):
         return False
-    if _SUBSCRIPTION_EXHAUSTION_RE.search(msg):
+    if (
+        _SUBSCRIPTION_EXHAUSTION_RE.search(msg)
+        or _NO_ELIGIBLE_ACCOUNTS_RE.search(msg)
+        or _ALL_DEPLOYMENTS_COOLDOWN_RE.search(msg)
+    ):
         return True
     if match := _GATEWAY_COOLDOWN_WAIT_RE.search(msg):
         return float(match.group(1)) >= min_cooldown_wait_s

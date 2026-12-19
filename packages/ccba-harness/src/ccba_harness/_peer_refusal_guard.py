@@ -648,3 +648,37 @@ def warn_non_canonical_exchange_path(
     )
     sys.stderr.flush()
     return True
+
+
+DEFAULT_LOCAL_FAILOVER_MAX_TURNS = 4
+
+
+def apply_local_failover_turn_cap(
+    opts: dict[str, Any],
+    candidate: str,
+    *,
+    is_fallback: bool,
+    emit_log: bool = True,
+) -> dict[str, Any]:
+    """Clamp max_turns on automatic failover to a local model with tools enabled."""
+    cap = _env_int("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", DEFAULT_LOCAL_FAILOVER_MAX_TURNS)
+    cur = opts.get("max_turns")
+    if (
+        cap <= 0
+        or not is_fallback
+        or not is_local_model(candidate)
+        or opts.get("is_synthesis_turn")
+        or not opts.get("tools")
+        or isinstance(cur, bool)
+        or not isinstance(cur, int)
+        or cur <= cap
+    ):
+        return opts
+    if emit_log:
+        from ._peer_progress import append_live_progress_line  # noqa: PLC0415
+
+        msg = f"[PEER-LOCAL-GUARD] Clamping max_turns {cur}->{cap} for local failover model={candidate}"
+        sys.stderr.write(f"{msg}\n")
+        sys.stderr.flush()
+        append_live_progress_line(msg)
+    return {**opts, "max_turns": cap}

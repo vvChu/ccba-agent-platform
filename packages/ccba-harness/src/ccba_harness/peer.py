@@ -55,6 +55,7 @@ from ._peer_progress import (
     warn_if_workspace_escaped,
 )
 from ._peer_refusal_guard import (
+    apply_local_failover_turn_cap,
     atomic_write_bytes as atomic_write_bytes,
     atomic_write_text as atomic_write_text,
     safe_read_and_hash as safe_read_and_hash,
@@ -457,22 +458,23 @@ def _execute_candidate_once(
 ) -> bool:
     """Builds CLI command and executes one single attempt for a candidate model."""
     is_synth = bool(opts.get("is_synthesis_turn"))
-    eff_prompt, tmp_prompt = prepare_effective_prompt_file(prompt_path, opts)
-    cmd_kw = strip_internal_grok_opts(opts)
-    verdict_ctx = build_verdict_ctx(opts, is_fallback)
+    eff_opts = apply_local_failover_turn_cap(opts, candidate, is_fallback=is_fallback)
+    eff_prompt, tmp_prompt = prepare_effective_prompt_file(prompt_path, eff_opts)
+    cmd_kw = strip_internal_grok_opts(eff_opts)
+    verdict_ctx = build_verdict_ctx(eff_opts, is_fallback)
     try:
         cmd = build_grok_cmd(eff_prompt, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw)
         return _run_single_grok_attempt(
             cmd,
             prompt_path,
             output_file,
-            opts["timeout"],
+            eff_opts["timeout"],
             session_id=eff_sid,
             candidate_model=candidate,
-            expected_reasoning_effort=opts["reasoning_effort"],
-            prior_duration=float(opts.get("prior_duration", 0.0)),
+            expected_reasoning_effort=eff_opts["reasoning_effort"],
+            prior_duration=float(eff_opts.get("prior_duration", 0.0)),
             synthesize_turns=2 if is_synth else 1,
-            parent_session_id=opts.get("resume_session_id") if is_synth else None,
+            parent_session_id=eff_opts.get("resume_session_id") if is_synth else None,
             diag_out=diag_out,
             verdict_ctx=verdict_ctx,
             cwd=cwd,
