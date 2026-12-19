@@ -473,6 +473,10 @@ def test_turn_budget_prompt_and_guidance_scaling() -> None:
     assert "<= 6 tool-using turns and <= 15 total tool calls" in small
     assert "Workspace-only:" in small
 
+    local_cap = inject_turn_budget_guidance("Body", 4, tools_enabled=True)
+    assert "[TURN BUDGET]" in local_cap
+    assert "<= 2 tool-using turns and <= 8 total tool calls" in local_cap
+
     signoff = inject_turn_budget_guidance("Body", 4, tools_enabled=True, profile="signoff_diff")
     assert "[SIGNOFF BUDGET]" in signoff
     assert "<= 2 tool-using turns, <= 6 total tool calls" in signoff
@@ -482,3 +486,11 @@ def test_turn_budget_prompt_and_guidance_scaling() -> None:
 
     assert inject_turn_budget_guidance("Body", 2, tools_enabled=True) == "Body"
     assert inject_turn_budget_guidance("Body", 8, tools_enabled=False) == "Body"
+
+
+def test_audit_direct_timeout_is_240_seconds() -> None:
+    """Verify audit_direct timeout is raised to 240s while patch_fast stays at 120s."""
+    from ccba_harness._peer_profiles import PROFILE_SPECS
+
+    assert PROFILE_SPECS["audit_direct"]["timeout"] == 240.0
+    assert PROFILE_SPECS["patch_fast"]["timeout"] == 120.0

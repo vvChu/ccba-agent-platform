@@ -746,3 +746,210 @@ def test_auto_synthesis_progress_marker_single_writer_and_dispatch(
         err_text = capsys.readouterr().err
         assert "[PEER-AUTO-SYNTHESIS]" in err_text
         assert f"reason={expected_reason} -> turn2_synthesis" in err_text
+
+
+def _write_updates_jsonl(sess_root: Path, sid: str, updates: list[dict[str, Any]]) -> None:
+    """Write synthetic updates.jsonl entries for failover signal unit tests."""
+    sdir = sess_root / sid
+    sdir.mkdir(parents=True, exist_ok=True)
+    lines = [json.dumps({"params": {"update": u}}) for u in updates]
+    (sdir / "updates.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_p1_failfast_and_cooldown_503_and_429_all_deployments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify P1 fail-fast, classification, and TTLs for 503 no-accounts and 429 cooldowns."""
+    from ccba_harness._peer_failover import _resolve_cooldown_ttl
+    from ccba_harness._peer_failover_signals import (
+        classify_dispatch_failure,
+        has_terminal_quota_retry,
+    )
+
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_GATEWAY_COOLDOWN_MAX_TTL", raising=False)
+
+    msg_503 = (
+        "API error (status 503 Service Unavailable): api_error: Model claude-opus-5-5-high "
+        "requires PLUS, PRO, ULTRA, ENTERPRISE or PAYGO subscription, "
+        "but no eligible accounts are available"
+    )
+    msg_429_180 = (
+        "API error (status 429 Too Many Requests): all_deployments_in_cooldown: "
+        "No deployments available for selected model, Try again in 180 seconds."
+    )
+    msg_429_sec = "API error (status 429): Try again in 60 sec"
+    msg_429_s = "API error (status 429): Try again in 90s"
+    msg_429_short = "API error (status 429): Try again in 30 seconds"
+    msg_sub = "API error (status 429): subscription:free-usage-exhausted"
+
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-503",
+        [{"sessionUpdate": "retry_state", "type": "retrying", "reason": msg_503}],
+    )
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-429-180",
+        [{"sessionUpdate": "retry_state", "type": "retrying", "reason": msg_429_180}],
+    )
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-429-bare",
+        [
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "reason": "API error (status 429): all_deployments_in_cooldown",
+            }
+        ],
+    )
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-429-short",
+        [{"sessionUpdate": "retry_state", "type": "retrying", "reason": msg_429_short}],
+    )
+
+    assert has_terminal_quota_retry("sid-503", session_root=tmp_path) is True
+    assert has_terminal_quota_retry("sid-429-180", session_root=tmp_path) is True
+    assert has_terminal_quota_retry("sid-429-bare", session_root=tmp_path) is True
+    assert has_terminal_quota_retry("sid-429-short", session_root=tmp_path) is False
+
+    reason_503, snip_503 = classify_dispatch_failure(
+        "",
+        "",
+        1,
+        False,
+        session_id="sid-503",
+        session_root=tmp_path,
+        candidate="claude-opus-5-5-high",
+    )
+    assert reason_503 == "QUOTA_EXHAUSTED"
+    assert _resolve_cooldown_ttl(snip_503) == 1800.0
+    assert _resolve_cooldown_ttl(msg_429_180) == 180.0
+    assert _resolve_cooldown_ttl(msg_429_sec) == 60.0
+    assert _resolve_cooldown_ttl(msg_429_s) == 90.0
+    assert _resolve_cooldown_ttl(msg_sub) == 14400.0
+
+
+def test_p1_signals_from_turn_completed_interleaved_and_anti_fp(tmp_path: Path) -> None:
+    """Verify COND-1 interleaved exhausted/tool_call_update lookup and recovery anti-FP."""
+    from ccba_harness._peer_failover_signals import _extract_updates_failure_signals
+
+    msg_503 = "API error (status 503): no eligible accounts are available"
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-exhausted",
+        [
+            {"sessionUpdate": "retry_state", "type": "retrying", "reason": msg_503},
+            {
+                "sessionUpdate": "retry_state",
+                "type": "exhausted",
+                "reason": "The model did not answer within 300s",
+            },
+            {"sessionUpdate": "turn_completed", "stop_reason": "error", "agent_result": ""},
+        ],
+    )
+    sig_ex = _extract_updates_failure_signals("sid-exhausted", session_root=tmp_path)
+    assert sig_ex.is_quota is True
+    assert "no eligible accounts" in sig_ex.message
+
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-interleaved",
+        [
+            {"sessionUpdate": "retry_state", "type": "retrying", "reason": msg_503},
+            {"sessionUpdate": "retry_state", "type": "exhausted", "reason": "deadline 300s"},
+            {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"},
+            {"sessionUpdate": "turn_completed", "stop_reason": "error", "agent_result": ""},
+        ],
+    )
+    sig_il = _extract_updates_failure_signals("sid-interleaved", session_root=tmp_path)
+    assert sig_il.is_quota is True
+
+    _write_updates_jsonl(
+        tmp_path,
+        "sid-recovered-then-400",
+        [
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "reason": "API error (status 429)",
+            },
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}},
+            {
+                "sessionUpdate": "turn_completed",
+                "stop_reason": "error",
+                "error": {"message": "400 Bad Request: context limit exceeded"},
+            },
+        ],
+    )
+    sig_fp = _extract_updates_failure_signals("sid-recovered-then-400", session_root=tmp_path)
+    assert sig_fp.is_quota is False
+
+
+def test_local_failover_turn_cap_and_execute_candidate_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify apply_local_failover_turn_cap clamps failover local turns without mutating opts."""
+    from ccba_harness._peer_refusal_guard import apply_local_failover_turn_cap
+    from ccba_harness.peer import _execute_candidate_once
+
+    log_path = tmp_path / "live_progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_path))
+    monkeypatch.delenv("CCBA_PEER_MCP_MANAGED", raising=False)
+    monkeypatch.delenv("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", raising=False)
+
+    base_opts: dict[str, Any] = {
+        "max_turns": 8,
+        "tools": ["read_file", "grep", "list_dir"],
+        "system_prompt": "sys",
+        "timeout": 600.0,
+        "reasoning_effort": "high",
+        "resume_session_id": "",
+        "fork_session": False,
+    }
+    clamped = apply_local_failover_turn_cap(base_opts, "qwen-local", is_fallback=True)
+    assert clamped["max_turns"] == 4
+    assert base_opts["max_turns"] == 8
+    err = capsys.readouterr().err
+    assert "[PEER-LOCAL-GUARD] Clamping max_turns 8->4 for local failover model=qwen-local" in err
+    assert "[PEER-LOCAL-GUARD]" in log_path.read_text(encoding="utf-8")
+
+    # Non-fallback (explicit --model), synthesis turn, no tools, <=4, or env=0 stay untouched.
+    assert apply_local_failover_turn_cap(base_opts, "qwen-local", is_fallback=False) is base_opts
+    assert apply_local_failover_turn_cap(base_opts, "grok-4.7", is_fallback=True) is base_opts
+    synth_opts = {**base_opts, "is_synthesis_turn": True}
+    assert apply_local_failover_turn_cap(synth_opts, "qwen-local", is_fallback=True) is synth_opts
+    no_tool_opts = {**base_opts, "tools": None}
+    assert (
+        apply_local_failover_turn_cap(no_tool_opts, "qwen-local", is_fallback=True) is no_tool_opts
+    )
+    small_opts = {**base_opts, "max_turns": 4}
+    assert apply_local_failover_turn_cap(small_opts, "qwen-local", is_fallback=True) is small_opts
+    monkeypatch.setenv("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", "0")
+    assert apply_local_failover_turn_cap(base_opts, "qwen-local", is_fallback=True) is base_opts
+    monkeypatch.delenv("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", raising=False)
+
+    # End-to-end check inside _execute_candidate_once: clamped max_turns feeds [TURN BUDGET] & CLI.
+    prompt_p = tmp_path / "prompt_local.md"
+    out_p = tmp_path / "grok_local.md"
+    prompt_p.write_text("---\nrequest_id: r-local\n---\nBody\n", encoding="utf-8")
+    seen_cmd: list[str] = []
+    seen_prompt: list[str] = []
+
+    def _fake_run(cmd: list[str], *_args: Any, **_kw: Any) -> bool:
+        seen_cmd.extend(cmd)
+        pf_idx = cmd.index("--prompt-file") + 1
+        seen_prompt.append(Path(cmd[pf_idx]).read_text(encoding="utf-8"))
+        return True
+
+    monkeypatch.setattr("ccba_harness.peer._run_single_grok_attempt", _fake_run)
+    ok = _execute_candidate_once(
+        prompt_p, out_p, "local-coder", base_opts, False, "sid-loc", diag_out={}, is_fallback=True
+    )
+    assert ok is True
+    assert base_opts["max_turns"] == 8
+    assert seen_cmd[seen_cmd.index("--max-turns") + 1] == "4"
+    assert "<= 2 tool-using turns and <= 8 total tool calls" in seen_prompt[0]
