@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [synthesize] | Phát Hành & Đóng Vòng Fix System Prompt `--no-tools` & Quy Ước Anchor (`PR #1106` @ `28120c1d`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `/ccba-release-feature`)
+- **Affected Files**: [decisions/2026-12-20_no_tools_prompt_contradiction_grilling_resolution.md](decisions/2026-12-20_no_tools_prompt_contradiction_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
+- **Summary**: Hợp nhất [PR #1106](https://github.com/vvChu/ccba-agent-platform/pull/1106) (`28120c1d`, `ONE_WAY_DOOR` do `Streak: 3` + `Tradeoff Card`, TRIHT `12/12` PASS, `8/8` CI PASS): thêm `NO_TOOLS_SYSTEM_NOTICE` + `adapt_system_prompt_for_no_tools()` tại `_peer_profiles.py` (dùng chung cho `audit_direct`), chỉ thay khi `not eff_resume` tại `_peer_watchdog.py:542` (`642/650` LOC), và thêm quy ước anchor/`target_files` vào `PEER_HANDSHAKE.md`. Live Outside Check Ca B (`165ac31b`, không overlay) xác nhận `0` `"You have read-only tools"`, `0` JSON 5 file hậu YAML, `3,903` reasoning tok (`19.3×`), và giữ recall `blk=1` (`COND-1`).
+
 ## [2026-12-20] [synthesize] | Phát Hành & Đóng Vòng Peer Review Local (`local-coder`) — Hub `PR #1103` (`b769417f`) & `dgx-spark-toolkit` `PR #432` (`e68c41e`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [decisions/2026-12-20_local_coder_peer_review_grilling_resolution.md](decisions/2026-12-20_local_coder_peer_review_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)

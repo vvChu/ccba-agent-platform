@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khử Mâu Thuẫn System Prompt `--no-tools` & Quy Ước Anchor (`PR #1106`)
+## `fix(ccba-harness)`: Thay Thế `BOUNDED_TOOL_BUDGET_PROMPT` Khi `no_tools=True` & Đồng Bộ `Verbatim Evidence Lock`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-20`):**
+> - [#1106](https://github.com/vvChu/ccba-agent-platform/pull/1106) (`28120c1d1f94bf540ef8a0eb24606c8b279d525d`, `--squash` từ `85ce74a3`, `4` files, `+81 / -6`, `ONE_WAY_DOOR` do `Streak: 3`, kèm `Tradeoff Card` ADR-0067)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q2`, [biên bản quyết định](../decisions/2026-12-20_no_tools_prompt_contradiction_grilling_resolution.md), `ADR-0061` receipt `4f877081`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1106` MERGED (`28120c1d`), TRIHT `12/12` targets PASS (`root-tests`: `688 passed in 23.11s`, `100% Hermetic`), `pytest` (`215 passed in 5.21s`), `verify-patch --preset ci` (`7/7 PASS`), Hub CI `8/8 PASS`, Live Outside Check Ca B (`165ac31b`, không overlay thủ công) PASS (`0` `"You have read-only tools"`, `0` rác JSON 5 file hậu YAML, `3,903` reasoning tok `19.3×`, `APPROVE_WITH_CONDITIONS`, `blk=1` `COND-1`).**
+
+| Hạng mục | Tệp chính | Kết quả |
+| :--- | :--- | :--- |
+| **`Q1`: System Prompt `--no-tools`** | [`_peer_profiles.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py) (`512/800`), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py) (`642/650`) | Thêm `NO_TOOLS_SYSTEM_NOTICE` + `adapt_system_prompt_for_no_tools()` (dùng chung cho `audit_direct`), chỉ thay khi `not eff_resume` để bảo toàn KV-cache `--resume`. |
+| **`Q2`: Quy ước Anchor** | `.md/peer_exchange/PEER_HANDSHAKE.md` | Yêu cầu mọi tệp/hàm trong *Câu hỏi Kiểm toán Trọng tâm* có `file:line` anchor hoặc nằm trong `target_files`. |
+| **Regression Tests** | [`test_peer_review_hardening.py`](../../../packages/ccba-harness/tests/test_peer_review_hardening.py) | `test_no_tools_adapts_system_prompt_and_preserves_resume_kv_cache()` + `215 passed`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hợp Nhất & Tối Ưu Chất Lượng Peer Review Local (`local-coder`, `PR #1103` & `dgx-spark-toolkit` `PR #432`)
 ## `feat(ccba-harness)`: Hợp Nhất Fallback Local Về `local-coder`, Anti-Duplicate-Read & Verbatim Evidence Lock
 
