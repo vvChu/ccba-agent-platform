@@ -2330,3 +2330,21 @@ def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
     cap3 = capsys.readouterr()
     assert "Effective Chain (arch_audit): claude-opus-5-5-high -> gemini-4-carbon-high" in cap3.out
     assert "Effective Chain (code_review): gemini-4-hydrogen-xhigh -> local-coder" in cap3.out
+
+
+def test_format_summary_model_suffix_tags_local() -> None:
+    """Append [LOCAL] suffix for local models without altering [FALLBACK]/[SAME-FAMILY] behavior."""
+    from ccba_harness._peer_failover import format_summary_model_suffix
+
+    assert (
+        format_summary_model_suffix("qwen-local-primary", "grok-4.7")
+        == " | Model: qwen-local-primary [FALLBACK] [LOCAL]"
+    )
+    assert (
+        format_summary_model_suffix("qwen-local-primary", "qwen-local")
+        == " | Model: qwen-local-primary [LOCAL]"
+    )
+    assert (
+        format_summary_model_suffix("gemini-4-carbon-high", "grok-4.7")
+        == " | Model: gemini-4-carbon-high [FALLBACK] [SAME-FAMILY]"
+    )

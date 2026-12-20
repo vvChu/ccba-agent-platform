@@ -222,6 +222,18 @@ def _print_door_triage_output(
     evidence: dict[str, Any] | None,
 ) -> None:
     """Prints JSON or human-readable door-triage summary and failure diagnostics."""
+    if (
+        isinstance(evidence, dict)
+        and evidence.get("valid") is True
+        and evidence.get("local_only_review") is True
+        and err_code != "POST_IMPL_REVIEW_MISSING"
+    ):
+        print(
+            f"[WARN-LOCAL-ONLY-REVIEW] Post-Impl evidence '{evidence.get('matched_file')}' "
+            f"(model={evidence.get('primary_model')}) ran on local-only model; "
+            "Taste-Holder review advised.",
+            file=sys.stderr,
+        )
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return

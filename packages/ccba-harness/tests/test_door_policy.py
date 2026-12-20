@@ -1366,3 +1366,199 @@ def test_mainline_one_way_door_commit_resets_streak_without_subject_tag(tmp_path
     )
     assert res.cumulative_streak == 2
     assert res.escalated_by_streak is False
+
+
+def test_no_tools_coverage_guard_blocks_omitted_prod_and_exempts_signoff(tmp_path: Path) -> None:
+    """no_tools=True Post-Impl roots block omitted prod files, normalize backslashes, and exempt signoff_diff."""
+    import datetime
+
+    from ccba_harness._door_evidence import (
+        attach_post_review_sha256,
+        resolve_changed_files_freshness,
+        snapshot_reviewed_files_sha256,
+    )
+    from ccba_harness._peer_models import PeerVerdictBlock, PeerVerdictTelemetry
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "src" / "b.py").write_text("b = 2\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("docs\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("assert True\n", encoding="utf-8")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "logo.png").write_bytes(b"png")
+    pre = snapshot_reviewed_files_sha256(tmp_path)
+    assert pre is not None
+
+    def _run_case(
+        body: str,
+        *,
+        profile: str = "code_review",
+        resume_sid: str = "new",
+        target_files: str = "[]",
+    ) -> PeerVerdictBlock:
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        pf = tmp_path / "p.md"
+        content = (
+            f"---\nrequest_id: req-nt\nfrom_agent: antigravity\nto_agent: grok\n"
+            f"request_type: review\nprofile: {profile}\nresume_session_id: {resume_sid}\n"
+            f"target_files: {target_files}\nsubject: S\ntimestamp: '{now_iso}'\n"
+            f"output_path: .md/peer_exchange/grok_nt.md\n---\n{body}\n"
+        )
+        pf.write_text(content, encoding="utf-8")
+        v = PeerVerdictBlock(
+            request_id="req-nt",
+            verdict="APPROVE",
+            risk_score=1,
+            timestamp=now_iso,
+            telemetry=PeerVerdictTelemetry(session_id="sid-nt", primary_model="qwen-local-primary"),
+        )
+        attach_post_review_sha256(
+            v,
+            tmp_path,
+            pf,
+            content,
+            {
+                "pre_reviewed_files_sha256": pre,
+                "no_tools": True,
+                "effective_profile": profile,
+            },
+        )
+        return v
+
+    # 1. Omitted prod file src/b.py (even if listed ONLY in target_files frontmatter) -> BLOCK
+    v_partial = _run_case("## src/a.py\n`a = 1`\n", target_files='["src/a.py", "src/b.py"]')
+    assert v_partial.verdict == "APPROVE_WITH_CONDITIONS"
+    assert v_partial.reviewed_files_sha256 is not None
+    assert "src/a.py" in v_partial.reviewed_files_sha256
+    assert "src/b.py" not in v_partial.reviewed_files_sha256
+    conds = [c for c in v_partial.conditions if c.id == "COND-PARTIAL-NO-TOOLS-REVIEW"]
+    assert len(conds) == 1 and conds[0].blocking is True and "src/b.py" in conds[0].description
+
+    # Verify door-triage evidence fails closed on partial no_tools verdict
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    (pe_dir / "prompt_nt.md").write_text(
+        f"---\nrequest_id: req-nt\nfrom_agent: antigravity\nto_agent: grok\n"
+        f"request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        f"subject: S\ntimestamp: '{now_iso}'\noutput_path: .md/peer_exchange/grok_nt.md\n---\n",
+        encoding="utf-8",
+    )
+    from ccba_harness._peer_frontmatter import render_verdict_header
+
+    (pe_dir / "grok_nt.md").write_text(
+        render_verdict_header(v_partial) + "\nOK\n", encoding="utf-8"
+    )
+    _, h, dm, ce, _ = resolve_changed_files_freshness(tmp_path, ["src/a.py", "src/b.py"])
+    assert (
+        verify_post_impl_review_evidence(
+            pe_dir, target_files_sha256=h, dirty_mtimes=dm, clean_commit_epochs=ce
+        )["valid"]
+        is False
+    )
+
+    # 2. All changed prod files present (with Windows backslash src\\b.py); docs/tests/png omitted -> PASS
+    v_full = _run_case("## src/a.py\n## src\\\\b.py\n")
+    assert v_full.verdict == "APPROVE"
+    assert v_full.conditions == []
+    assert v_full.reviewed_files_sha256 is not None
+    assert {"src/a.py", "src/b.py"}.issubset(v_full.reviewed_files_sha256)
+
+    # 3. signoff_diff is explicitly exempt even when omitting prod files
+    v_signoff = _run_case("Delta only", profile="signoff_diff", resume_sid="sid-parent")
+    assert v_signoff.verdict == "APPROVE"
+    assert v_signoff.conditions == []
+
+
+def test_local_only_review_evidence_flag_and_stderr_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """door-triage reports local_only_review for single/combined local telemetry and warns on stderr."""
+    import datetime
+    import json
+    from unittest.mock import patch
+
+    from ccba_harness._door_evidence import is_local_only_review
+    from ccba_harness._peer_models import (
+        CombinedTelemetry,
+        PeerVerdictBlock,
+        PeerVerdictTelemetry,
+        ProfileTelemetryItem,
+    )
+    from ccba_harness.cli.core import main
+    from ccba_harness.door_policy import DoorClassificationResult, OneWayDoorCategory
+
+    v_local_comb = PeerVerdictBlock(
+        request_id="r1",
+        verdict="APPROVE",
+        telemetry=CombinedTelemetry(
+            profile_breakdown={
+                "code_review": ProfileTelemetryItem(model="qwen-local-primary"),
+                "arch_audit": ProfileTelemetryItem(model="local-coder"),
+            }
+        ),
+    )
+    v_mixed_comb = PeerVerdictBlock(
+        request_id="r2",
+        verdict="APPROVE",
+        telemetry=CombinedTelemetry(
+            profile_breakdown={
+                "code_review": ProfileTelemetryItem(model="grok-4.7"),
+                "arch_audit": ProfileTelemetryItem(model="local-coder"),
+            }
+        ),
+    )
+    v_cloud = PeerVerdictBlock(
+        request_id="r3",
+        verdict="APPROVE",
+        telemetry=PeerVerdictTelemetry(session_id="s3", primary_model="grok-4.7"),
+    )
+    assert is_local_only_review(v_local_comb) is True
+    assert is_local_only_review(v_mixed_comb) is False
+    assert is_local_only_review(v_cloud) is False
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    (pe_dir / "prompt_loc.md").write_text(
+        f"---\nrequest_id: req-loc-1\nfrom_agent: antigravity\nto_agent: grok\n"
+        f"request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        f"subject: S\ntimestamp: '{now_iso}'\noutput_path: .md/peer_exchange/grok_loc.md\n---\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_loc.md").write_text(
+        f"---\nrequest_id: req-loc-1\nverdict: APPROVE\nrisk_score: 1\nconditions: []\n"
+        f"summary: ok\ntimestamp: '{now_iso}'\nreviewed_files_sha256: {{}}\n"
+        f"telemetry:\n  session_id: sid-loc-1\n  primary_model: qwen-local-primary\n---\nOK\n",
+        encoding="utf-8",
+    )
+    one_way = DoorClassificationResult(
+        door_type="ONE_WAY_DOOR", matched_categories=[OneWayDoorCategory.AUTHZ_SECURITY]
+    )
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch(
+            "ccba_harness._door_evidence.resolve_changed_files_freshness",
+            return_value=(None, {}, {}, {}, None),
+        ),
+        patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way),
+    ):
+        rc = main(
+            [
+                "door-triage",
+                "a.py",
+                "--root",
+                str(tmp_path),
+                "--require-post-impl-review",
+                "--json",
+            ]
+        )
+    cap = capsys.readouterr()
+    assert rc == 0
+    payload = json.loads(cap.out)
+    assert payload["post_impl_review_evidence"]["valid"] is True
+    assert payload["post_impl_review_evidence"]["local_only_review"] is True
+    assert "[WARN-LOCAL-ONLY-REVIEW]" in cap.err

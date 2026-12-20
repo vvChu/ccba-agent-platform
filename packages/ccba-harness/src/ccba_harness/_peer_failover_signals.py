@@ -238,9 +238,11 @@ def _extract_wasted_usage(tc: dict[str, Any], candidate: str) -> tuple[int, floa
     total = _safe_int(usage.get("totalTokens")) or (inp + outp)
     if total <= 0:
         return 0, 0.0
+    from ._door_evidence import resolve_wasted_usage_model
     from ._peer_telemetry import _compute_session_cost
 
-    cost, _ = _compute_session_cost(usage, candidate or "unknown", inp, outp, cached=cached)
+    eff_model = resolve_wasted_usage_model(usage, candidate)
+    cost, _ = _compute_session_cost(usage, eff_model, inp, outp, cached=cached)
     return total, cost
 
 
@@ -252,6 +254,9 @@ def _is_quota_update(evt: dict[str, Any], msg: str) -> bool:
         or evt.get("is_rate_limited") is True
         or bool(msg and _QUOTA_PATTERNS.search(msg))
     )
+
+
+from ._door_evidence import is_unrecovered_retry_gap
 
 
 def _signals_from_turn_completed(
@@ -274,14 +279,7 @@ def _signals_from_turn_completed(
         not tc_quota
         and sr in ("cancelled", "error")
         and 0 <= retrying_idx < eff_tc_idx
-        and all(
-            e.get("sessionUpdate") == "tool_call_update"
-            or (
-                e.get("sessionUpdate") == "retry_state"
-                and str(e.get("type") or "").strip().lower() not in ("recovered", "cleared")
-            )
-            for e in events[retrying_idx + 1 : eff_tc_idx]
-        )
+        and is_unrecovered_retry_gap(events, retrying_idx + 1, eff_tc_idx)
     ):
         retry_msg = _clean_error_message(events[retrying_idx])
         if _is_quota_update(events[retrying_idx], retry_msg):
@@ -327,7 +325,11 @@ def _signals_from_turn_events(
     fallback_evts = (
         exhausted_retries
         or failed_retries
-        or ([events[retrying_idx]] if retrying_idx >= 0 and retrying_idx == len(events) - 1 else [])
+        or (
+            [events[retrying_idx]]
+            if retrying_idx >= 0 and is_unrecovered_retry_gap(events, retrying_idx + 1, len(events))
+            else []
+        )
         or legacy_evts
     )
     if fallback_evts:
@@ -550,6 +552,7 @@ def build_verdict_ctx(opts: Mapping[str, Any], is_fallback: bool) -> dict[str, A
         "allow_local": bool(opts.get("allow_local", True)),
         "effective_profile": opts.get("effective_profile"),
         "pre_reviewed_files_sha256": opts.get("pre_reviewed_files_sha256"),
+        "no_tools": not bool(opts.get("tools")),
     }
 
 
