@@ -25,7 +25,7 @@ from ._peer_models import (
     parse_verdict_from_md,
     resolve_spoke_slug_from_path,
 )
-from ._peer_profiles import CostMode
+from ._peer_profiles import GUARDRAIL_DEFS, CostMode, is_non_reasoning_model
 
 _STAGE_PREFIX_RE = re.compile(
     r"^(?:final[-_])?(?:signoff|acceptance|review[-_]plan|review[-_]walkthrough|review|discuss|plan|arch[-_]audit|arch|audit)[-_]+",
@@ -60,28 +60,15 @@ _PLAN_PHASE_RE = re.compile(r"(?:^|[-_.])plan(?:[-_.]|$)", re.IGNORECASE)
 _NON_PHASE_PLAN_RE = re.compile(r"(?:floor|site|master|key|roof)[-_]plan", re.IGNORECASE)
 
 
-def _is_degraded_reasoning(expected_effort: str | None, reasoning_tokens: int) -> bool:
+def _is_degraded_reasoning(
+    expected_effort: str | None,
+    reasoning_tokens: int,
+    primary_model: str = "",
+) -> bool:
     """Checks whether a high/xhigh reasoning profile silently returned 0 reasoning tokens."""
+    if is_non_reasoning_model(primary_model):
+        return False
     return bool(expected_effort in ("high", "xhigh") and reasoning_tokens <= 0)
-
-
-_GUARDRAIL_DEFS: dict[str, tuple[str, bool, str]] = {
-    "COND-DEGRADED-REASONING": (
-        "High/xhigh reasoning profile returned 0 reasoning_tokens (silent reasoning degradation).",
-        True,
-        "telemetry",
-    ),
-    "COND-SAME-FAMILY-REVIEW": (
-        "Peer review executed on same-family Gemini fallback model after cross-family providers exhausted/failed.",
-        False,
-        "failover",
-    ),
-    "COND-UNEXPECTED-LOCAL-FALLBACK": (
-        "Gateway silently routed a local-disallowed profile to a local model.",
-        True,
-        "failover",
-    ),
-}
 
 
 def _enforce_single_verdict_guardrails(
@@ -94,15 +81,17 @@ def _enforce_single_verdict_guardrails(
     modified = False
     telemetry = verdict.telemetry
     has_degraded = bool(telemetry and getattr(telemetry, "degraded_reasoning", False))
+    actual_pm = str(getattr(telemetry, "primary_model", "") or "")
     existing_ids = {c.id for c in verdict.conditions}
     active_map = (
         ("COND-DEGRADED-REASONING", has_degraded),
         ("COND-SAME-FAMILY-REVIEW", same_family_fallback),
         ("COND-UNEXPECTED-LOCAL-FALLBACK", unexpected_local_fallback),
+        ("COND-NON-REASONING-FALLBACK", is_non_reasoning_model(actual_pm)),
     )
     for cid, active in active_map:
         if active and cid not in existing_ids:
-            desc, blocking, src = _GUARDRAIL_DEFS[cid]
+            desc, blocking, src = GUARDRAIL_DEFS[cid]
             verdict.conditions.append(
                 PeerCondition(
                     id=cid,
@@ -215,7 +204,11 @@ def _build_telemetry_from_usage_json(
     primary_model = str(s_data.get("primaryModelId") or fallback_model)
     inp, outp = int(s_data.get("inputTokens", 0)), int(s_data.get("outputTokens", 0))
     rsn, cached = int(s_data.get("reasoningTokens", 0)), int(s_data.get("cachedReadTokens", 0))
-    if expected_reasoning_effort in ("high", "xhigh") and last_rsn <= 0:
+    if (
+        expected_reasoning_effort in ("high", "xhigh")
+        and last_rsn <= 0
+        and not is_non_reasoning_model(primary_model)
+    ):
         from ._peer_failover import recover_session_reasoning_tokens
 
         recovered = recover_session_reasoning_tokens(session_id, min_tokens=50)
@@ -238,7 +231,9 @@ def _build_telemetry_from_usage_json(
         cost_usd=cost_usd,
         cost_mode=mode_typed,
         duration_seconds=round(duration_seconds, 2),
-        degraded_reasoning=_is_degraded_reasoning(expected_reasoning_effort, last_rsn),
+        degraded_reasoning=_is_degraded_reasoning(
+            expected_reasoning_effort, last_rsn, primary_model=primary_model
+        ),
     )
 
 

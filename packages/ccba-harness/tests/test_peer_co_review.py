@@ -572,6 +572,8 @@ def test_peer_co_review_dry_run_displays_cooldowns_effective_chain_and_unknown_p
         lambda now=None: {
             "grok-4.7": {"expires_at": time.time() + 1200},
             "claude-opus-5-5-high": {"expires_at": time.time() + 1800},
+            "apikeyfun-claude-opus-5-5": {"expires_at": time.time() + 1800},
+            "copilot-gpt-4-1": {"expires_at": time.time() + 1800},
         },
     )
     rc = run_peer_co_review_cli(

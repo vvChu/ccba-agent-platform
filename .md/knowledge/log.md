@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) — PA1 Cross-Family Failover (`apikeyfun-peer-claude-opus` & `copilot-gpt-4-1`) Qua LiteLLM `:8090`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md](decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất nghiên cứu Double-Pass (Hermes `v1.0.7`, `agy_cli v1.6.1`, `hermes-sandbox:latest`, LiteLLM `:8090`) và `/ccba-grilling PA1` (`Q1`–`Q4`) + Peer Plan Audit Pass 1 **`APPROVE_PLAN`** (`50ecd4bb`, `qwen-local-primary [FALLBACK] [LOCAL]`, `$0.00`, `310.58s`, Risk `2`, `0` blocking, `0` advisory; đã đối soát `§20.3` đính chính 3 nhận định sai trong prose). Bác bỏ PA2 (`_peer_hermes.py`), PA3 (`hermes-sandbox`), `agy_cli` adapter & standalone agent; chốt PA1 Dual-Ready trên `:8090` (`apikeyfun-peer-claude-opus` `fallbacks: []` miễn `_resolve_breaker_failover` + `copilot-gpt-4-1` Tier 2C `$0` ở 4 profile `max_turns <= 4` với `COND-NON-REASONING-FALLBACK` `blocking: False`), `insufficient_balance` cooldown, `"claude-" in m` fork guard, và rate cards `copilot-`/`o3`/`o4`/`gpt-5`. Ghi nhận Stage 0 Public Pre-Flight (`google-ai-ultra` `gemini-helium`, chỉ `repo_visibility: public`, `0` LOC). Chưa sửa mã sản xuất, chờ `proceed`.
+
 ## [2026-12-20] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) — Peer `no_tools` Coverage Hardening, `local_only_review` Transparency, EOF YAML Recovery & Real-Model Wasted Cost
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md](decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

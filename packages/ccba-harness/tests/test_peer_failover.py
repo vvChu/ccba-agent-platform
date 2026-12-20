@@ -16,7 +16,14 @@ def test_resolve_target_models_4tier_and_legacy_compat() -> None:
     from ccba_harness.peer import PROFILE_SPECS, _resolve_target_models
 
     chain = _resolve_target_models(None, None, PROFILE_SPECS["audit_plan"])
-    assert chain == ["grok-4.7", "claude-opus-5-5-high", "gemini-4-carbon-high", "qwen-local"]
+    assert chain == [
+        "grok-4.7",
+        "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
+        "gemini-4-carbon-high",
+        "qwen-local",
+    ]
 
     legacy_spec = {"model": "grok-4.7", "fallback_model": "gemini-4-neon-xhigh"}
     assert _resolve_target_models(None, None, legacy_spec) == ["grok-4.7", "gemini-4-neon-xhigh"]
@@ -255,7 +262,7 @@ def test_invoke_grok_cli_4tier_failover_and_same_family_advisory(
                     }
                 )
             return "", False
-        if model == "claude-opus-5-5-high":
+        if model in ("claude-opus-5-5-high", "apikeyfun-claude-opus-5-5", "copilot-gpt-4-1"):
             if diag_out is not None:
                 diag_out.update(
                     {
@@ -286,7 +293,13 @@ def test_invoke_grok_cli_4tier_failover_and_same_family_advisory(
     )
 
     assert invoke_grok_cli(prompt) is True
-    assert attempts == ["grok-4.7", "claude-opus-5-5-high", "gemini-4-carbon-high"]
+    assert attempts == [
+        "grok-4.7",
+        "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
+        "gemini-4-carbon-high",
+    ]
     cooldowns = load_active_cooldowns(now=time.time())
     assert "grok-4.7" in cooldowns
     assert "claude-opus-5-5-high" not in cooldowns  # timeout does NOT trigger cooldown
@@ -828,6 +841,8 @@ def test_peer_cooldown_stderr_logging_and_purity(
 
     # 4. Fail-open logs [PEER-COOLDOWN] failing open
     record_quota_cooldown("claude-opus-5-5-high", "429")
+    record_quota_cooldown("apikeyfun-claude-opus-5-5", "INSUFFICIENT_BALANCE")
+    record_quota_cooldown("copilot-gpt-4-1", "429")
     record_quota_cooldown("gemini-4-carbon-high", "429")
     prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
     err_open = capsys.readouterr().err
@@ -2318,7 +2333,10 @@ def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
     cap2 = capsys.readouterr()
     assert "[WARN-PROMPT-FUTURE-TIMESTAMP]" in cap2.err
     assert "Active Cooldowns (code_review): claude-opus-5-5-high [code_review]" in cap2.out
-    assert "Effective Chain (code_review): grok-4.7 -> gemini-4-hydrogen-xhigh" in cap2.out
+    assert (
+        "Effective Chain (code_review): grok-4.7 -> apikeyfun-claude-opus-5-5 "
+        "-> copilot-gpt-4-1 -> gemini-4-hydrogen-xhigh" in cap2.out
+    )
     assert "Active Cooldowns (arch_audit):" not in cap2.out
 
     # With global grok-4.7 cooldown, arch_audit still picks claude-opus-5-5-high while code_review skips it
@@ -2328,8 +2346,14 @@ def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
         == 0
     )
     cap3 = capsys.readouterr()
-    assert "Effective Chain (arch_audit): claude-opus-5-5-high -> gemini-4-carbon-high" in cap3.out
-    assert "Effective Chain (code_review): gemini-4-hydrogen-xhigh -> local-coder" in cap3.out
+    assert (
+        "Effective Chain (arch_audit): claude-opus-5-5-high -> apikeyfun-claude-opus-5-5 "
+        "-> gemini-4-carbon-high" in cap3.out
+    )
+    assert (
+        "Effective Chain (code_review): apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1 "
+        "-> gemini-4-hydrogen-xhigh -> local-coder" in cap3.out
+    )
 
 
 def test_format_summary_model_suffix_tags_local() -> None:

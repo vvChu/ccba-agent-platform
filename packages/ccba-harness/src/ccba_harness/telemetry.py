@@ -34,11 +34,13 @@ _MODEL_FAMILY_RATE_CARDS: tuple[
         ("qwen-local", "local", "rag-core", "rag-light", "qwen-3.", "qwen3.", "tier-local"),
         (0.0, 0.0, 0.0),
     ),
+    (("copilot-", "github_copilot/"), (0.0, 0.0, 0.0)),
     (("grok",), (1.25, 0.3125, 5.00)),
     (("flash",), (0.30, 0.075, 2.50)),
     (("sonnet",), (3.00, 0.30, 15.00)),
     (("opus",), (5.00, 0.50, 25.00)),
     (("carbon", "hydrogen", "neon", "argon"), (1.25, 0.3125, 5.00)),
+    (("o3", "o4", "gpt-5"), (2.00, 0.50, 8.00)),
 )
 
 

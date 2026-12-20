@@ -1044,3 +1044,73 @@ def test_real_model_wasted_cost_and_missing_turn_completed_retry_gap() -> None:
     # Real recovery (agent_message_chunk after retrying) must NOT trigger quota failure
     evts_rec = [*evts, {"sessionUpdate": "agent_message_chunk", "content": {"text": "ok"}}]
     assert _signals_from_turn_events(evts_rec, candidate="gemini-4-carbon-high").is_quota is False
+
+
+def test_pa1_quota_fork_and_copilot_turn_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify INSUFFICIENT_BALANCE quota, apikeyfun fork filtering, and Copilot turn-cap guard."""
+    import json
+
+    from ccba_harness._peer_failover_signals import _is_quota_update, is_progress_line
+    from ccba_harness._peer_refusal_guard import (
+        apply_local_failover_turn_cap,
+        filter_cross_provider_claude_fork,
+    )
+
+    assert _is_quota_update({}, "INSUFFICIENT_BALANCE") is True
+    assert _is_quota_update({}, "error_type: insufficient_balance") is True
+
+    sess_root = tmp_path / "sessions"
+    non_claude_sid = "11111111-aaaa-bbbb-cccc-000000000001"
+    (d1 := sess_root / "proj" / non_claude_sid).mkdir(parents=True)
+    (d1 / "usage.json").write_text(
+        json.dumps({"session": {"primaryModelId": "grok-4.7"}}), encoding="utf-8"
+    )
+    cands = [
+        "grok-4.7",
+        "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
+    ]
+    assert filter_cross_provider_claude_fork(
+        cands, non_claude_sid, explicit_model=None, session_root=sess_root
+    ) == ["grok-4.7", "copilot-gpt-4-1"]
+
+    claude_sid = "22222222-aaaa-bbbb-cccc-000000000002"
+    (d2 := sess_root / "proj" / claude_sid).mkdir(parents=True)
+    (d2 / "usage.json").write_text(
+        json.dumps({"session": {"primaryModelId": "apikeyfun-claude-opus-5-5"}}), encoding="utf-8"
+    )
+    assert (
+        filter_cross_provider_claude_fork(
+            cands, claude_sid, explicit_model=None, session_root=sess_root
+        )
+        == cands
+    )
+
+    base_opts = {"max_turns": 8, "tools": ["read_file", "grep", "list_dir"]}
+    clamped = apply_local_failover_turn_cap(base_opts, "copilot-gpt-4-1", is_fallback=True)
+    assert clamped["max_turns"] == 4
+    assert "[PEER-COPILOT-GUARD]" in capsys.readouterr().err
+    assert is_progress_line("[PEER-COPILOT-GUARD] Clamping max_turns 8->4") is True
+
+    monkeypatch.setenv("CCBA_PEER_COPILOT_FAILOVER_MAX_TURNS", "3")
+    assert (
+        apply_local_failover_turn_cap(
+            base_opts, "copilot-gpt-4-1", is_fallback=True, emit_log=False
+        )["max_turns"]
+        == 3
+    )
+    assert (
+        apply_local_failover_turn_cap(
+            base_opts, "copilot-gpt-4-1", is_fallback=False, emit_log=False
+        )["max_turns"]
+        == 8
+    )
+    assert (
+        apply_local_failover_turn_cap(
+            {"max_turns": 8, "tools": None}, "copilot-gpt-4-1", is_fallback=True, emit_log=False
+        )["max_turns"]
+        == 8
+    )
