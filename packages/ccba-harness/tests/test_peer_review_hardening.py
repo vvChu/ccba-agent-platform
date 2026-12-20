@@ -1114,3 +1114,82 @@ def test_pa1_quota_fork_and_copilot_turn_cap(
         )["max_turns"]
         == 8
     )
+
+
+def test_local_peer_anti_duplicate_and_verbatim_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify local-only anti-duplicate-read & Verbatim Evidence Lock across prompt builders."""
+    from ccba_harness import peer as peer_mod
+    from ccba_harness._peer_profiles import (
+        SYNTHESIS_FALLBACK_PROMPT,
+        inject_turn_budget_guidance,
+    )
+    from ccba_harness._peer_watchdog import prepare_effective_prompt_file
+
+    base_local = inject_turn_budget_guidance(
+        "Audit body", 4, tools_enabled=True, profile="audit_plan", is_local=True
+    )
+    assert "Anti-duplicate-read" in base_local
+    assert "Verbatim Evidence Lock" in base_local
+
+    signoff_local = inject_turn_budget_guidance(
+        "Signoff body", 4, tools_enabled=True, profile="signoff_diff", is_local=True
+    )
+    assert "Anti-duplicate-read" in signoff_local
+    assert "Verbatim Evidence Lock" in signoff_local
+
+    cloud_txt = inject_turn_budget_guidance(
+        "Audit body", 9, tools_enabled=True, profile="audit_plan"
+    )
+    assert "Anti-duplicate-read" not in cloud_txt
+    assert "Verbatim Evidence Lock" not in cloud_txt
+
+    assert "Verbatim Evidence Lock" in SYNTHESIS_FALLBACK_PROMPT
+    assert "unverified" in SYNTHESIS_FALLBACK_PROMPT
+
+    prompt_p = tmp_path / "prompt_local_guard.md"
+    prompt_p.write_text("Check target file.", encoding="utf-8")
+    opts = {
+        "max_turns": 4,
+        "tools": ["read_file", "grep", "list_dir"],
+        "system_prompt": "sys",
+        "effective_profile": "code_review",
+        "timeout": 60.0,
+        "reasoning_effort": "high",
+    }
+    eff_p, tmp_p = prepare_effective_prompt_file(prompt_p, opts, is_local=True)
+    try:
+        rendered = eff_p.read_text(encoding="utf-8")
+        assert "Anti-duplicate-read" in rendered
+        assert "Verbatim Evidence Lock" in rendered
+    finally:
+        if tmp_p is not None:
+            tmp_p.unlink(missing_ok=True)
+
+    seen_flags: list[tuple[str, bool]] = []
+    orig_prep = peer_mod.prepare_effective_prompt_file
+
+    def _spy_prep(p: Path, o: dict, *, is_local: bool = False) -> tuple[Path, Path | None]:
+        seen_flags.append((p.name, is_local))
+        return orig_prep(p, o, is_local=is_local)
+
+    monkeypatch.setattr(peer_mod, "prepare_effective_prompt_file", _spy_prep)
+    monkeypatch.setattr(peer_mod, "build_grok_cmd", lambda *a, **kw: ["grok"])
+    monkeypatch.setattr(peer_mod, "_run_single_grok_attempt", lambda *a, **kw: True)
+    out_p = tmp_path / "out.md"
+    peer_mod._execute_candidate_once(
+        prompt_p, out_p, "local-coder", opts, False, "sid-1", diag_out={}, is_fallback=True
+    )
+    peer_mod._execute_candidate_once(
+        prompt_p, out_p, "grok-4.7", opts, False, "sid-2", diag_out={}, is_fallback=False
+    )
+    # Backward compat: explicit --model qwen-local still sets is_local=True
+    peer_mod._execute_candidate_once(
+        prompt_p, out_p, "qwen-local", opts, False, "sid-3", diag_out={}, is_fallback=False
+    )
+    assert seen_flags == [
+        ("prompt_local_guard.md", True),
+        ("prompt_local_guard.md", False),
+        ("prompt_local_guard.md", True),
+    ]

@@ -76,7 +76,7 @@ def test_peer_dispatch_dry_run_with_tier_local(tmp_path, capsys):
     )
     assert ret == 0
     out = capsys.readouterr().out
-    assert "[DRY-RUN] Model: qwen-local" in out
+    assert "[DRY-RUN] Model: local-coder" in out
 
 
 def test_main_fast_dispatch_peer_dispatch(tmp_path, capsys):
@@ -559,7 +559,7 @@ def test_peer_dispatch_dry_run_displays_cooldown_and_size_guard(
     )
     assert ret == 0
     out = capsys.readouterr().out
-    assert "[DRY-RUN] Size-Guard Dropped: qwen-local" in out
+    assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out
     assert "[DRY-RUN] Active Cooldowns: grok-4.7" in out
     assert (
         "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> apikeyfun-claude-opus-5-5 "
