@@ -223,6 +223,9 @@ def inject_turn_budget_guidance(
         "- Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric "
         "constants/rates, and code expressions observed verbatim in the prompt or tool outputs "
         "(including non-blocking notes); mark anything unread as `unverified` instead of guessing.\n"
+        "- Concise Output: keep the markdown body after the YAML frontmatter <= 40 lines; "
+        "do NOT repeat conditions[] verbatim—list only concise file:line evidence bullets "
+        "and action items.\n"
         if is_local
         else ""
     )
@@ -308,6 +311,8 @@ SYNTHESIS_FALLBACK_PROMPT: str = (
     "followed by your structured findings. "
     "Double-quote YAML string values containing ': ' or backslashes. "
     "Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric constants/rates, and code expressions observed verbatim in the prompt or session tool outputs; mark anything unread as 'unverified' and never invent helper names, rates, or simplifications from memory. "
+    "Concise Output: keep the markdown body after the YAML frontmatter <= 40 lines; "
+    "do not repeat conditions[] verbatim—list only concise file:line evidence bullets and action items. "
     + _TELEMETRY_OUTPUT_GUARD_PROMPT.rstrip()
 )
 
