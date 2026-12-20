@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) — Peer `no_tools` Coverage Hardening, `local_only_review` Transparency, EOF YAML Recovery & Real-Model Wasted Cost
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md](decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất `/ccba-grilling` (`Q1`–`Q4`) + Pre-Impl Peer Plan Audit **`APPROVE`** (`af4619c9`, `qwen-local-primary`, `no_tools: true`, Risk `2`, `0` blocking, `2` advisory đã đối soát §20.3; chuỗi cloud `task-193` fail-fast `grok-4.7` `402` [2s], `claude-opus-5-5-high` `503` [1s], `gemini-4-carbon-high` `429` [21s] đồng thời phát hiện thêm `3965922c` & `95693f49`). Chốt 4 hạng mục `ccba-harness`: (`#2`) lọc `reviewed_files_sha256` theo thân prompt chuẩn hóa `\\` $\rightarrow$ `/` + fail-closed `COND-PARTIAL-NO-TOOLS-REVIEW` (`signoff_diff` miễn trừ); (`#3`) `local_only_review: bool` + `[LOCAL]` + `[WARN-LOCAL-ONLY-REVIEW]`; (`#4`) phục hồi YAML verdict thiếu `---` đóng tới EOF/heading (`3cd09ea3`, `3965922c`); (`#5`) `resolve_wasted_usage_model` theo `primaryModelId`/`modelUsage` (`4c0c441c`, `1e989806`) & vá gap `retrying(429) + tool_call_update` thiếu `turn_completed` (`95693f49`). `ADR-0061` receipt `4f877081`; chưa sửa mã nguồn sản xuất, chờ `proceed`.
+
 ## [2026-12-20] [synthesize] | Tổng kết Phiên 19–20/12/2026 — Đánh Giá Peer Review, Hardening Fail-Fast 503/429 & Local Qwen3.6-35B (PR #1097 & #1098)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

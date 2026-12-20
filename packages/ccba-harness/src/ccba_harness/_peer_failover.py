@@ -608,7 +608,9 @@ def format_summary_model_suffix(actual_model: str, spec_primary: str) -> str:
     is_fb = bool(
         actual_model != "unknown" and spec_primary and not actual_model.startswith(spec_primary)
     )
-    tags = (" [FALLBACK]" if is_fb else "") + (
-        " [SAME-FAMILY]" if is_fb and is_same_family_model(actual_model) else ""
+    tags = (
+        (" [FALLBACK]" if is_fb else "")
+        + (" [SAME-FAMILY]" if is_fb and is_same_family_model(actual_model) else "")
+        + (" [LOCAL]" if actual_model != "unknown" and is_local_model(actual_model) else "")
     )
     return f" | Model: {actual_model}{tags}"

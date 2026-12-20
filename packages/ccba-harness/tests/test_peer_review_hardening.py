@@ -975,3 +975,72 @@ def test_local_failover_turn_cap_and_execute_candidate_once(
     assert base_opts["max_turns"] == 8
     assert seen_cmd[seen_cmd.index("--max-turns") + 1] == "4"
     assert "<= 2 tool-using turns and <= 8 total tool calls" in seen_prompt[0]
+
+
+def test_unclosed_yaml_verdict_recovery_and_rejections() -> None:
+    """Recover unclosed EOF (3cd09ea3) and heading-delimited (3965922c) verdicts while rejecting junk."""
+    from ccba_harness._peer_frontmatter import extract_frontmatter, parse_verdict_from_md
+
+    eof_md = (
+        '\n\n---\nrequest_id: "req-eof-1"\nverdict: APPROVE_WITH_CONDITIONS\n'
+        "risk_score: 2\nconditions:\n  - id: COND-001\n    description: fix\n    blocking: false\n"
+        "summary: Ship-ready.\n"
+    )
+    v_eof = parse_verdict_from_md(eof_md)
+    assert v_eof is not None and v_eof.verdict == "APPROVE_WITH_CONDITIONS"
+    assert len(v_eof.conditions) == 1
+    assert extract_frontmatter(eof_md)[1] == ""
+
+    heading_md = (
+        "---\nrequest_id: req-hd-1\nverdict: APPROVE_PLAN\nrisk_score: 2\nconditions: []\n"
+        "summary: |\n  Handles missing closing `---` cleanly.\n\n## Findings\nAll good.\n"
+    )
+    v_hd = parse_verdict_from_md(heading_md)
+    assert v_hd is not None and v_hd.verdict == "APPROVE_PLAN"
+    assert "## Findings" in extract_frontmatter(heading_md)[1]
+
+    # Prompt envelope (missing verdict), invalid truncated YAML, and >64 KiB unclosed payload stay rejected
+    prompt_env = "---\nrequest_id: req-p\nfrom_agent: antigravity\nto_agent: grok\n"
+    assert parse_verdict_from_md(prompt_env) is None
+    assert parse_verdict_from_md("---\nrequest_id: [broken\nverdict: APPROVE\n") is None
+    oversized = "---\nrequest_id: req-big\nverdict: APPROVE\nsummary: " + ("x" * 70_000)
+    assert parse_verdict_from_md(oversized) is None
+
+
+def test_real_model_wasted_cost_and_missing_turn_completed_retry_gap() -> None:
+    """Bill wasted usage to actual modelUsage key ($0.00 local-coder) and catch retrying+tool_call_update."""
+    from ccba_harness._peer_failover_signals import (
+        _extract_wasted_usage,
+        _signals_from_turn_events,
+    )
+
+    tc = {
+        "error": {
+            "data": {
+                "promptUsage": {
+                    "inputTokens": 11962,
+                    "outputTokens": 269,
+                    "totalTokens": 12231,
+                    "modelUsage": {"local-coder": {"totalTokens": 12231}},
+                }
+            }
+        }
+    }
+    toks, cost = _extract_wasted_usage(tc, "gemini-4-carbon-high")
+    assert toks == 12231 and cost == 0.0
+
+    # 95693f49 shape: watchdog killed after retry_state(429) followed by tool_call_update (no turn_completed)
+    evts = [
+        {
+            "sessionUpdate": "retry_state",
+            "type": "retrying",
+            "reason": "API error (status 429 Too Many Requests): all_deployments_in_cooldown, Try again in 180 seconds.",
+        },
+        {"sessionUpdate": "tool_call_update", "status": "completed"},
+    ]
+    sig = _signals_from_turn_events(evts, candidate="gemini-4-carbon-high")
+    assert sig.is_quota is True
+
+    # Real recovery (agent_message_chunk after retrying) must NOT trigger quota failure
+    evts_rec = [*evts, {"sessionUpdate": "agent_message_chunk", "content": {"text": "ok"}}]
+    assert _signals_from_turn_events(evts_rec, candidate="gemini-4-carbon-high").is_quota is False

@@ -18,6 +18,10 @@ INLINE_FRONTMATTER_PATTERN = re.compile(
     r"(?:^|\r?\n|(?<=[.!*`]))---\s*\r?\n(.*?)(?=(\r?\n---\s*(?:\r?\n|$)))", re.DOTALL
 )
 FENCED_YAML_PATTERN = re.compile(r"```(?:yaml|yml)\s*\r?\n(.*?)\r?\n```", re.DOTALL | re.IGNORECASE)
+_UNCLOSED_OPEN_RE = re.compile(r"^---\s*\r?\n")
+_CLOSING_FENCE_LINE_RE = re.compile(r"(?:^|\r?\n)---\s*(?:\r?\n|$)")
+_MD_HEADING_BOUNDARY_RE = re.compile(r"\r?\n(?=#{1,6}[ \t]+\S)")
+_MAX_UNCLOSED_YAML_BYTES = 65_536
 _NESTED_VERDICT_KEYS: tuple[str, ...] = ("PeerVerdictBlock", "peer_verdict", "verdict_block")
 _FRONTMATTER_KEYS: tuple[str, ...] = (
     "verdict",
@@ -125,6 +129,30 @@ def _unwrap_nested_verdict_dict(data: Any) -> dict[str, Any] | None:
     return data
 
 
+def _extract_unclosed_eof_verdict_block(content: str) -> list[tuple[dict[str, Any], str]]:
+    """Recover a verdict YAML block missing its closing '---' before a heading or EOF."""
+    m_open = _UNCLOSED_OPEN_RE.match(content)
+    if not m_open:
+        return []
+    rest = content[m_open.end() :]
+    candidates: list[tuple[str, str]] = []
+    if m_head := _MD_HEADING_BOUNDARY_RE.search(rest):
+        candidates.append((rest[: m_head.start()], rest[m_head.end() :]))
+    candidates.append((rest, ""))
+    for yaml_part, body_part in candidates:
+        if len(yaml_part.encode("utf-8")) > _MAX_UNCLOSED_YAML_BYTES:
+            continue
+        if _CLOSING_FENCE_LINE_RE.search(yaml_part):
+            continue
+        try:
+            data = _unwrap_nested_verdict_dict(safe_load_frontmatter_yaml(yaml_part))
+        except Exception:
+            continue
+        if isinstance(data, dict) and "verdict" in data and "request_id" in data:
+            return [(data, body_part)]
+    return []
+
+
 def _extract_all_frontmatter_blocks(md_content: str) -> list[tuple[dict[str, Any], str]]:
     """Extracts all valid YAML frontmatter dicts and their trailing bodies from markdown text."""
     if not md_content:
@@ -163,6 +191,8 @@ def _extract_all_frontmatter_blocks(md_content: str) -> list[tuple[dict[str, Any
                     blocks.append((data, md_content[match.end() :]))
             except Exception:
                 continue
+    if not blocks and content.startswith("---"):
+        blocks = _extract_unclosed_eof_verdict_block(content)
     return blocks
 
 

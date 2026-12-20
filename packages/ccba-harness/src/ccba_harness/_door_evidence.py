@@ -6,7 +6,7 @@ import hashlib
 import re
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -307,6 +307,154 @@ def capture_pre_review_sha256(
     return snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
 
 
+_NON_PROD_BINARY_SUFFIXES: tuple[str, ...] = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".ico",
+    ".pdf",
+    ".woff",
+    ".woff2",
+)
+_NON_PROD_EXTRA_TEST_SUFFIXES: tuple[str, ...] = (
+    ".test.mjs",
+    ".test.cjs",
+    ".spec.mjs",
+    ".spec.cjs",
+    "_test.go",
+    "_test.rs",
+)
+
+
+def _is_non_production_review_path(rel: str) -> bool:
+    """Return True for docs, tests, or binary/image assets exempt from no_tools coverage blocking."""
+    norm = rel.strip().replace("\\", "/").lstrip("/").lower()
+    if not norm or norm.endswith(".md") or norm.endswith(_NON_PROD_BINARY_SUFFIXES):
+        return True
+    if "/test/" in f"/{norm}" or "/tests/" in f"/{norm}":
+        return True
+    name = PurePosixPath(norm).name
+    return (
+        name.startswith("test_")
+        or name.endswith(_AUTH_TEST_FILE_SUFFIXES)
+        or name.endswith(_NON_PROD_EXTRA_TEST_SUFFIXES)
+    )
+
+
+def _strip_frontmatter_body(prompt_content: str) -> str:
+    """Strip leading YAML frontmatter so target_files-only listings cannot bypass body checks."""
+    from ._peer_frontmatter import FRONTMATTER_PATTERN  # noqa: PLC0415
+
+    stripped = (prompt_content or "").lstrip()
+    match = FRONTMATTER_PATTERN.match(stripped)
+    return stripped[match.end() :] if match else (prompt_content or "")
+
+
+def _apply_no_tools_coverage_guard(
+    verdict: Any,
+    pre_sha: dict[str, str],
+    intersected: dict[str, str],
+    prompt_content: str,
+    eff_profile: str | None,
+    env: Any,
+) -> dict[str, str]:
+    """Filter no_tools SHA-256 snapshot to body-present paths and block omitted production files."""
+    if str(eff_profile or "").strip().lower() == "signoff_diff":
+        return intersected
+    if not eff_profile and env is not None:
+        rsid = str(getattr(env, "resume_session_id", None) or "").strip().lower()
+        if rsid and rsid not in {"new", "none", "false", "0"}:
+            return intersected
+    norm_body = re.sub(r"\\+", "/", _strip_frontmatter_body(prompt_content))
+    covered = {k: v for k, v in intersected.items() if k in norm_body}
+    omitted_prod = [
+        k for k in sorted(pre_sha) if k not in covered and not _is_non_production_review_path(k)
+    ]
+    if omitted_prod:
+        from ._peer_models import PeerCondition  # noqa: PLC0415
+        from ._peer_telemetry import _PASS_VERDICTS  # noqa: PLC0415
+
+        shown = ", ".join(omitted_prod[:10])
+        if len(omitted_prod) > 10:
+            shown += f" (+{len(omitted_prod) - 10} more)"
+        if "COND-PARTIAL-NO-TOOLS-REVIEW" not in {c.id for c in verdict.conditions}:
+            verdict.conditions.append(
+                PeerCondition(
+                    id="COND-PARTIAL-NO-TOOLS-REVIEW",
+                    description=(
+                        f"no_tools=True Post-Impl review omitted {len(omitted_prod)} changed "
+                        f"production file(s) from prompt body: {shown}."
+                    ),
+                    blocking=True,
+                    source_profile="coverage",
+                    source_profiles=["coverage"],
+                )
+            )
+        if verdict.verdict in _PASS_VERDICTS:
+            verdict.verdict = "APPROVE_WITH_CONDITIONS"
+    return covered
+
+
+def is_local_only_review(verdict: Any) -> bool:
+    """Return True when single or combined verdict telemetry executed exclusively on local models."""
+    from ._peer_failover import is_local_model  # noqa: PLC0415
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
+
+    tel = getattr(verdict, "telemetry", None)
+    if isinstance(tel, PeerVerdictTelemetry):
+        return bool(tel.primary_model and is_local_model(tel.primary_model))
+    if isinstance(tel, CombinedTelemetry):
+        bd = tel.profile_breakdown or {}
+        return bool(bd) and all(
+            bool(item.model and is_local_model(item.model)) for item in bd.values()
+        )
+    return False
+
+
+def _safe_token_total(entry: Any) -> int:
+    """Extract non-boolean integer totalTokens from a modelUsage entry mapping."""
+    if not isinstance(entry, Mapping):
+        return 0
+    val = entry.get("totalTokens")
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return 0
+
+
+def resolve_wasted_usage_model(usage: Mapping[str, Any], candidate: str) -> str:
+    """Resolve actual executed model for wasted-cost billing before falling back to candidate."""
+    pm = str(usage.get("primaryModelId") or "").strip()
+    if pm and pm.lower() != "unknown":
+        return pm
+    mu = usage.get("modelUsage")
+    if isinstance(mu, Mapping) and mu:
+        ranked = sorted(
+            ((k_s, v) for k, v in mu.items() if (k_s := str(k).strip())),
+            key=lambda item: (-_safe_token_total(item[1]), item[0]),
+        )
+        if ranked:
+            return ranked[0][0]
+    return candidate or "unknown"
+
+
+def is_unrecovered_retry_gap(events: list[dict[str, Any]], start: int, end: int) -> bool:
+    """Return True when events[start:end] contain only tool updates or unrecovered retries."""
+    return all(
+        e.get("sessionUpdate") == "tool_call_update"
+        or (
+            e.get("sessionUpdate") == "retry_state"
+            and str(e.get("type") or "").strip().lower() not in ("recovered", "cleared")
+        )
+        for e in events[start:end]
+    )
+
+
 def attach_post_review_sha256(
     verdict: Any,
     cwd: Path | None,
@@ -337,7 +485,12 @@ def attach_post_review_sha256(
     post_sha = snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
     if post_sha is None:
         return
-    verdict.reviewed_files_sha256 = {k: v for k, v in pre_sha.items() if post_sha.get(k) == v}
+    intersected = {k: v for k, v in pre_sha.items() if post_sha.get(k) == v}
+    if bool(verdict_ctx.get("no_tools", False)) and pre_sha:
+        intersected = _apply_no_tools_coverage_guard(
+            verdict, pre_sha, intersected, content or "", verdict_ctx.get("effective_profile"), env
+        )
+    verdict.reviewed_files_sha256 = intersected
 
 
 def verify_verdict_file_freshness(
