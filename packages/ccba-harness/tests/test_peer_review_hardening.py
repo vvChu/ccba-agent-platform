@@ -1253,3 +1253,29 @@ def test_no_tools_adapts_system_prompt_and_preserves_resume_kv_cache() -> None:
     assert BOUNDED_TOOL_BUDGET_PROMPT not in ad_prompt
     assert NO_TOOLS_SYSTEM_NOTICE in ad_prompt
     assert "Verbatim Evidence Lock" in ad_prompt
+
+
+def test_local_concise_output_guidance_scoped_and_preserves_no_tools_notice() -> None:
+    """Apply Concise Output only to local tool trailer and synthesis prompt."""
+    from ccba_harness._peer_profiles import (
+        AUDIT_BASE_SYSTEM_PROMPT,
+        NO_TOOLS_SYSTEM_NOTICE,
+        SYNTHESIS_FALLBACK_PROMPT,
+        inject_turn_budget_guidance,
+    )
+
+    local_prompt = inject_turn_budget_guidance(
+        "audit body", 4, tools_enabled=True, profile="audit_plan", is_local=True
+    )
+    assert "Concise Output" in local_prompt
+    assert "<= 40 lines" in local_prompt
+
+    cloud_prompt = inject_turn_budget_guidance(
+        "audit body", 4, tools_enabled=True, profile="audit_plan", is_local=False
+    )
+    assert "Concise Output" not in cloud_prompt
+
+    assert "Concise Output" in SYNTHESIS_FALLBACK_PROMPT
+    assert "<= 40 lines" in SYNTHESIS_FALLBACK_PROMPT
+    assert "Concise Output" not in NO_TOOLS_SYSTEM_NOTICE
+    assert "Concise Output" not in AUDIT_BASE_SYSTEM_PROMPT
