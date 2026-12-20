@@ -594,7 +594,7 @@ def test_peer_co_review_dry_run_displays_cooldowns_effective_chain_and_unknown_p
     assert "Profile: arch_audit   | Model: gemini-4-carbon-high" in out
     assert "[DRY-RUN] Active Cooldowns: grok-4.7 (" in out
     assert "[DRY-RUN] Effective Chain (code_review): gemini-4-hydrogen-xhigh -> local-coder" in out
-    assert "[DRY-RUN] Effective Chain (arch_audit): gemini-4-carbon-high -> qwen-local" in out
+    assert "[DRY-RUN] Effective Chain (arch_audit): gemini-4-carbon-high -> local-coder" in out
 
     # Unknown profile fallback uses DEFAULT_GROK_SPEC safely (no KeyError)
     import argparse

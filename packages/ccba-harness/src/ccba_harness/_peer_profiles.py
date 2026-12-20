@@ -111,7 +111,7 @@ GUARDRAIL_DEFS: dict[str, tuple[str, bool, str]] = {
 }
 
 TIER_DEFAULT_MODELS: dict[str, str] = {
-    "local": "qwen-local",  # ccba:allow-raw-model
+    "local": "local-coder",  # ccba:allow-raw-model
     "gateway": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
     "cloud": "grok-4.7",  # ccba:allow-raw-model
 }
@@ -194,11 +194,22 @@ def inject_turn_budget_guidance(
     *,
     tools_enabled: bool,
     profile: str | None = None,
+    is_local: bool = False,
 ) -> str:
     """Append an ephemeral [TURN BUDGET] or [SIGNOFF BUDGET] user-turn trailer."""
     if not tools_enabled or max_turns < 3:
         return prompt_text
     explore_cap = max_turns - VERDICT_RESERVE_TURNS
+    local_trailer = (
+        "- Anti-duplicate-read: NEVER call read_file twice on the same file or line range; "
+        "for files > 300 lines with anchors, prefer grep and targeted read_file(offset, limit) "
+        "over full-file reads.\n"
+        "- Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric "
+        "constants/rates, and code expressions observed verbatim in the prompt or tool outputs "
+        "(including non-blocking notes); mark anything unread as `unverified` instead of guessing.\n"
+        if is_local
+        else ""
+    )
     if profile == "signoff_diff":
         tool_cap = min(6, explore_cap * 3)
         trailer = (
@@ -209,6 +220,7 @@ def inject_turn_budget_guidance(
             "strictly inside the active Workspace Path.\n"
             f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
             "emitting your complete YAML frontmatter verdict; do NOT re-audit unchanged files.\n"
+            f"{local_trailer}"
         )
         return prompt_text.rstrip() + trailer
     tool_cap = min(15, explore_cap * 4) if max_turns <= 10 else explore_cap * 4
@@ -220,6 +232,7 @@ def inject_turn_budget_guidance(
         "(no bare $HOME, /tmp, /usr, venv, .venv, site-packages, or node_modules).\n"
         f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
         "emitting your complete YAML frontmatter verdict; do NOT rely on extra synthesis turns.\n"
+        f"{local_trailer}"
     )
     return prompt_text.rstrip() + trailer
 
@@ -278,6 +291,7 @@ SYNTHESIS_FALLBACK_PROMPT: str = (
     "risk_score (integer 1..5), conditions (list of items with id, description, and blocking), and summary, "
     "followed by your structured findings. "
     "Double-quote YAML string values containing ': ' or backslashes. "
+    "Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric constants/rates, and code expressions observed verbatim in the prompt or session tool outputs; mark anything unread as 'unverified' and never invent helper names, rates, or simplifications from memory. "
     + _TELEMETRY_OUTPUT_GUARD_PROMPT.rstrip()
 )
 
@@ -290,7 +304,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "apikeyfun-claude-opus-5-5",
             "copilot-gpt-4-1",
             "gemini-4-carbon-high",
-            "qwen-local",
+            "local-coder",
         ],  # ccba:allow-raw-model
         "max_turns": 9,
         "tools": ["read_file", "grep", "list_dir"],
@@ -322,7 +336,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "timeout": 600.0,
     },
     "patch_fast": {
-        "model": "qwen-local",  # ccba:allow-raw-model
+        "model": "local-coder",  # ccba:allow-raw-model
         "fallback_model": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
         "fallback_models": ["gemini-4-neon-xhigh", "claude-sonnet-5-5"],  # ccba:allow-raw-model
         "max_turns": 1,
@@ -368,7 +382,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "claude-opus-5-5-high",
             "apikeyfun-claude-opus-5-5",
             "gemini-4-carbon-high",
-            "qwen-local",
+            "local-coder",
         ],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "grep", "list_dir"],

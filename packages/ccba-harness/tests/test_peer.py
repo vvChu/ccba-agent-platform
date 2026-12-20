@@ -701,11 +701,11 @@ def test_invoke_grok_cli_profile_and_tier_resolution(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", MockPopenTier)
 
-    # 1. Profile patch_fast defaults to model qwen-local and deny *
+    # 1. Profile patch_fast defaults to model local-coder and deny *
     ok = invoke_grok_cli(prompt, profile="patch_fast")
     assert ok is True
     assert "-m" in captured_cmds[0]
-    assert captured_cmds[0][captured_cmds[0].index("-m") + 1] == "qwen-local"
+    assert captured_cmds[0][captured_cmds[0].index("-m") + 1] == "local-coder"
     assert "--deny" in captured_cmds[0]
     assert captured_cmds[0][captured_cmds[0].index("--deny") + 1] == "*"
 
@@ -1048,7 +1048,7 @@ def test_new_peer_profiles_specs():
         "apikeyfun-claude-opus-5-5",
         "copilot-gpt-4-1",
         "gemini-4-carbon-high",
-        "qwen-local",
+        "local-coder",
     ]
     assert PROFILE_SPECS["deep_spec_audit"]["fallback_models"] == [
         "claude-opus-5-5-high",

@@ -22,7 +22,7 @@ def test_resolve_target_models_4tier_and_legacy_compat() -> None:
         "apikeyfun-claude-opus-5-5",
         "copilot-gpt-4-1",
         "gemini-4-carbon-high",
-        "qwen-local",
+        "local-coder",
     ]
 
     legacy_spec = {"model": "grok-4.7", "fallback_model": "gemini-4-neon-xhigh"}

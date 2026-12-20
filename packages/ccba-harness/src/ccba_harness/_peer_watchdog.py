@@ -263,7 +263,7 @@ def write_synthesis_prompt_file(prompt_path: Path, request_id: str | None = None
 
 
 def prepare_effective_prompt_file(
-    prompt_path: Path, opts: dict[str, Any]
+    prompt_path: Path, opts: dict[str, Any], *, is_local: bool = False
 ) -> tuple[Path, Path | None]:
     """Build ephemeral synthesis or turn-budget prompt file without mutating prompt_path."""
     if opts.get("is_synthesis_turn"):
@@ -284,6 +284,7 @@ def prepare_effective_prompt_file(
             max_turns,
             tools_enabled=True,
             profile=opts.get("effective_profile"),
+            is_local=is_local,
         )
         if rendered != raw:
             fd, tmp_name = tempfile.mkstemp(prefix="grok_budget_", suffix=".md")
