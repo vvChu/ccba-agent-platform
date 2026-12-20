@@ -1,3 +1,22 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hợp Nhất & Tối Ưu Chất Lượng Peer Review Local (`local-coder`, `PR #1103` & `dgx-spark-toolkit` `PR #432`)
+## `feat(ccba-harness)`: Hợp Nhất Fallback Local Về `local-coder`, Anti-Duplicate-Read & Verbatim Evidence Lock
+
+> **Pull Requests Đã Hợp Nhất (`2026-12-20`):**
+> - **Hub:** [#1103](https://github.com/vvChu/ccba-agent-platform/pull/1103) (`b769417f279f7ded2e504efb451b10703656a34d`, `--squash` từ `dfbaf2a8`, branch `feat/local-coder-peer-quality` & worktree `wt-local-coder-peer-quality` đã xóa local & remote)
+> - **Infra (`dgx-spark-toolkit`):** [#432](https://github.com/vvChu/dgx-spark-toolkit/pull/432) (`e68c41ebd07d7cfb6a12b690d821c99910e8654a`, `--squash` từ `ca1707b`, branch `chore/local-coder-audit-sampling` đã xóa local & remote, `ai-gateway` `healthy`)
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q4`, [biên bản quyết định](../decisions/2026-12-20_local_coder_peer_review_grilling_resolution.md), `ADR-0061` receipt `4f877081`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1103` MERGED (`b769417f`) & PR `#432` MERGED (`e68c41e`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `ccba-ai` `5.27s`, `ccba-diagram` `0.35s`, `ccba-harness` `18.46s`, `ccba-legal-intel` `51.32s`, `ccba-maskara` `0.40s`, `ccba-notebooklm` `0.40s`, `ccba-ooxml` `6.52s`, `ccba-pdf-prep` `9.73s`, `ccba-qc-core` `1.26s`, `mdconverter` `3.16s`, `scripts` `18.41s`, `root-tests`: `688 passed, 1 skipped, 10 deselected in 23.38s`), Cổng 0.3 `PASS` (`100% Hermetic`), targeted `pytest` (`201 passed in 4.09s`), `verify-patch --preset ci` (`7/7 PASS`), `door-triage` (`PAVED_ROAD`, `Sampled: False`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), Toolkit CI `6/6 PASS` (`64 passed`), `compile_catalog.py --check` `OK`.**
+
+| Hạng mục | Tệp chính | Thay đổi |
+| :--- | :--- | :--- |
+| **Alias & Grounding (`ccba-harness`)** | [`_peer_profiles.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_profiles.py) (`499/800`), [`_peer_watchdog.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_watchdog.py) (`640/650`), [`peer.py`](../../../packages/ccba-harness/src/ccba_harness/peer.py) (`635/650`), `.md/peer_exchange/PEER_HANDSHAKE.md` | Chuyển `TIER_DEFAULT_MODELS["local"]`, `audit_plan`, `patch_fast`, `arch_audit` sang `local-coder` (giữ tương thích ngược `--model qwen-local`); thêm `is_local: bool = False` chèn `Anti-duplicate-read` + `Verbatim Evidence Lock` vào `inject_turn_budget_guidance()` và `SYNTHESIS_FALLBACK_PROMPT`. |
+| **Sampling Profile (`dgx-spark-toolkit`)** | `services/ai-gateway/litellm_config.yaml`, `tests/test_gateway_fallback_tiering.py` | Hạ riêng `local-coder`: `temperature: 0.6 → 0.2`, `top_p: 0.95 → 0.85`, `thinking_token_budget: 8192 → 6144` (giữ `qwen-local-primary` ở `0.6`/`8192` và `~/.grok/config.toml` `context_window = 65536` theo trần `80000 / 1.17 = 68,376`). |
+| **A/B Replay (`[đo thực tế]`)** | Ca A (`8be45bd4`) & Ca B (`1d7835b2`) | Ca A: `310.6s → 275.6s` (`-11.3%`), `2 → 1` turn, `7 → 0` duplicate `read_file`, `147K → 82.8K` input tok (`-43.7%`), `560 → 1,832` rtok (`3.3×`). Ca B (`no_tools`): `121.3s → 31.2s` (`-74.3%`, `3.9×`), giữ recall `blk=1` (`COND-2`). |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Peer Fail-Fast (`503`/`429` Cooldown) & Local Qwen3.6-35B Guardrails (`PR #1097`)
 ## `feat(ccba-harness)`: Ngắt Sớm `503`/`429`, Bảo Vệ Local Qwen3.6-35B & Sửa Lỗi Pillow `mypy` CI
 
