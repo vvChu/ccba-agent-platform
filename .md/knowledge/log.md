@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [synthesize] | Tổng kết Phiên 19–20/12/2026 — Đánh Giá Peer Review, Hardening Fail-Fast 503/429 & Local Qwen3.6-35B (PR #1097 & #1098)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Chắt lọc bài học phiên `0979daff-e760-4e61-b0b7-be6967f8c3c4` (PR #1097 `c8598b14` & Walkthrough PR #1098 `4abcd12b`): cập nhật cô đọng `RULE-4.20` (`!=peer_exchange`, `503!=4h`, giữ ngân sách `<= 10.0 KB`), lưu mục hồi cứu `## 107.` kèm telemetry và 5 bài học thực chiến (`503` vs `4h` TTL, gap filter `retry_state` CodeRabbit `4988458077`, `_door_evidence.py` loại trừ `.md/peer_exchange/*`, Pillow `mypy` cast, đồng bộ editable install sau worktree release). `0` `SKILL.md` cần sửa (`skill-not-used` / `already-covered`).
+
 ## [2026-12-19] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai Hardening Peer Fail-Fast (`503`/`429`) & Local Qwen3.6-35B Guardrails
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `feat/peer-failfast-and-local-qwen-hardening`)
 - **Affected Files**: [decisions/2026-12-19_peer_failfast_and_local_qwen_hardening_grilling_resolution.md](decisions/2026-12-19_peer_failfast_and_local_qwen_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py`, `packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py`, `packages/ccba-harness/src/ccba_harness/peer.py`, `packages/ccba-harness/src/ccba_harness/_peer_profiles.py`, `packages/ccba-harness/tests/test_peer_review_hardening.py`, `packages/ccba-harness/tests/test_peer_profiles_routing.py`, `.md/peer_exchange/PEER_HANDSHAKE.md`
