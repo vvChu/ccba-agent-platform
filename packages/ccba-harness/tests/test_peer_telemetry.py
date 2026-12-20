@@ -1441,3 +1441,87 @@ def test_build_telemetry_53b38401_rag_core_zero_cost_and_guardrail_flags() -> No
     assert _enforce_single_verdict_guardrails(v, unexpected_local_fallback=True) is True
     assert v.verdict == "APPROVE_WITH_CONDITIONS"
     assert any(c.id == "COND-UNEXPECTED-LOCAL-FALLBACK" and c.blocking for c in v.conditions)
+
+
+def test_non_reasoning_copilot_guardrail_and_zero_cost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exempt copilot-gpt-4-1 from degraded_reasoning, attach advisory, and bill at $0.00."""
+    from ccba_harness._door_evidence import is_local_only_review
+    from ccba_harness._peer_failover_signals import _extract_wasted_usage
+    from ccba_harness._peer_telemetry import (
+        _build_telemetry_from_usage_json,
+        _enforce_single_verdict_guardrails,
+        _is_degraded_reasoning,
+    )
+    from ccba_harness.telemetry import resolve_model_token_rates_detailed
+
+    assert resolve_model_token_rates_detailed("copilot-gpt-4-1") == (0.0, 0.0, 0.0)
+    assert resolve_model_token_rates_detailed("github_copilot/gpt-4.1") == (0.0, 0.0, 0.0)
+    assert resolve_model_token_rates_detailed("apikeyfun-claude-opus-5-5") == (5.0, 0.5, 25.0)
+    assert _is_degraded_reasoning("high", 0, "copilot-gpt-4-1") is False
+    for rsn_model in (
+        "grok-4.7",
+        "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "gemini-4-carbon-high",
+    ):
+        assert _is_degraded_reasoning("high", 0, rsn_model) is True
+
+    recover_calls = 0
+
+    def _fake_recover(*_a: object, **_kw: object) -> int:
+        nonlocal recover_calls
+        recover_calls += 1
+        return 500
+
+    monkeypatch.setattr(
+        "ccba_harness._peer_failover.recover_session_reasoning_tokens", _fake_recover
+    )
+    usage_data = {
+        "session": {
+            "primaryModelId": "copilot-gpt-4-1",
+            "inputTokens": 2000,
+            "outputTokens": 400,
+            "reasoningTokens": 0,
+            "totalTokens": 2400,
+            "modelCalls": 1,
+        }
+    }
+    tel = _build_telemetry_from_usage_json(
+        session_id="s-copilot-1",
+        data=usage_data,
+        duration_seconds=2.1,
+        fallback_model="copilot-gpt-4-1",
+        expected_reasoning_effort="high",
+    )
+    assert recover_calls == 0
+    assert tel.degraded_reasoning is False
+    assert tel.cost_usd == 0.0
+
+    verdict = PeerVerdictBlock(
+        request_id="req-cp-1",
+        verdict="APPROVE",
+        risk_score=1,
+        summary="clean",
+        telemetry=tel,
+    )
+    assert is_local_only_review(verdict) is False
+    assert _enforce_single_verdict_guardrails(verdict) is True
+    assert verdict.verdict == "APPROVE"
+    conds = {c.id: c for c in verdict.conditions}
+    assert "COND-DEGRADED-REASONING" not in conds
+    assert "COND-NON-REASONING-FALLBACK" in conds
+    assert conds["COND-NON-REASONING-FALLBACK"].blocking is False
+
+    tc = {
+        "error": {
+            "data": {
+                "promptUsage": {
+                    "inputTokens": 1000,
+                    "outputTokens": 200,
+                    "totalTokens": 1200,
+                    "modelUsage": {"copilot-gpt-4-1": {"totalTokens": 1200}},
+                }
+            }
+        }
+    }
+    assert _extract_wasted_usage(tc, "gemini-4-carbon-high") == (1200, 0.0)

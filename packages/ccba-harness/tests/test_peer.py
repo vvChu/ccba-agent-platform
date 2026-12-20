@@ -1038,16 +1038,21 @@ def test_new_peer_profiles_specs():
     assert cr["fallback_model"] == "claude-opus-5-5-high"
     assert cr["fallback_models"] == [
         "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
         "gemini-4-hydrogen-xhigh",
         "local-coder",
     ]
     assert PROFILE_SPECS["audit_plan"]["fallback_models"] == [
         "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
         "qwen-local",
     ]
     assert PROFILE_SPECS["deep_spec_audit"]["fallback_models"] == [
         "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
         "gemini-4-carbon-high",
     ]
     assert cr["max_turns"] == 8
@@ -1066,12 +1071,16 @@ def test_new_peer_profiles_specs():
     assert aa["max_turns"] == 8
     assert aa["reasoning_effort"] == "xhigh"
     assert "write_file" in aa["disallowed_tools"]
+    assert "copilot-gpt-4-1" not in aa["fallback_models"]
+    assert "apikeyfun-claude-opus-5-5" in aa["fallback_models"]
 
     assert "audit_direct" in PROFILE_SPECS
     ad = PROFILE_SPECS["audit_direct"]
     assert ad["fallback_model"] == "claude-opus-5-5-high"
     assert ad["fallback_models"] == [
         "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
         "gemini-4-neon-xhigh",
         "local-coder",
     ]
@@ -1268,6 +1277,8 @@ def test_3stage_protocol_profiles_and_session_resume(tmp_path):
     sd = PROFILE_SPECS["signoff_diff"]
     assert sd["fallback_models"] == [
         "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
+        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
         "gemini-4-hydrogen-xhigh",
         "local-coder",

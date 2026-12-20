@@ -561,7 +561,10 @@ def test_peer_dispatch_dry_run_displays_cooldown_and_size_guard(
     out = capsys.readouterr().out
     assert "[DRY-RUN] Size-Guard Dropped: qwen-local" in out
     assert "[DRY-RUN] Active Cooldowns: grok-4.7" in out
-    assert "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> gemini-4-carbon-high" in out
+    assert (
+        "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> apikeyfun-claude-opus-5-5 "
+        "-> copilot-gpt-4-1 -> gemini-4-carbon-high" in out
+    )
 
     # Explicit --model bypasses both filters and omits filter lines
     ret_exp = run_peer_dispatch_cli(
@@ -625,7 +628,10 @@ def test_peer_dispatch_dry_run_aligns_model_and_command_with_session_sticky(
     out = capsys.readouterr().out
     assert "[DRY-RUN] Model: claude-opus-5-5-high" in out
     assert "[DRY-RUN] Session-Sticky: claude-opus-5-5-high (resumed 77777777)" in out
-    assert "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> grok-4.7" in out
+    assert (
+        "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> grok-4.7 "
+        "-> apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1" in out
+    )
     assert "-m claude-opus-5-5-high" in out
 
     # Explicit --model still bypasses sticky and omits filter lines
@@ -669,6 +675,8 @@ def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_both))
     record_quota_cooldown("grok-4.7", "429 free-usage-exhausted")
     record_quota_cooldown("claude-opus-5-5-high", "stop_reason=refusal")
+    record_quota_cooldown("apikeyfun-claude-opus-5-5", "INSUFFICIENT_BALANCE")
+    record_quota_cooldown("copilot-gpt-4-1", "429 rate_limit")
 
     prompt = tmp_path / "prompt_tier3_sticky.md"
     envelope = PeerPromptEnvelope(
@@ -775,6 +783,7 @@ def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
     assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out
     assert (
         "[DRY-RUN] Effective Chain: grok-4.7 -> claude-opus-5-5-high -> "
+        "apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1 -> "
         "gemini-4-carbon-high -> gemini-4-hydrogen-xhigh" in out
     )
 

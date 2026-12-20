@@ -60,6 +60,56 @@ VERDICT_LATTICE_RANK: dict[VerdictType, int] = {
 DEFAULT_PRIMARY_AUDITOR_MODEL = "grok-4.7"  # ccba:allow-raw-model
 DEFAULT_FALLBACK_AUDITOR_MODEL = "claude-opus-5-5-high"  # ccba:allow-raw-model
 
+_NON_REASONING_MODEL_PREFIXES: tuple[str, ...] = (
+    "copilot-gpt-4-1",
+    "copilot-gpt-4o",
+    "copilot-gpt-4o-mini",
+    "gpt-4.1",
+    "gpt-4o",
+    "gpt-4o-mini",
+)  # ccba:allow-raw-model
+
+
+def is_copilot_model(model: str) -> bool:
+    """Return True when model routes through GitHub Copilot via LiteLLM."""
+    m = (model or "").strip().lower()
+    return m.startswith("copilot-") or m.startswith("github_copilot/")
+
+
+def is_non_reasoning_model(model: str) -> bool:
+    """Return True for explicit non-reasoning fallback models (exempt from degraded_reasoning)."""
+    m = (model or "").strip().lower()
+    if m.startswith("github_copilot/"):
+        m = m[len("github_copilot/") :]
+    return any(
+        m == p or m.startswith(f"{p}-") or m.startswith(f"{p}.")
+        for p in _NON_REASONING_MODEL_PREFIXES
+    )
+
+
+GUARDRAIL_DEFS: dict[str, tuple[str, bool, str]] = {
+    "COND-DEGRADED-REASONING": (
+        "High/xhigh reasoning profile returned 0 reasoning_tokens (silent reasoning degradation).",
+        True,
+        "telemetry",
+    ),
+    "COND-SAME-FAMILY-REVIEW": (
+        "Peer review executed on same-family Gemini fallback model after cross-family providers exhausted/failed.",
+        False,
+        "failover",
+    ),
+    "COND-UNEXPECTED-LOCAL-FALLBACK": (
+        "Gateway silently routed a local-disallowed profile to a local model.",
+        True,
+        "failover",
+    ),
+    "COND-NON-REASONING-FALLBACK": (
+        "Peer review executed on an explicit non-reasoning fallback model (e.g. copilot-gpt-4-1); reasoning_tokens=0 is expected.",
+        False,
+        "failover",
+    ),
+}
+
 TIER_DEFAULT_MODELS: dict[str, str] = {
     "local": "qwen-local",  # ccba:allow-raw-model
     "gateway": "gemini-4-neon-xhigh",  # ccba:allow-raw-model
@@ -237,6 +287,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
+            "copilot-gpt-4-1",
             "gemini-4-carbon-high",
             "qwen-local",
         ],  # ccba:allow-raw-model
@@ -294,6 +346,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
+            "copilot-gpt-4-1",
             "gemini-4-hydrogen-xhigh",
             "local-coder",
         ],  # ccba:allow-raw-model
@@ -312,6 +366,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
             "gemini-4-carbon-high",
             "qwen-local",
         ],  # ccba:allow-raw-model
@@ -330,6 +385,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
+            "copilot-gpt-4-1",
             "gemini-4-neon-xhigh",
             "local-coder",
         ],  # ccba:allow-raw-model
@@ -358,7 +415,11 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
     "deep_spec_audit": {
         "model": "grok-4.7",  # ccba:allow-raw-model
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
-        "fallback_models": ["claude-opus-5-5-high", "gemini-4-carbon-high"],  # ccba:allow-raw-model
+        "fallback_models": [
+            "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
+            "gemini-4-carbon-high",
+        ],  # ccba:allow-raw-model
         "max_turns": 25,
         "tools": ["read_file", "grep", "list_dir"],
         "disallowed_tools": list(READ_ONLY_DISALLOW_LIST),
@@ -375,6 +436,8 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
         "fallback_models": [
             "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
+            "copilot-gpt-4-1",
             "gemini-4-carbon-high",
             "gemini-4-hydrogen-xhigh",
             "local-coder",

@@ -547,9 +547,9 @@ def filter_cross_provider_claude_fork(
     from ._peer_failover import resolve_parent_session_model  # noqa: PLC0415
 
     parent_model = resolve_parent_session_model(eff_resume, session_root=session_root, cwd=cwd)
-    if not parent_model or parent_model.strip().lower().startswith("claude-"):
+    if not parent_model or "claude-" in parent_model.strip().lower():
         return list(candidates)
-    non_claude = [c for c in candidates if not c.strip().lower().startswith("claude-")]
+    non_claude = [c for c in candidates if "claude-" not in c.strip().lower()]
     if not non_claude or len(non_claude) == len(candidates):
         return list(candidates)
     if emit_log:
@@ -651,6 +651,7 @@ def warn_non_canonical_exchange_path(
 
 
 DEFAULT_LOCAL_FAILOVER_MAX_TURNS = 4
+DEFAULT_COPILOT_FAILOVER_MAX_TURNS = 4
 
 
 def apply_local_failover_turn_cap(
@@ -660,13 +661,21 @@ def apply_local_failover_turn_cap(
     is_fallback: bool,
     emit_log: bool = True,
 ) -> dict[str, Any]:
-    """Clamp max_turns on automatic failover to a local model with tools enabled."""
-    cap = _env_int("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", DEFAULT_LOCAL_FAILOVER_MAX_TURNS)
+    """Clamp max_turns on automatic failover to a local or copilot model with tools enabled."""
+    from ._peer_profiles import is_copilot_model  # noqa: PLC0415
+
+    if is_local_model(candidate):
+        cap = _env_int("CCBA_PEER_LOCAL_FAILOVER_MAX_TURNS", DEFAULT_LOCAL_FAILOVER_MAX_TURNS)
+        tag, kind = "[PEER-LOCAL-GUARD]", "local"
+    elif is_copilot_model(candidate):
+        cap = _env_int("CCBA_PEER_COPILOT_FAILOVER_MAX_TURNS", DEFAULT_COPILOT_FAILOVER_MAX_TURNS)
+        tag, kind = "[PEER-COPILOT-GUARD]", "copilot"
+    else:
+        return opts
     cur = opts.get("max_turns")
     if (
         cap <= 0
         or not is_fallback
-        or not is_local_model(candidate)
         or opts.get("is_synthesis_turn")
         or not opts.get("tools")
         or isinstance(cur, bool)
@@ -677,7 +686,7 @@ def apply_local_failover_turn_cap(
     if emit_log:
         from ._peer_progress import append_live_progress_line  # noqa: PLC0415
 
-        msg = f"[PEER-LOCAL-GUARD] Clamping max_turns {cur}->{cap} for local failover model={candidate}"
+        msg = f"{tag} Clamping max_turns {cur}->{cap} for {kind} failover model={candidate}"
         sys.stderr.write(f"{msg}\n")
         sys.stderr.flush()
         append_live_progress_line(msg)

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
+from ._door_evidence import is_unrecovered_retry_gap, resolve_wasted_usage_model
+
 DEFAULT_ERROR_SNIPPET_MAX_CHARS = 280
 DEFAULT_STDERR_SNIPPET_MAX_CHARS = 240
 DEFAULT_TERMINAL_COOLDOWN_ABORT_MIN_SECONDS = 60.0
@@ -238,7 +240,6 @@ def _extract_wasted_usage(tc: dict[str, Any], candidate: str) -> tuple[int, floa
     total = _safe_int(usage.get("totalTokens")) or (inp + outp)
     if total <= 0:
         return 0, 0.0
-    from ._door_evidence import resolve_wasted_usage_model
     from ._peer_telemetry import _compute_session_cost
 
     eff_model = resolve_wasted_usage_model(usage, candidate)
@@ -254,9 +255,6 @@ def _is_quota_update(evt: dict[str, Any], msg: str) -> bool:
         or evt.get("is_rate_limited") is True
         or bool(msg and _QUOTA_PATTERNS.search(msg))
     )
-
-
-from ._door_evidence import is_unrecovered_retry_gap
 
 
 def _signals_from_turn_completed(
@@ -596,6 +594,7 @@ _PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
     "[PEER-STICKY]",
     "[PEER-DEDUP]",
     "[PEER-LOCAL-GUARD]",
+    "[PEER-COPILOT-GUARD]",
     "[PEER-CROSS-PROVIDER-FORK]",
     "[PREFLIGHT-OVERWRITE-PARENT]",
     "[PREFLIGHT-ENVELOPE-ERROR]",
