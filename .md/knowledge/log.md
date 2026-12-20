@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [synthesize] | Đóng Vòng & Hồi Cứu Phiên 20/12/2026 — PA1 Dual-Ready Cross-Family Failover (`PR #1101` @ `50892fe1`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md](decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md), [index.md](index.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đóng vòng Decision Log PA1 sang `[COMPLETED — PR #1101 @ 50892fe1]` và lưu mục hồi cứu `## 108.` (`session_learnings.md` giữ nguyên `10,234/10,240 B`): ghi nhận `8/8` CI PASS, Post-Impl `code_review` `ccaca665` (`APPROVE`, Risk `2`, `0` blocking), `2/2` live smoke tests PASS (`copilot-gpt-4-1` `6.15s`/`$0.00`/`is_local_only_review: False`; `apikeyfun-claude-opus-5-5` fail-fast `2s`/`0` hop `local-coder`), và 4 bài học thực chiến (`extra_headers` trên `[model_providers.ai-gateway]`, trần `< 650` LOC `_peer_failover_signals.py`, kiểm `Tradeoff Card` `<= 30` dòng hunk trước khi tạo PR, không copy diff uncommitted mù từ `main` sang worktree). `0` `SKILL.md` cần sửa.
+
 ## [2026-12-20] [adr] | Chốt Thiết Kế `/ccba-grilling` (`Q1`–`Q4`) — PA1 Cross-Family Failover (`apikeyfun-peer-claude-opus` & `copilot-gpt-4-1`) Qua LiteLLM `:8090`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md](decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

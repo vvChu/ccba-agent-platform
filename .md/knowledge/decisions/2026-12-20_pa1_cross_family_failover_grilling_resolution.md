@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q4`) — PA1 Cross-Family Failover Qua LiteLLM `:8090` & Grok CLI
 
 > **Ngày chốt:** 2026-12-20  
-> **Trạng thái:** `[AWAITING_PROCEED — Peer Plan Audit APPROVE_PLAN (0 blocking, qwen-local-primary [LOCAL])]`  
+> **Trạng thái:** `[COMPLETED — PR #1101 @ 50892fe1 (8/8 CI PASS, Post-Impl APPROVE, 2/2 Live Smoke Tests PASS)]`  
 > **Cổng bàn giao:** `ONE_WAY_DOOR` (`5` tệp nguồn `ccba-harness` + `6` tệp unit tests + cấu hình host `~/.grok/config.toml` / `~/.hermes/.env`; **0** sửa `dgx-spark-toolkit` / `ai-gateway`)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - Query (`--in peer_prompt --out peer_verdict`): `MATCH` → `peer_dispatch.v1` (`ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli`)
@@ -133,9 +133,23 @@ Sau đợt hardening Peer Review trước đó (`PR #1097` @ `c8598b14`, `PR #10
 
 ## 5. Lịch Sử Điều Chỉnh Hậu Phiên `225bd036` (`PR #1100` & `PR #428`/`#429`)
 
-Trạng thái hiện tại: **`[AWAITING_PROCEED]`** — chưa chỉnh sửa mã nguồn sản xuất hay cấu hình host. Bốn điều chỉnh đã được tích hợp sau khi đối soát Hub `main @ 36833cb3` (`PR #1100`) và `dgx-spark-toolkit` `master @ d800a4a` (`PR #428`, `PR #429`):
+Trạng thái hiện tại: **`[COMPLETED — PR #1101 @ 50892fe1]`**. Bốn điều chỉnh đã được tích hợp sau khi đối soát Hub `main @ 36833cb3` (`PR #1100`) và `dgx-spark-toolkit` `master @ d800a4a` (`PR #428`, `PR #429`):
 
 1. **Dùng thẳng `apikeyfun-claude-opus-5-5` + `X-No-Local-Fallback: "true"` (`~/.grok/config.toml`):** Cắt bỏ tạo alias `apikeyfun-peer-claude-opus`, bỏ sửa `litellm_config.yaml` / PR `dgx-spark-toolkit` / restart `ai-gateway`, đồng thời chặn silent local fallback cho cả APIKEY.FAN lẫn 3 model `gemini-4-*`.
 2. **Bảo toàn trần `< 650` LOC của [_peer_failover_signals.py](../../../packages/ccba-harness/src/ccba_harness/_peer_failover_signals.py) (`648/650` → `~645/650`):** Bỏ sửa `_QUOTA_PATTERNS` (regex `#L33` đã khớp sẵn `INSUFFICIENT_BALANCE`, chỉ giữ test hồi quy) và đưa `from ._door_evidence import is_unrecovered_retry_gap, resolve_wasted_usage_model` lên đầu tệp trước khi thêm `"[PEER-COPILOT-GUARD]"`.
 3. **Bổ sung 3 tệp test assertions `Effective Chain` / `fallback_models`:** Ngoài `test_peer.py`, cập nhật đồng bộ `test_peer_failover.py`, `test_peer_co_review.py`, `test_peer_dispatch_cli.py` và đưa cả `6` tệp vào lệnh `pytest` kiểm chứng.
 4. **Ràng buộc `no_tools` coverage guard của `PR #1100` khi smoke-test:** Chạy `audit_direct --model copilot-gpt-4-1` trên working tree sạch hoặc nhúng đủ tệp sản xuất bị sửa vào prompt body; xác nhận thêm `is_local_only_review() == False`, `resolve_wasted_usage_model()` tính `$0.00`, và Grok CLI gửi `extra_headers` `X-No-Local-Fallback: true` thực tế.
+
+---
+
+## 6. Kết Quả Triển Khai & Nghiệm Thu Live (`PR #1101` @ `50892fe1`)
+
+- **Merge & CI:** Squash-merged `PR #1101` lúc `2026-12-20T08:33:49Z` (`50892fe1e5c799b8135d4247a665ee9ca70db784`); **`8/8` CI checks PASS** (`Python 3.10/3.11/3.12`, `Deterministic Parity`, `Lint Markdown`, `Documentation Check`, `Security & Privacy Scan`, `PR Danger Triage & Verifier Gate` kèm `## Tradeoff Card (ADR-0067)` hợp lệ).
+- **Kiểm định cục bộ:** `pytest` (7 tệp peer/door) **`200 passed in 3.66s`**; `verify-patch --preset ci` **`7/7 PASS`** (`21.8s`); `validate_docs.py --changed` exit `0`; `test_wiki_health_linter.py` **`9 passed`**; ngân sách LOC đạt chuẩn (`_peer_failover_signals.py: 647/650`, `peer.py: 633/650`, `door_policy.py: 795/800`, `_peer_telemetry.py: 786/800`, `telemetry.py: 767/800`, `_peer_refusal_guard.py: 693/800`, `_peer_profiles.py: 485/800`).
+- **Post-Impl `code_review` (`ADR-0067`):** `ccaca665-8252-4562-bbfe-b9f1a92b1edf` (`local-coder [FALLBACK] [LOCAL]`) $\to$ **`APPROVE`**, Risk `2`, `0` blocking, `0` advisory; đã đối soát `§20.3` phản biện 1 nhận định prose nhỏ (`m == p` không thừa vì các nhánh còn lại kiểm tra hậu tố `-` / `.`). Log `ai-gateway` cùng lượt xác nhận `gemini-4-hydrogen-xhigh` lỗi `503`/`429` (`08:19:49`–`08:19:55` UTC) với **`0` hop sang `local-coder`**; gọi thẳng `local-coder` ngay sau đó (`08:20:07` UTC) trả **`200 OK`**.
+- **Cấu hình host đã áp dụng (`0` sửa `dgx-spark-toolkit` / `ai-gateway`):**
+  - `~/.grok/config.toml`: thêm `extra_headers = { "X-No-Local-Fallback" = "true" }` tại `[model_providers.ai-gateway]`, thêm `[model.apikeyfun-claude-opus-5-5]` và `[model.copilot-gpt-4-1]`.
+  - `~/.hermes/.env`: gỡ dòng `OPENAI_API_KEY` trùng SHA-256 (`07cffd0bd76f`) với `LITELLM_API_KEY`.
+- **2 Live Smoke Tests trên `main @ 50892fe1`:**
+  1. `copilot-gpt-4-1` (`audit_direct`, `force: true`, session `3af93e51`): **`APPROVE`**, Risk `1`, `6.15s` (`4s` model turn), `cost_usd: 0.0`, `reasoning_tokens: 0`, `degraded_reasoning: False`, `conditions: {'COND-NON-REASONING-FALLBACK': False}`, `is_local_only_review: False`.
+  2. `apikeyfun-claude-opus-5-5` (`audit_direct`, `force: true`, session `40957930`): fail-fast **`2s`** (`QUOTA_EXHAUSTED`, `403 INSUFFICIENT_BALANCE`), log `ai-gateway` xác nhận **`0` hop sang `local-coder`**, `local-coder` không bị cooldown.
