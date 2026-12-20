@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-20] [synthesize] | Phát Hành & Đóng Vòng Peer Review Local (`local-coder`) — Hub `PR #1103` (`b769417f`) & `dgx-spark-toolkit` `PR #432` (`e68c41e`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [decisions/2026-12-20_local_coder_peer_review_grilling_resolution.md](decisions/2026-12-20_local_coder_peer_review_grilling_resolution.md), [index.md](index.md), [log.md](log.md), [reports/walkthrough.md](reports/walkthrough.md)
+- **Summary**: Hoàn tất release trọn gói `/ccba-grilling` (`Q1`–`Q4`): Hub [PR #1103](https://github.com/vvChu/ccba-agent-platform/pull/1103) (`b769417f`, `8/8` CI PASS, TRIHT Cổng 0.1/0.2/0.3 `12/12` targets PASS, `root-tests`: `688 passed`) hợp nhất fallback local về `local-coder` + `is_local=True` anti-duplicate-read & `Verbatim Evidence Lock`; `dgx-spark-toolkit` [PR #432](https://github.com/vvChu/dgx-spark-toolkit/pull/432) (`e68c41e`, `6/6` CI PASS, `64 passed`, live `ai-gateway` `healthy`) hạ `local-coder` `temperature: 0.2`, `top_p: 0.85`, `thinking_token_budget: 6144` (giữ `qwen-local-primary` ở `0.6`/`8192` và `~/.grok/config.toml` `context_window = 65536`). A/B Replay xác nhận: Ca A `310.6s → 275.6s` (`0` duplicate reads, `1` turn, `-43.7%` input tok, `3.3×` reasoning tok); Ca B `121.3s → 31.2s` (`3.9×`, giữ recall `blk=1` `COND-2`).
+
 ## [2026-12-20] [synthesize] | Đóng Vòng & Hồi Cứu Phiên 20/12/2026 — PA1 Dual-Ready Cross-Family Failover (`PR #1101` @ `50892fe1`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md](decisions/2026-12-20_pa1_cross_family_failover_grilling_resolution.md), [index.md](index.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
