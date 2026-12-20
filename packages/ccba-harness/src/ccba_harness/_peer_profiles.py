@@ -187,6 +187,22 @@ BOUNDED_TOOL_BUDGET_PROMPT: str = (
     "items containing id, description, and blocking."
 )
 
+NO_TOOLS_SYSTEM_NOTICE: str = (
+    "All tools (including local read_file, grep, list_dir, and bash) are disabled in this run; "
+    "rely strictly on the code excerpts and context supplied in the prompt, do NOT output a "
+    "preamble stating that you will read files, and do NOT emit a JSON list of files to inspect. "
+    "Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric constants/rates, "
+    "and code expressions observed verbatim in the prompt; mark anything unread as 'unverified' "
+    "instead of guessing from memory."
+)
+
+
+def adapt_system_prompt_for_no_tools(sys_prompt: str | None) -> str | None:
+    """Replace tool-budget guidance with no-tools + verbatim lock when tools are disabled."""
+    if not sys_prompt or BOUNDED_TOOL_BUDGET_PROMPT not in sys_prompt:
+        return sys_prompt
+    return sys_prompt.replace(BOUNDED_TOOL_BUDGET_PROMPT, NO_TOOLS_SYSTEM_NOTICE)
+
 
 def inject_turn_budget_guidance(
     prompt_text: str,
@@ -419,10 +435,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "Double-quote YAML string values containing ': ' or backslashes. "
             + _FOUR_DEFECT_CLASSES_PROMPT
             + "For any unfixed Class 1-3 defect in the supplied code/diff, you MUST set blocking: true regardless of fix length (1-3 lines included); "
-            "use blocking: false only for style or optional hardening. "
-            "All tools (including local read_file, grep, list_dir, and bash) are disabled in this profile; "
-            "rely strictly on the code excerpts and context supplied in the prompt and do NOT output a preamble "
-            "stating that you will read files."
+            "use blocking: false only for style or optional hardening. " + NO_TOOLS_SYSTEM_NOTICE
         ),
         "timeout": 240.0,
     },

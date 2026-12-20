@@ -1193,3 +1193,63 @@ def test_local_peer_anti_duplicate_and_verbatim_guidance(
         ("prompt_local_guard.md", False),
         ("prompt_local_guard.md", True),
     ]
+
+
+def test_no_tools_adapts_system_prompt_and_preserves_resume_kv_cache() -> None:
+    """Swap BOUNDED_TOOL_BUDGET_PROMPT on fresh --no-tools runs while keeping --resume KV-cache."""
+    from ccba_harness._peer_profiles import (
+        AUDIT_BASE_SYSTEM_PROMPT,
+        BOUNDED_TOOL_BUDGET_PROMPT,
+        NO_TOOLS_SYSTEM_NOTICE,
+        PROFILE_SPECS,
+    )
+    from ccba_harness._peer_watchdog import _resolve_grok_profile_options
+
+    fresh_plan = _resolve_grok_profile_options(
+        PROFILE_SPECS["audit_plan"],
+        None,
+        None,
+        None,
+        True,
+        None,
+        None,
+        effective_profile="audit_plan",
+    )
+    sys_plan = str(fresh_plan["system_prompt"])
+    assert BOUNDED_TOOL_BUDGET_PROMPT not in sys_plan
+    assert "You have read-only tools" not in sys_plan
+    assert NO_TOOLS_SYSTEM_NOTICE in sys_plan
+    assert "Verbatim Evidence Lock" in sys_plan
+    assert "APPROVE_PLAN" in sys_plan
+
+    fresh_cr = _resolve_grok_profile_options(
+        PROFILE_SPECS["code_review"],
+        None,
+        None,
+        None,
+        True,
+        None,
+        None,
+        effective_profile="code_review",
+    )
+    sys_cr = str(fresh_cr["system_prompt"])
+    assert BOUNDED_TOOL_BUDGET_PROMPT not in sys_cr
+    assert NO_TOOLS_SYSTEM_NOTICE in sys_cr
+    assert "ANY unfixed Class 1-3 defect" in sys_cr
+
+    resumed_plan = _resolve_grok_profile_options(
+        PROFILE_SPECS["audit_plan"],
+        None,
+        None,
+        None,
+        True,
+        "sid-parent-001",
+        None,
+        effective_profile="audit_plan",
+    )
+    assert resumed_plan["system_prompt"] == AUDIT_BASE_SYSTEM_PROMPT
+
+    ad_prompt = str(PROFILE_SPECS["audit_direct"]["system_prompt"])
+    assert BOUNDED_TOOL_BUDGET_PROMPT not in ad_prompt
+    assert NO_TOOLS_SYSTEM_NOTICE in ad_prompt
+    assert "Verbatim Evidence Lock" in ad_prompt

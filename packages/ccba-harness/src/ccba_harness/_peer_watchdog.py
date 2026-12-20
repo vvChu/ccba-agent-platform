@@ -34,6 +34,7 @@ from ._peer_profiles import (
     PeerExecutionProfile,
     RequestType,
     VerdictType,
+    adapt_system_prompt_for_no_tools,
     inject_turn_budget_guidance,
 )
 from ._peer_progress import (  # noqa: F401
@@ -539,7 +540,8 @@ def _resolve_profile_tool_policy(
     tools, disallowed, deny = spec.get("tools"), spec.get("disallowed_tools"), spec.get("deny")
     sys_prompt = spec.get("system_prompt")
     if no_tools:
-        return None, list(NO_TOOLS_DISALLOW_LIST), ["*"], sys_prompt
+        eff_sys = sys_prompt if eff_resume else adapt_system_prompt_for_no_tools(sys_prompt)
+        return None, list(NO_TOOLS_DISALLOW_LIST), ["*"], eff_sys
     if eff_resume and tools is None and deny == ["*"]:
         return (
             ["read_file", "grep", "list_dir"],
