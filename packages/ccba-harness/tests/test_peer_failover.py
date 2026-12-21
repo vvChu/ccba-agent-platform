@@ -1960,7 +1960,7 @@ def test_local_resume_context_guard_filters_large_parent_sessions(
         session_root=sess_root,
     ) == ["grok-4.7", "gemini-4-carbon-high"]
 
-    # Multi-call parent turn: 914270 // 8 + 4973 = 119256 > 18000 -> drops local
+    # Multi-call parent turn: 914270 // 8 + 4973 = 119256 > 56000 -> drops local
     sid_multi = "11111111-aaaa-bbbb-cccc-000000000002"
     _write_usage_payload(
         sid_multi, {"turns": [{"inputTokens": 914270, "outputTokens": 4973, "modelCalls": 8}]}
@@ -1974,7 +1974,34 @@ def test_local_resume_context_guard_filters_large_parent_sessions(
         session_root=sess_root,
     ) == ["grok-4.7", "gemini-4-carbon-high"]
 
-    # Small parent session (2500 <= 18000), missing usage.json, explicit model, all-local, and disabled=0
+    # Boundary checks: Ca A (30875 <= 56000) and exact 56000 keep local; 56001 drops local
+    for sid_b, inp_b, out_b, exp_est, exp_cands in (
+        ("11111111-aaaa-bbbb-cccc-000000000010", 26211, 4664, 30875, cands),
+        ("11111111-aaaa-bbbb-cccc-000000000011", 50000, 6000, 56000, cands),
+        (
+            "11111111-aaaa-bbbb-cccc-000000000012",
+            50001,
+            6000,
+            56001,
+            ["grok-4.7", "gemini-4-carbon-high"],
+        ),
+    ):
+        _write_usage_payload(
+            sid_b, {"turns": [{"inputTokens": inp_b, "outputTokens": out_b, "modelCalls": 1}]}
+        )
+        assert estimate_parent_session_context_tokens(sid_b, session_root=sess_root) == exp_est
+        assert (
+            _apply_local_size_guard(
+                cands,
+                prompt_bytes=100,
+                explicit_model=False,
+                resume_session_id=sid_b,
+                session_root=sess_root,
+            )
+            == exp_cands
+        )
+
+    # Small parent session (2500 <= 56000), missing usage.json, explicit model, all-local, and disabled=0
     sid_small = "11111111-aaaa-bbbb-cccc-000000000003"
     _write_usage_payload(
         sid_small, {"turns": [{"inputTokens": 2000, "outputTokens": 500, "modelCalls": 1}]}

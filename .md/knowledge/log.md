@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-21] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `audit_plan` — Nâng Cấp Chọn Lọc Consumer Tầng Trên (`local-coder` / `128K`) (`READY FOR PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `ccba-peer`)
+- **Affected Files**: [decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md](decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất nghiên cứu Double-Pass, `/ccba-grilling` (`Q1`–`Q3`) và Pre-Impl `audit_plan` (`grok-4.7-build`, `58bbbb83-1ef0-410a-ba0d-c2d0a875b611`, `APPROVE_WITH_CONDITIONS`, `Risk: 2`, `0` blocking, `4` advisory đã đối soát `file:line` theo §20.3): tách `2` micro-PR (`PR-A` `dgx-spark-toolkit`: `antigravity-bridge` `128000/88000` giữ `v2.0.0` + đồng bộ `_chatops_agy_bridge.py` catalog `CHATOPS-CATALOG-96000`, `LOCAL_MAX_INPUT_TOKENS 24000 → 40000`, drift `CLIENT_INTEGRATION_GUIDE.md`/`ARCHITECTURE.md`/Spoke learnings; `PR-B` Hub: `DEFAULT_LOCAL_RESUME_MAX_TOKENS 18_000 → 56_000`, drift `PEER_HANDSHAKE.md`/`execution_coordination_guardrails.md`/`session_learnings.md`; loại `rag-service`, `ccba-ai`, `mdconverter`, `local-instruct`). Dừng chờ `proceed` (chưa sửa mã nguồn/cấu hình sống).
+
 ## [2026-12-21] [synthesize] | Nâng Cấp `ccba-vllm-manager` (`v1.1.0 → v1.2.0`) & Hoàn Tất Retrospective Phiên `109`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective` + `/ccba-grilling` `Q1`–`Q2`)
 - **Affected Files**: `../../.agents/skills/ccba-vllm-manager/SKILL.md`, `../../.agents/skills/platform-loader/catalog.yaml`, `../../docs/skills/ccba-vllm-manager.md`, [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
