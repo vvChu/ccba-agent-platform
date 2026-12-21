@@ -733,7 +733,7 @@ def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
 def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Verify signoff_diff --resume --dry-run drops local-coder when parent session exceeds 18K tokens."""
+    """Verify signoff_diff --resume --dry-run drops local-coder when parent session exceeds 56K tokens."""
     import json
 
     sess_root = tmp_path / "sessions"

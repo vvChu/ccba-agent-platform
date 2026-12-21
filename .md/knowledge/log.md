@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-21] [synthesize] | Đóng Vòng Nâng Cấp Chọn Lọc Consumer Tầng Trên (`PR #442`, `PR #1112`, `PR #443`, Mirror `v2.0.1`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`PR-F2` closeout)
+- **Affected Files**: [decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md](decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `../../packages/ccba-harness/tests/test_peer_failover.py`, `../../packages/ccba-harness/tests/test_peer_dispatch_cli.py`
+- **Summary**: Hoàn tất toàn bộ chuỗi nâng cấp & dọn follow-up: `dgx-spark-toolkit` [PR #442](https://github.com/vvChu/dgx-spark-toolkit/pull/442) (`848638fa`, `6/6` CI, `ai-gateway` healthy `40000/102000/131072`, `antigravity-bridge` `SIGHUP` live), Hub [PR #1112](https://github.com/vvChu/ccba-agent-platform/pull/1112) (`93bb3129`, `8/8` CI, `56K` resume guard live dry-run PASS), `dgx-spark-toolkit` [PR #443](https://github.com/vvChu/dgx-spark-toolkit/pull/443) (`7895354`, `6/6` CI, `AGY_BRIDGE_CATALOG` parity + `copy.deepcopy()` + `README.md:72,103,168` + `v2.0.1`), phát hành mirror `vvChu/antigravity-model-bridge` **`v2.0.1`** (`583d976`, `sha256: d74b8cbcf49fd90a0418ecdeac95e76550a43ee3eaf91423490f0e35156b4d4b`), và sửa `2` docstring `"18K → 56K"` trong Hub tests.
+
 ## [2026-12-21] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `audit_plan` — Nâng Cấp Chọn Lọc Consumer Tầng Trên (`local-coder` / `128K`) (`READY FOR PROCEED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `ccba-peer`)
 - **Affected Files**: [decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md](decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

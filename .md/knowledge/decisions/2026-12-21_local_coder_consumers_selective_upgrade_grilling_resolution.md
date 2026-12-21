@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q3`) — Nâng Cấp Chọn Lọc Consumer Tầng Trên Hậu `128K + MTP k=2 + FLASHINFER + FP8`
 
 > **Ngày chốt:** 2026-12-21  
-> **Trạng thái:** `[READY FOR PROCEED — Pre-Impl audit_plan APPROVED_WITH_CONDITIONS (0 blocking, 4 advisory triaged)]`  
+> **Trạng thái:** `[COMPLETED — dgx-spark-toolkit PR #442 @ 848638fa + PR #443 @ 7895354 (mirror v2.0.1) + Hub PR #1112 @ 93bb3129]`  
 > **Cổng bàn giao:** Tách `2` micro-PR độc lập theo `ADR-0067` (`PR-A` trên `dgx-spark-toolkit` `PRIVATE` là `ONE_WAY_DOOR`, bắt buộc Post-Impl `code_review` + `Tradeoff Card`; `PR-B` trên Hub `ccba-agent-platform`).  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`  
 > - Query (`--in peer_prompt --out peer_verdict --json`): `MATCH` → `peer_dispatch.v1` (`ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli`)
@@ -64,4 +64,18 @@
 | `FALLBACK-40K-KV` | `advisory` | `[ADOPT_ADAPTED]` | Xác nhận `custom_callbacks.py:1363-1369` cho headroom `84,272` tại `40,000` (`local-coder` `16384`, `local-instruct` `4096` không bị kẹp). Ghi nhận `docker-compose.yml:571` (`--max-num-seqs 64 × 40K = 2.56M > 2.26M`) giới hạn ở `~56` request `40K` đồng thời — chấp nhận vận hành, không đụng `docker-compose.yml`. Áp dụng ghi chú boundary test trên `content`/`input` không kèm `tools` wrapper (`custom_callbacks.py:274-298,1419`). |
 | `PRB-AVG-AND-DIRECT` | `advisory` | `[ADOPT_AS_IS]` | `_peer_failover.py:470-482` tính trung bình lượt cuối nên `56,000 + max delta 22,241 = 78,241` chạm sát `78.2K`. Giữ nguyên điều phối `local-coder` đi đường direct (`102K`, không qua fallback hop `40K`) và ghi rõ trong `PEER_HANDSHAKE.md:67` & `execution_coordination_guardrails.md:141`. |
 
-> **Trạng thái cổng:** `0` blocking — sẵn sàng chuyển sang triển khai sau khi người dùng xác nhận **`proceed`**. Không sửa mã nguồn/cấu hình/restart service nào trong phiên Grilling này.
+> **Trạng thái cổng:** `0` blocking — đã hoàn tất triển khai, CI xanh, merge và rollout live (xem Mục `5` bên dưới).
+
+---
+
+## 5. Kết Quả Triển Khai, Rollout Live & Đóng Vòng Advisory Follow-Up
+
+| PR / Release | Repo & SHA | Kiểm định & CI | Post-Impl Review (`grok-4.7-build`) | Rollout / Release Live |
+| :--- | :--- | :--- | :--- | :--- |
+| **PR #442** | `vvChu/dgx-spark-toolkit` @ `848638fa` | `pytest` `133 passed`, `pack:team` `29` files (`findings: []`), **`6/6` CI PASS** | `58eb2592` (`APPROVE_WITH_CONDITIONS`, `0` blk, `2` adv); `door-triage` `valid: true` | `ai-gateway` recreated (`Status=healthy`, **`40000 102000 131072`**); `antigravity-bridge` `SIGHUP` hot-reload (`models=12`). |
+| **PR #1112** | `vvChu/ccba-agent-platform` @ `93bb3129` | `pytest` `59 passed`, `verify-patch --preset ci` `7/7`, **`8/8` CI PASS** | `50b6aa46` (`APPROVE_WITH_CONDITIONS`, `0` blk, `2` adv) | Live dry-run `peer-dispatch --dry-run --profile signoff_diff --resume 9897d0ff`: giữ **`local-coder`** trong `Fallback Chain`. |
+| **PR #443** *(Follow-Up)* | `vvChu/dgx-spark-toolkit` @ `7895354` | `pytest` `133 passed` (kèm parity `AGY_BRIDGE_CATALOG == config.json`), `node` `15/15`, **`6/6` CI PASS** | `91a2f683` (`APPROVE_WITH_CONDITIONS`, `0` blk, `3` adv); `door-triage` `valid: true` | Đồng bộ `local-coder` (`5` cờ) + `claude-sonnet-5-5` (`high`) + `copy.deepcopy()`, `README.md:72,103,168`, bump `v2.0.1`. |
+| **Mirror `v2.0.1`** | `vvChu/antigravity-model-bridge` @ `583d976` | `publish:team` (`validated: true`, `29` files, `329,449 B`) | — | Tag `v2.0.1` (`sha256: d74b8cbcf49fd90a0418ecdeac95e76550a43ee3eaf91423490f0e35156b4d4b`), kèm `SHA256SUMS.txt`. |
+
+- **PR-F2 (Hub closeout):** sửa `2` docstring `"18K → 56K"` (`test_peer_failover.py:1922`, `test_peer_dispatch_cli.py:736`) và đóng trạng thái biên bản tại `index.md` / `log.md`.
+- **Ghi chú advisory nhỏ không chặn từ `91a2f683` (tùy chọn về sau):** `COND-CATALOG-ONEWAY` (7 model mở rộng trong `config.json` ngoài 5 mục ChatOps), `COND-DEEPCOPY-REGRESSION` (test mutate nested `effortSampling` rồi re-enable `local-coder`), và `COND-README-CONTAINER-NAME` (`dgx-vllm-qwen36b-35b` vs `qwen36b`).
