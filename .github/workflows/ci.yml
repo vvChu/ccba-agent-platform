@@ -47,8 +47,8 @@ jobs:
       - name: Install packages and dev tools
         run: |
           uv pip install --system \
-            ruff mypy pytest pytest-cov pytest-timeout pytest-xdist pyyaml requests pydantic pydantic-settings psutil \
-            -e "packages/ccba-harness" \
+            ruff mypy pytest pytest-cov pytest-timeout pytest-xdist hypothesis pyyaml requests pydantic pydantic-settings psutil \
+            -e "packages/ccba-harness[dev]" \
             -e "packages/ccba-diagram[dev]" \
             -e "packages/ccba-pdf-prep[dev]" \
             -e "packages/ccba-ai[dev]" \
@@ -102,8 +102,8 @@ jobs:
       - name: Install packages and dev tools
         run: |
           uv pip install --system \
-            ruff mypy pytest pytest-cov pytest-timeout pyyaml requests pydantic pydantic-settings psutil \
-            -e "packages/ccba-harness" \
+            ruff mypy pytest pytest-cov pytest-timeout hypothesis pyyaml requests pydantic pydantic-settings psutil \
+            -e "packages/ccba-harness[dev]" \
             -e "packages/ccba-diagram[dev]" \
             -e "packages/ccba-pdf-prep[dev]" \
             -e "packages/ccba-ai[dev]" \

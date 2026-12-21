@@ -11,6 +11,11 @@ dependencies = [
     "pyyaml",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "hypothesis>=6.100.0",
+]
+
 [project.scripts]
 ccba-harness = "ccba_harness.cli:main"
 
