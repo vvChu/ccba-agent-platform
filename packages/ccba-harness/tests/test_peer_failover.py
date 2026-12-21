@@ -1919,7 +1919,7 @@ def test_resolve_cooldown_ttl_gateway_wait_parsing(monkeypatch: pytest.MonkeyPat
 def test_local_resume_context_guard_filters_large_parent_sessions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify --resume drops local-* when parent session context exceeds 18K token limit."""
+    """Verify --resume drops local-* when parent session context exceeds 56K token limit."""
     from ccba_harness._peer_failover import (
         _apply_local_size_guard,
         estimate_parent_session_context_tokens,
