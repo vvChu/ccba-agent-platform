@@ -3,7 +3,7 @@
 > **Ngày chốt:** `2026-12-20`  
 > **Baseline:** `main @ 920000b0`  
 > **Biên lai ADR-0061:** `.venv/bin/python scripts/ccba_platform_cli.py find-seam --in markdown --out json --json` $\rightarrow$ `status: "NO_MATCH"`, `count: 0`, `index_sha256: "4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af"` (thay đổi nội bộ `packages/ccba-harness`).  
-> **Trạng thái:** `AWAITING_PROCEED` (Pre-Impl Plan Audit **`APPROVE`**, Risk `2`, `0` blocking, `2` advisory đã đối soát `file:line` — **chưa chỉnh sửa mã nguồn sản xuất**, chờ người dùng xác nhận `proceed`).  
+> **Trạng thái:** `[COMPLETED — PR #1100 @ 36833cb3]` (đã hợp nhất vào `main` ngày `2026-12-20`, `15` files, `+597/-19`, đầy đủ 4 hạng mục `#2`–`#5` và bộ test hồi quy).  
 > **Báo cáo Peer Audit (`ADR-0067`):** `audit_direct` (`qwen-local-primary`, `no_tools: true`, `session_id: af4619c9-c1ab-4483-9099-934f23c53614`, `100.4s`, `16,120` tok, `\$0.0000`, `degraded_reasoning: false`) — biên bản `.md/peer_exchange/grok_plan_peer_no_tools_local_eof_hardening.md`. *(Ghi chú minh bạch: lượt chạy chuỗi mặc định 4 tầng `task-193` trước đó fail-fast trên `grok-4.7` `402` [2s], `claude-opus-5-5-high` `503` [1s], và `gemini-4-carbon-high` `429` [21s]; khi triển khai xong vẫn bắt buộc qua Post-Impl `code_review` phiên mới trước khi merge PR.)*  
 > **Sự cố nguồn:** Phiên `44b0d144-0bcc-491d-9a48-5693ee7edee4` (refactor Antigravity Bridge v2 & Team Plugin trên `dgx-spark-toolkit` — PR `#424`, `#426`, `#427`).
 
