@@ -44,8 +44,8 @@ jobs:
         run: |
           pip install uv
           uv pip install --system \
-            ruff mypy pytest pytest-cov pytest-timeout pyyaml requests pydantic pydantic-settings psutil \
-            -e "packages/ccba-harness" \
+            ruff mypy pytest pytest-cov pytest-timeout hypothesis pyyaml requests pydantic pydantic-settings psutil \
+            -e "packages/ccba-harness[dev]" \
             -e "packages/ccba-diagram[dev]" \
             -e "packages/ccba-maskara[dev]" \
             -e "packages/ccba-qc-core" \
