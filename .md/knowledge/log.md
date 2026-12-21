@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-21] [synthesize] | Nâng Cấp `ccba-vllm-manager` (`v1.1.0 → v1.2.0`) & Hoàn Tất Retrospective Phiên `109`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective` + `/ccba-grilling` `Q1`–`Q2`)
+- **Affected Files**: `../../.agents/skills/ccba-vllm-manager/SKILL.md`, `../../.agents/skills/platform-loader/catalog.yaml`, `../../docs/skills/ccba-vllm-manager.md`, [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Nâng cấp `ccba-vllm-manager/SKILL.md` `v1.1.0 → v1.2.0` (`Q1=A` giữ gọn 1 tệp, bỏ boilerplate Level 3 giả; `Q2=A` đồng bộ sang Spoke `dgx-spark-toolkit`) đồng bộ thực tế `vLLM 0.26.0` (`MTP k=2`, `FLASHINFER + fp8`, `131,072`, `0.55`, pin `@sha256`, `C2 + bud=4608`, `NO_PROXY`, Prometheus metrics sống, `Xid 154` guard & rollback nóng 2 biến env), qua Recompilation Gate (`compile_catalog.py`, `compile_skills_docs.py --write`) và cập nhật telemetry đầy đủ cho Phiên `109` (`840` steps, `265` turns, `56.5M` tok, `~\$71.17`).
+
 ## [2026-12-21] [synthesize] | Đóng Trạng Thái `PR #1100` & Lưu Trữ Hồi Cứu Phiên `109` (`qwen36b` `PR #439` & `PR #440`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md](decisions/2026-12-20_peer_no_tools_coverage_local_transparency_and_eof_yaml_grilling_resolution.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [index.md](index.md), [log.md](log.md)

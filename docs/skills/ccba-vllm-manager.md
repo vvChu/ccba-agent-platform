@@ -1,6 +1,6 @@
 # ccba-vllm-manager
 
-> **Mô tả ngắn**: Quản trị mô hình vLLM trên DGX Spark Blackwell GB10, tối ưu hóa AOT Inductor cache, và cấu hình phân tách reasoning/tool parsers.
+> **Mô tả ngắn**: Quản trị mô hình vLLM trên DGX Spark Blackwell GB10, tối ưu hóa AOT Inductor cache, MTP, FlashInfer FP8 KV-cache và phân tách reasoning/tool parsers.
 
 ---
 
@@ -30,7 +30,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py" --spoke . --sync-item ccba-vllm-ma
 ## 2. Mục Đích & Rào Chắn Bất Biến (Defining Constraints)
 
 ### Mục Đích Hoạt Động
-Quản trị mô hình vLLM trên DGX Spark Blackwell GB10, tối ưu hóa AOT Inductor cache, và cấu hình phân tách reasoning/tool parsers.
+Quản trị mô hình vLLM trên DGX Spark Blackwell GB10, tối ưu hóa AOT Inductor cache, MTP, FlashInfer FP8 KV-cache và phân tách reasoning/tool parsers.
 
 Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mực cho AI Agent và kỹ sư, đảm bảo tính tất định và khả năng tái lập trong toàn bộ vòng đời dự án.
 

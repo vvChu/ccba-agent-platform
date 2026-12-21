@@ -1418,7 +1418,7 @@ skills:
 - name: ccba-vllm-manager
   bundle: _software
   description: Quản trị mô hình vLLM trên DGX Spark Blackwell GB10, tối ưu hóa AOT
-    Inductor cache, và cấu hình phân tách reasoning/tool parsers.
+    Inductor cache, MTP, FlashInfer FP8 KV-cache và phân tách reasoning/tool parsers.
   triggers:
   - vllm
   - qwen
