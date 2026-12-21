@@ -4,6 +4,21 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-21] [synthesize] | Hoàn Tất Wave 2 Grok SDLC Hardening (`PR #1115 @ 5bd8982b`, `PR #1116 @ d05df546`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [decisions/2026-12-21_wave2_grok_sdlc_pbt_and_rule_diet_grilling_resolution.md](decisions/2026-12-21_wave2_grok_sdlc_pbt_and_rule_diet_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất và squash-merge cả 2 Atomic Micro-PRs của Wave 2: (`PR #1115` `5bd8982b`) bổ sung `hypothesis>=6.100.0` (dev extra, `2` job `ci.yml`, `pr-verifier.yml`, `.gitignore`, `conftest.py` `ccba_ci`) cùng `12` định lý PBT tất định trên `door_policy`/`backpressure`, `_peer_failover`/`_peer_dedup`, và `tests/governance/test_sync_spoke_properties.py` (`Post-Impl` `fc2772ff` $\to$ `c5b8410c` **`FINAL_ACCEPT`**, `8/8` CI PASS); (`PR #1116` `d05df546`) thêm `tests/governance/test_rule_invariants.py` (`RULE-1.25`, `RULE-2.1` khóa global/wildcard/internal ngoài `ccba_ooxml.*`, `RULE-1.23`/`5.11`), lưu snapshot `## 110.` vào `archive/session_learnings_history.md` và giải nén in-place `session_learnings.md` `10,234 B → 7,813 B` (`-2,421 B`, `0` luật rơi, `14/14` invariants, `Post-Impl` `bb6c71ce` $\to$ `d302f6ac` **`FINAL_ACCEPT`**, `8/8` CI PASS).
+
+## [2026-12-21] [synthesize] | Chốt `/ccba-grilling` (`Q1`–`Q3`) — Wave 2 Grok SDLC Hardening (`hypothesis` PBT & Rule Diet)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
+- **Affected Files**: [decisions/2026-12-21_wave2_grok_sdlc_pbt_and_rule_diet_grilling_resolution.md](decisions/2026-12-21_wave2_grok_sdlc_pbt_and_rule_diet_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling Wave 2 (`Q1`–`Q3`) và xuất Decision Log (`2` Atomic Micro-PRs: `PR 3` `hypothesis>=6.100.0` với `12` định lý PBT trên 3 state machine; `PR 4` đẩy `RULE-1.25`, `RULE-2.1`, `RULE-1.23`/`5.11` lên `tests/governance/test_rule_invariants.py` và giải nén `session_learnings.md` `10,234 B → <= 8,200 B`, không drop mã luật), chuẩn bị gửi Peer Plan Audit qua `ccba-peer`.
+
+## [2026-12-21] [synthesize] | Hoàn Tất Wave 1 Grok SDLC Hardening (`PR #1095 @ f6924a5b`, `PR #1113 @ 8330360a`, `Issue #1096`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [decisions/2026-12-16_wave1_grok_sdlc_hardening_grilling_resolution.md](decisions/2026-12-16_wave1_grok_sdlc_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất và squash-merge cả 2 Atomic Micro-PRs của Wave 1: (`PR #1095` `f6924a5b`) hợp nhất `.github/workflows/pr-verifier.yml` theo ADR-0067 với `base-harness` detached worktree, `preset = "ci"`, `backpressure` Soft Advisory và `STALE_APPROVAL_REMAINS` fail-closed (`Post-Impl` `7fa60a46` $\to$ `c1e3e35c` `0` blocking, `8/8` CI PASS); (`PR #1113` `8330360a`, `Refs #1096`) thêm `seam_capability_gap`, bật `--strict-quarantine` Hub-only trong `verify-patch --preset ci`, dọn `5` `allow-raw-bypass`, `10` stale raw model defaults và `8` đường dẫn cá nhân (`Post-Impl` `c04be4e3` `0` blocking, `8/8` CI PASS, dogfood trực tiếp cổng ADR-0067 xanh).
+
 ## [2026-12-21] [synthesize] | Đóng Vòng Nâng Cấp Chọn Lọc Consumer Tầng Trên (`PR #442`, `PR #1112`, `PR #443`, Mirror `v2.0.1`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`PR-F2` closeout)
 - **Affected Files**: [decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md](decisions/2026-12-21_local_coder_consumers_selective_upgrade_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `../../packages/ccba-harness/tests/test_peer_failover.py`, `../../packages/ccba-harness/tests/test_peer_dispatch_cli.py`
