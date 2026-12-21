@@ -20,6 +20,7 @@ from ccba_harness._peer_failover import (
     apply_session_sticky_affinity,
     filter_candidates_for_dispatch,
     is_local_model,
+    is_same_family_model,
     record_quota_cooldown,
 )
 
@@ -147,6 +148,13 @@ def test_session_sticky_affinity_safety(
         if is_local_model(parent_choice):
             assert promoted is None
             assert reordered == candidates
+        elif (
+            parent_choice in candidates
+            and parent_choice != candidates[0]
+            and (not is_same_family_model(parent_choice) or is_same_family_model(candidates[0]))
+        ):
+            assert reordered[0] == parent_choice
+            assert promoted == parent_choice
 
 
 @given(
@@ -203,51 +211,110 @@ def test_dedup_key_determinism_and_sensitivity(
     assert len(base) == 64
 
     alt_profile = "code_review" if (profile or "") != "code_review" else "arch_audit"
-    assert base != build_dispatch_dedup_key(
-        target,
-        f"{request_id}_x",
-        prompt_sha,
-        profile,
-        resume_id,
-        model,
-        tier,
-        no_tools,
-        worktree,
-        ws_digest,
+    alt_model = (
+        "grok-4.7" if (model or "") != "grok-4.7" else "copilot-gpt-4-1"
+    )  # ccba:allow-raw-model
+    alt_tier = "tier1" if (tier or "") != "tier1" else "tier2"
+    variants = (
+        (
+            f"{request_id}_x",
+            prompt_sha,
+            profile,
+            resume_id,
+            model,
+            tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            f"{prompt_sha}_x",
+            profile,
+            resume_id,
+            model,
+            tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            alt_profile,
+            resume_id,
+            model,
+            tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            f"{resume_id or ''}_x",
+            model,
+            tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            resume_id,
+            alt_model,
+            tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            resume_id,
+            model,
+            alt_tier,
+            no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            resume_id,
+            model,
+            tier,
+            not no_tools,
+            worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            resume_id,
+            model,
+            tier,
+            no_tools,
+            not worktree,
+            ws_digest,
+        ),
+        (
+            request_id,
+            prompt_sha,
+            profile,
+            resume_id,
+            model,
+            tier,
+            no_tools,
+            worktree,
+            f"{ws_digest}_x",
+        ),
     )
-    assert base != build_dispatch_dedup_key(
-        target,
-        request_id,
-        f"{prompt_sha}_x",
-        profile,
-        resume_id,
-        model,
-        tier,
-        no_tools,
-        worktree,
-        ws_digest,
-    )
-    assert base != build_dispatch_dedup_key(
-        target,
-        request_id,
-        prompt_sha,
-        alt_profile,
-        resume_id,
-        model,
-        tier,
-        no_tools,
-        worktree,
-        ws_digest,
-    )
-    assert base != build_dispatch_dedup_key(
-        target,
-        request_id,
-        prompt_sha,
-        profile,
-        resume_id,
-        model,
-        tier,
-        no_tools,
-        worktree,
-        f"{ws_digest}_x",
-    )
+    for variant in variants:
+        assert base != build_dispatch_dedup_key(target, *variant)

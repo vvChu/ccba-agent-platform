@@ -16,13 +16,20 @@ from ccba_harness.door_policy import (
     RecentMergeRecord,
     classify_pr_door,
     compute_cumulative_streak,
+    extract_canonical_module,
     is_sampled_for_audit,
     is_two_way_door_only,
 )
 
 pytestmark = pytest.mark.fast
 
-_CODE_MODULES: tuple[str, ...] = ("packages", "scripts", "services", "tools")
+_CODE_MODULE_PATHS: dict[str, str] = {
+    "packages/ccba-harness": "packages/ccba-harness/src/ccba_harness/change.py",
+    "scripts/governance": "scripts/governance/change.py",
+    "tools/audit": "tools/audit/change.py",
+    "services": "services/feature/change.py",
+}
+_CODE_MODULES: tuple[str, ...] = tuple(_CODE_MODULE_PATHS)
 _EXCLUDED_MODULES: tuple[str, ...] = (".md", "docs", "root", "tests")
 _NON_ALLOWLISTED_FILES: tuple[str, ...] = (
     "packages/ccba-harness/src/ccba_harness/cli.py",
@@ -112,6 +119,12 @@ def test_door_classification_monotonicity(
     if r1.door_type == "ONE_WAY_DOOR":
         assert r2.door_type == "ONE_WAY_DOOR"
 
+    paved_sample = ["services/api/main.py"]
+    assert classify_pr_door(paved_sample, logic_loc=200).door_type == "PAVED_ROAD"
+    escalated_loc = classify_pr_door(paved_sample, logic_loc=201)
+    assert escalated_loc.door_type == "ONE_WAY_DOOR"
+    assert escalated_loc.exceeded_loc_budget is True
+
     assert all(not is_two_way_door_only([path]) for path in extra_non_allowlisted)
     base_one_way = [one_way_seed]
     assert classify_pr_door(base_one_way, logic_loc=loc1).door_type == "ONE_WAY_DOOR"
@@ -137,7 +150,8 @@ def test_salami_slicing_streak_escalation(
     assert streak == 1 + prior
     assert compute_cumulative_streak(list(_EXCLUDED_MODULES), recent_merges, window_hours) == 0
 
-    changed = [f"{code_module}/feature/change.py"]
+    changed = [_CODE_MODULE_PATHS[code_module]]
+    assert extract_canonical_module(changed[0]) == code_module
     assert not is_two_way_door_only(changed)
     result = classify_pr_door(
         changed,
@@ -149,6 +163,9 @@ def test_salami_slicing_streak_escalation(
     if 1 + prior >= escalation_k:
         assert result.door_type == "ONE_WAY_DOOR"
         assert result.escalated_by_streak is True
+    else:
+        assert result.door_type == "PAVED_ROAD"
+        assert result.escalated_by_streak is False
 
 
 @given(
