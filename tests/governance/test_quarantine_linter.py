@@ -283,3 +283,23 @@ def test_dry_run_quarantine_cli(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert "QUARANTINE DRY-RUN AUDIT REPORT" in captured.out
     assert "Legacy Raw Bypasses" in captured.out
+
+
+def test_quarantine_seam_capability_gap_reason_valid() -> None:
+    """Verify ADR-0061 fifth reason `seam_capability_gap` passes validation."""
+    code = """
+import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096
+"""
+    tree = ast.parse(code)
+    visitor = DependencyASTVisitor(
+        current_package="ccba_qc_core",
+        current_file=Path("packages/ccba-qc-core/src/ccba_qc_core/discovery.py"),
+        raw_lines=code.splitlines(),
+        bypass_restrictions=MOCK_RESTRICTIONS,
+        card_map=MOCK_CARD_MAP,
+    )
+    visitor.visit(tree)
+
+    assert len(visitor.violations) == 0
+    assert len(visitor.active_quarantines) == 1
+    assert visitor.active_quarantines[0][2] == "pymupdf"

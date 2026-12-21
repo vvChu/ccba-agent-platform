@@ -322,6 +322,7 @@ def test_resolve_preset_commands() -> None:
     assert any("validate_skills.py" in c for c in ci_cmds)
     assert any("compile_catalog.py" in c for c in ci_cmds)
     assert any("sync_hub_adr_matrix.py" in c for c in ci_cmds)
+    assert any("check_dependency_contracts.py --strict-quarantine" in c for c in ci_cmds)
 
     eval_cmds = resolve_preset_commands("eval")
     assert any("test_evals_engine.py" in c for c in eval_cmds)
@@ -920,3 +921,26 @@ def test_resolve_code_preset_spoke_flake8_and_fail_closed_guards(tmp_path: Path)
     assert any("ruff check" in c for c in hub_cmds)
     assert any("mypy" in c for c in hub_cmds)
     assert not any("flake8" in c for c in hub_cmds)
+
+
+def test_resolve_ci_preset_guards_strict_quarantine_to_hub_only(tmp_path: Path) -> None:
+    """Verify --strict-quarantine runs on Hub (is_hub=True) and is omitted on Spokes (is_hub=False)."""
+    from ccba_harness.verifier import _git_clean_env
+
+    spoke_root = tmp_path / "spoke_ci"
+    spoke_root.mkdir()
+    env = _git_clean_env()
+    subprocess.run(["git", "init"], cwd=str(spoke_root), env=env, capture_output=True, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/vvChu/dgx-spark-toolkit.git"],
+        cwd=str(spoke_root),
+        env=env,
+        capture_output=True,
+        check=True,
+    )
+
+    spoke_ci_cmds = resolve_preset_commands("ci", cwd=spoke_root)
+    assert not any("check_dependency_contracts.py --strict-quarantine" in c for c in spoke_ci_cmds)
+
+    hub_ci_cmds = resolve_preset_commands("ci")
+    assert any("check_dependency_contracts.py --strict-quarantine" in c for c in hub_ci_cmds)

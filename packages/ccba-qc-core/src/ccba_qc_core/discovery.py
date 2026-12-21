@@ -81,7 +81,7 @@ class DiscoveryEngine:
     def find_index_pages(self, pdf_path: Path, search_limit: int = 15) -> list[int]:
         """Find pages containing a drawing index table."""
         os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-        import pymupdf as fitz  # ccba:allow-raw-bypass (low-level drawing index text scan)  # noqa: TID251
+        import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096  # noqa: TID251
 
         if not pdf_path.exists():
             raise FileNotFoundError(f"PDF not found: {pdf_path}")

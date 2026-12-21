@@ -90,3 +90,22 @@ def test_roman_conversion():
     # Invalid values
     with pytest.raises(ValueError, match="Invalid Roman numeral character"):
         roman_to_int("ABC")
+
+
+def test_llm_converter_get_pdf_page_count_uses_seam_and_returns_none_on_error(
+    tmp_path: Path,
+) -> None:
+    """Verify LLMConverter._get_pdf_page_count returns int on valid PDF and None on error."""
+    from pypdf import PdfWriter
+
+    from mdconverter.core.gemini import LLMConverter
+
+    pdf_path = tmp_path / "sample.pdf"
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(width=72, height=72)
+    with open(pdf_path, "wb") as f:
+        writer.write(f)
+
+    assert LLMConverter._get_pdf_page_count(pdf_path) == 3
+    assert LLMConverter._get_pdf_page_count(tmp_path / "missing.pdf") is None

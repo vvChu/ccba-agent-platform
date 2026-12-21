@@ -74,21 +74,14 @@ def _collect_hub_candidates(project_root: Path, cwd_hub: Path | None) -> list[Pa
                 hub_candidates.append(p_hub)
     if cwd_hub is not None and cwd_hub.exists():
         hub_candidates.append(cwd_hub)
-    hub_candidates.extend([project_root, project_root.parent / "ccba-agent-platform"])
-    if os.name == "nt":
-        hub_candidates.extend(
-            [
-                Path("D:/GitHubProjects/ccba-agent-platform"),  # ccba:allow-machine-path
-                Path("C:/GitHubProjects/ccba-agent-platform"),  # ccba:allow-machine-path
-            ]
-        )
-    else:
-        hub_candidates.extend(
-            [
-                Path.home() / "ccba" / "ccba-agent-platform",
-                Path.home() / "GitHubProjects" / "ccba-agent-platform",
-            ]
-        )
+    hub_candidates.extend(
+        [
+            project_root,
+            project_root.parent / "ccba-agent-platform",
+            Path.home() / "ccba" / "ccba-agent-platform",
+            Path.home() / "GitHubProjects" / "ccba-agent-platform",
+        ]
+    )
     return hub_candidates
 
 
@@ -125,23 +118,10 @@ def _resolve_registry_from_local_candidates(project_root: Path) -> Path | None:
         project_root.parent / "ccba-legal-knowledge",
         project_root / ".." / "ccba-legal-knowledge",
     ]
-    if os.name == "nt":
-        candidates.extend(
-            [
-                Path("D:/GitHubProjects/ccba-legal-knowledge"),  # ccba:allow-machine-path
-                Path("C:/GitHubProjects/ccba-legal-knowledge"),  # ccba:allow-machine-path
-            ]
-        )
-    else:
-        candidates.extend(
-            [
-                Path.home() / "ccba" / "ccba-legal-knowledge",
-                Path.home() / "GitHubProjects" / "ccba-legal-knowledge",
-            ]
-        )
     try:
         candidates.extend(
             [
+                Path.home() / "ccba" / "ccba-legal-knowledge",
                 Path.home() / "GitHubProjects" / "ccba-legal-knowledge",
                 Path.home() / "ccba-legal-knowledge",
             ]

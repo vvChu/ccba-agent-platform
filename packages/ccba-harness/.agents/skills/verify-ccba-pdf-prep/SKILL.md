@@ -21,7 +21,7 @@ sync_commit: "ac677d467317a7b08453a6cebcdce5964964ad14"
 covered_sha256:
   packages/ccba-pdf-prep/src/ccba_pdf_prep/__init__.py: "5468938ff0ac95d1600bc9bd839e2f6ed7722f543097643aa02b61fd72846d27"
   packages/ccba-pdf-prep/src/ccba_pdf_prep/pipeline.py: "0b7d64146febebad27aca19374b526874dc7df2272afca8aeebd264cfc4bafef"
-  packages/ccba-pdf-prep/src/ccba_pdf_prep/core.py: "026e0fec0af41c1a2201a4685c06fc2ca1e86db6478082e3c7d431cc20e1bcd2"
+  packages/ccba-pdf-prep/src/ccba_pdf_prep/core.py: "c1a0334bd169c5956f41e48feccc329dd164c4ae348e7c6770d3c5034e2ae1a4"
   packages/ccba-pdf-prep/src/ccba_pdf_prep/vision.py: "71273b1ccad471f2a4a8d32ad78287d776d6621a4c21bb1164e819760c9d432a"
   packages/ccba-pdf-prep/src/ccba_pdf_prep/detector.py: "e2b9e54bb9058845897d16328742d3507a7488b937ba7de50533faa299f115ec"
 verification_mode:

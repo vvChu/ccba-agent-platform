@@ -73,11 +73,12 @@ Trong quá trình thẩm định tài liệu hướng dẫn kiến trúc của S
   ```
 - **Bộ Quy Tắc Rào Chắn Kiểm Định AST:**
   1. `seam_id`: Bắt buộc tồn tại trong `seam-contracts.yaml`, cấm ký tự path traversal (`..`, `/`, `\`). Card được chỉ định bắt buộc phải quản trị module đang được import (khóa triệt để việc mượn thẻ khác để lách linter).
-  2. `reason`: Bắt buộc thuộc một trong 4 giá trị hợp lệ:
+  2. `reason`: Bắt buộc thuộc một trong 5 giá trị hợp lệ:
      - `hardware_mismatch`: Phần cứng hiện tại không đáp ứng yêu cầu của Seam Card.
      - `seam_regression`: Phát hiện lỗi hồi quy trong Seam đang chờ Hub vá.
      - `health_timeout`: Dịch vụ Seam bị timeout hoặc không phản hồi.
      - `version_conflict`: Xung đột phiên bản phụ thuộc chưa thể giải quyết ngay.
+     - `seam_capability_gap`: Hợp đồng Seam hiện chưa có API công khai tương ứng cho thao tác cấp thấp/phân trang; bắt buộc kèm issue theo dõi và hạn gỡ bỏ.
   3. `until`: Định dạng `YYYY-MM-DD`. Linter so sánh trực tiếp với ngày UTC thực tế của hệ thống (`datetime.now(timezone.utc).date()`). Nếu ngày hiện tại vượt quá `until`, linter báo lỗi `QuarantineExpiredViolation`.
   4. `issue`: Bắt buộc khớp biểu thức: `^https://github\.com/vvChu/ccba-agent-platform/issues/\d+$`.
   5. **Vị Trí Lưu Trữ:** Khi bật chế độ cưỡng chế nghiêm ngặt (`--enforce-quarantine-path`), mã nguồn cách ly bắt buộc phải nằm trong `adapters/quarantine/<seam_id>.py`.

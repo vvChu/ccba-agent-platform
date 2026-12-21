@@ -97,9 +97,9 @@ class PDFReport:
             return []
 
         hints = {
-            "text": "qwen-local-primary",  # ccba:allow-raw-model
+            "text": "tier-local",
             "scan": "ocr-primary",
-            "drawing": "qwen-local-primary",  # ccba:allow-raw-model
+            "drawing": "tier-local",
         }
         if model_hints:
             hints.update(model_hints)
@@ -269,17 +269,17 @@ class PDFAnalyzer:
         is_oversized = any(p.is_oversized for p in page_details)
 
         model_map = {
-            PDFCategory.TEXT_RICH: "qwen-local-primary",  # ccba:allow-raw-model
+            PDFCategory.TEXT_RICH: "tier-local",
             PDFCategory.SCANNED: "ocr-primary",
             PDFCategory.HYBRID: "ocr-primary",
             PDFCategory.DRAWING: "",
-            PDFCategory.UNKNOWN: "gemini-3.7-flash",  # ccba:allow-raw-model
+            PDFCategory.UNKNOWN: "tier-fast",
         }
 
         return PDFReport(
             file_path=pdf_path,
             category=category,
-            recommended_model=model_map.get(category, "gemini-3.7-flash"),  # ccba:allow-raw-model
+            recommended_model=model_map.get(category, "tier-fast"),
             confidence=confidence,
             pages=num_pages,
             text_pages=text_pages,

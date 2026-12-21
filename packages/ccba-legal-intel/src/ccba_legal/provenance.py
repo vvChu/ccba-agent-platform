@@ -31,7 +31,7 @@ def _get_fitz() -> Any:
     """Configure PYMUPDF_MESSAGE=fd:2 and lazily load pymupdf."""
     global _PYMUPDF_INITIALIZED
     os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-    import pymupdf as fitz  # ccba:allow-raw-bypass (cryptographic provenance and verbatim parity hashing)
+    import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096
 
     if not _PYMUPDF_INITIALIZED:
         fitz.TOOLS.mupdf_display_errors(False)
