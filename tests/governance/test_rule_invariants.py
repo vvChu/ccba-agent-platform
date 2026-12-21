@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -29,24 +30,61 @@ def _load_pyproject_toml(pyproject_path: Path) -> dict[str, Any]:
     """Load pyproject.toml across Python 3.10 (tomli) and 3.11+ (tomllib)."""
     try:
         import tomllib
-    except ImportError:
+    except ModuleNotFoundError:  # pragma: no cover - Python 3.10 CI path
         import tomli as tomllib  # type: ignore[import-not-found,no-redef]
     return tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
 
-def _extract_ignored_modules(pyproject_data: dict[str, Any]) -> list[str]:
-    """Return all mypy override module patterns configured with ignore_errors = true."""
-    overrides = pyproject_data.get("tool", {}).get("mypy", {}).get("overrides", [])
-    ignored: list[str] = []
-    for entry in overrides:
+def _discover_internal_roots() -> tuple[str, ...]:
+    """Return sorted top-level Python package names under packages/*/src plus scripts."""
+    roots = {"scripts"}
+    for src_dir in sorted((REPO_ROOT / "packages").glob("*/src")):
+        for entry in sorted(src_dir.iterdir()):
+            if entry.is_dir() and not entry.name.startswith((".", "__")):
+                roots.add(entry.name)
+    return tuple(sorted(roots))
+
+
+def _is_forbidden_ignore_pattern(pattern: str, internal_roots: tuple[str, ...]) -> bool:
+    """Return True if a mypy ignore_errors pattern can silence ccba_harness or any internal pkg."""
+    cleaned = pattern.strip()
+    if not cleaned:
+        return True
+    first_segment = cleaned.split(".", 1)[0]
+    if any(ch in first_segment for ch in "*?[]") or cleaned.startswith("."):
+        return True
+    if cleaned.startswith(INTERNAL_MODULE_PREFIXES):
+        return True
+    for root in internal_roots:
+        if (
+            root in cleaned
+            or fnmatch.fnmatchcase(root, cleaned)
+            or fnmatch.fnmatchcase(f"{root}._internal", cleaned)
+        ):
+            return True
+    return False
+
+
+def _find_rule_2_1_violations(
+    pyproject_data: dict[str, Any], internal_roots: tuple[str, ...]
+) -> list[str]:
+    """Collect RULE-2.1 violations from global [tool.mypy] and [[tool.mypy.overrides]]."""
+    mypy_cfg = pyproject_data.get("tool", {}).get("mypy", {})
+    violations: list[str] = []
+    if mypy_cfg.get("ignore_errors") is True:
+        violations.append("[tool.mypy].ignore_errors = true")
+
+    for entry in mypy_cfg.get("overrides", []):
         if entry.get("ignore_errors") is not True:
             continue
         raw_mod = entry.get("module")
-        if isinstance(raw_mod, str):
-            ignored.append(raw_mod)
-        elif isinstance(raw_mod, list):
-            ignored.extend(str(item) for item in raw_mod)
-    return ignored
+        mods = [raw_mod] if isinstance(raw_mod, str) else [str(m) for m in (raw_mod or [])]
+        for mod in mods:
+            if mod in GRANDFATHERED_INTERNAL_IGNORE_ERRORS:
+                continue
+            if _is_forbidden_ignore_pattern(mod, internal_roots):
+                violations.append(mod)
+    return violations
 
 
 def test_rule_1_25_docs_rules_max_size_cap() -> None:
@@ -64,27 +102,41 @@ def test_rule_1_25_docs_rules_max_size_cap() -> None:
 
 
 def test_rule_2_1_mypy_ignore_errors_locked() -> None:
-    """RULE-2.1 (C7): Forbid ignore_errors=true on ccba_harness._* and any new internal module."""
+    """RULE-2.1 (C7): Forbid global/wildcard/internal ignore_errors=true outside grandfather set."""
     pyproject_data = _load_pyproject_toml(REPO_ROOT / "pyproject.toml")
-    ignored_modules = _extract_ignored_modules(pyproject_data)
-
-    harness_ignored = [
-        mod
-        for mod in ignored_modules
-        if mod == "ccba_harness"
-        or mod.startswith("ccba_harness.")
-        or mod.startswith("ccba_harness._")
-    ]
-    assert not harness_ignored, (
-        f"RULE-2.1 violated — ignore_errors=true forbidden on ccba_harness: {harness_ignored}"
+    internal_roots = _discover_internal_roots()
+    violations = _find_rule_2_1_violations(pyproject_data, internal_roots)
+    assert not violations, (
+        "RULE-2.1 violated — forbidden mypy ignore_errors=true setting(s): "
+        f"{violations} (grandfathered allowlist: {sorted(GRANDFATHERED_INTERNAL_IGNORE_ERRORS)})"
     )
 
-    internal_ignored = {mod for mod in ignored_modules if mod.startswith(INTERNAL_MODULE_PREFIXES)}
-    unexpected = sorted(internal_ignored - GRANDFATHERED_INTERNAL_IGNORE_ERRORS)
-    assert not unexpected, (
-        "RULE-2.1 violated — new internal mypy ignore_errors=true override(s) detected: "
-        f"{unexpected} (grandfathered allowlist: {sorted(GRANDFATHERED_INTERNAL_IGNORE_ERRORS)})"
-    )
+
+def test_rule_2_1_rejects_bypass_patterns() -> None:
+    """Verify RULE-2.1 helper catches global, wildcard, regex-like, and new internal bypasses."""
+    roots = _discover_internal_roots()
+    assert "ccba_harness" in roots
+
+    allowed = {
+        "tool": {
+            "mypy": {
+                "overrides": [
+                    {"module": sorted(GRANDFATHERED_INTERNAL_IGNORE_ERRORS), "ignore_errors": True},
+                    {"module": ["some_third_party.*"], "ignore_errors": True},
+                ]
+            }
+        }
+    }
+    assert _find_rule_2_1_violations(allowed, roots) == []
+
+    bad_global = {"tool": {"mypy": {"ignore_errors": True}}}
+    assert _find_rule_2_1_violations(bad_global, roots) == ["[tool.mypy].ignore_errors = true"]
+
+    bad_patterns = ["*", ".*ccba_harness.*", "ccba_harness._peer", "ccba_ai.*", "mdconverter.*"]
+    bad_overrides = {
+        "tool": {"mypy": {"overrides": [{"module": bad_patterns, "ignore_errors": True}]}}
+    }
+    assert _find_rule_2_1_violations(bad_overrides, roots) == bad_patterns
 
 
 def test_rule_1_23_pr_template_contains_tradeoff_card_labels() -> None:
