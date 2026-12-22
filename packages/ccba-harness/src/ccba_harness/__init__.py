@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         parse_markdown_frontmatter,
     )
     from ._state import HarnessLocal, HarnessState
+    from ._trace_regression_models import FailureTraceBundle, LockedRegressionCase
     from ._workspace_roots import WorkspaceHubContext, resolve_workspace_and_hub_roots
     from .architecture import ADRMatch, WhyExplanation, explain_architecture_why
     from .backpressure import (
@@ -105,6 +106,7 @@ if TYPE_CHECKING:
         run_implementation_gate,
     )
     from .skill_validator import SkillAuditIssue, SkillValidator
+    from .trace_regression import TraceRegressionHarness
     from .verifier import (
         check_harness_git_provenance,
         compute_file_lf_sha256,
@@ -364,6 +366,9 @@ __all__ = [
     "check_skill_mutation_allowed",
     "evaluate_regression_gate",
     "resolve_skill_stability_zone",
+    "FailureTraceBundle",
+    "LockedRegressionCase",
+    "TraceRegressionHarness",
 ]
 
 # Unannotated ast.Assign so check_init_lazy_exports_parity inspects all keys.
@@ -615,6 +620,9 @@ _LAZY_EXPORTS = {
     "resolve_preset_commands": "ccba_harness.verifier",
     "verify_document_artifact": "ccba_harness.verifier",
     "verify_patch_execution": "ccba_harness.verifier",
+    "FailureTraceBundle": "ccba_harness._trace_regression_models",
+    "LockedRegressionCase": "ccba_harness._trace_regression_models",
+    "TraceRegressionHarness": "ccba_harness.trace_regression",
 }
 
 
