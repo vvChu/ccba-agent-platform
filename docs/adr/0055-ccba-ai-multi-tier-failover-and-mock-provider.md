@@ -55,3 +55,12 @@ Quyết định triển khai **Multi-Tier Failover Matrix** (5 tầng) trực ti
 - Cần tải sẵn model trong Ollama (`ollama pull qwen2.5-coder:7b`) nếu muốn sử dụng Tier 4 khi mất mạng hoàn toàn.
 - Tier 3 (Antigravity CLI) có latency ~30-40s/call [đo thực tế] — KHÔNG phù hợp cho batch pipeline (>10 calls). Chỉ dùng cho interactive fallback.
 - `max_tokens` và `temperature` parameters bị lossy khi đi qua Tier 3 (agy -p không hỗ trợ).
+
+---
+
+## Phụ lục (2026-12-22 — Issue #1122): Chuyển Tier 4 Local Ollama Sang Opt-In
+
+Do toàn bộ hạ tầng inference nội bộ đã chuẩn hóa trên `vLLM + LiteLLM :8090` (Server Spark) và workstation không chạy nền Ollama daemon, `TieredFallbackRouter.get_tier4_ollama_config()` được chuyển sang **opt-in rõ ràng**:
+- **Mặc định (không đặt env):** trả về `None` → chuỗi failover mặc định bỏ qua blind probe `127.0.0.1:11434/v1`, chỉ giữ **Tier 1 (LiteLLM `:8090`) → Tier 2 (Cloud Direct) → Tier 3 (Dual-CLI Bridge) → Tier 5 (Offline Mock)**.
+- **Khi cần chạy air-gapped:** đặt `OLLAMA_URL`, `OLLAMA_HOST`, hoặc `CCBA_AI_ENABLE_OLLAMA=1` (`true`/`yes`/`on`) để kích hoạt lại Tier 4 Local Ollama mà không phá vỡ tương thích ngược của `TierType.TIER4_OLLAMA`.
+- **Tắt cưỡng bức (explicit opt-out):** đặt `CCBA_AI_ENABLE_OLLAMA` thành `0`/`false`/`no`/`off` sẽ vô hiệu hóa Tier 4 kể cả khi `OLLAMA_URL` hoặc `OLLAMA_HOST` đang tồn tại trong môi trường.

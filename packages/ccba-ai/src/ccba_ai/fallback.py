@@ -4,7 +4,7 @@ Provides automatic cascade routing across 5 tiers:
 - Tier 1 (Default): LiteLLM Server Spark (:8090)
 - Tier 2 (Cloud Direct): Direct API calls via Cloud Provider Environment Variables
 - Tier 3 (Antigravity CLI): Zero-config fallback via ``agy -p`` subprocess (~30-40s latency)
-- Tier 4 (Local Offline): Local Ollama daemon (127.0.0.1:11434/v1)
+- Tier 4 (Local Offline, opt-in): Local Ollama daemon (`OLLAMA_URL` / `OLLAMA_HOST` / `CCBA_AI_ENABLE_OLLAMA=1`)
 - Tier 5 (Deterministic Mock): In-memory mock engine for unit tests and offline CI
 """
 
@@ -122,7 +122,7 @@ def map_model_for_tier(requested_model: str, tier: TierType, provider_type: str 
     if tier == TierType.TIER5_MOCK:
         return requested_model or "mock-model"
     if tier == TierType.TIER4_OLLAMA:
-        return os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
+        return (os.environ.get("OLLAMA_MODEL") or "").strip() or "qwen2.5-coder:7b"
 
     req = (requested_model or "").lower().strip()
     if req in TIER_FALLBACK_MATRIX and tier.value in TIER_FALLBACK_MATRIX[req]:
@@ -246,11 +246,26 @@ class TieredFallbackRouter:
         return self.copilot_provider
 
     def get_tier4_ollama_config(self) -> dict[str, str] | None:
-        """Discover Local Ollama daemon configuration."""
+        """Discover Local Ollama daemon configuration when explicitly opted in.
+
+        Returns None by default when neither OLLAMA_URL/OLLAMA_HOST nor
+        CCBA_AI_ENABLE_OLLAMA=1 is set, avoiding blind loopback probes on :11434
+        now that production inference runs on vLLM + LiteLLM (:8090) (Issue #1122).
+        Setting CCBA_AI_ENABLE_OLLAMA=0/false/no/off disables Tier 4 even if
+        OLLAMA_URL or OLLAMA_HOST is present in the environment.
+        """
+        enable_flag = (os.environ.get("CCBA_AI_ENABLE_OLLAMA") or "").strip().lower()
+        if enable_flag in ("0", "false", "no", "off"):
+            return None
+
         raw_url = (os.environ.get("OLLAMA_URL") or "").strip() or (
             os.environ.get("OLLAMA_HOST") or ""
         ).strip()
+        opt_in_enabled = enable_flag in ("1", "true", "yes", "on")
+
         if not raw_url:
+            if not opt_in_enabled:
+                return None
             ollama_url = "http://127.0.0.1:11434/v1"
         else:
             if not raw_url.lower().startswith(("http://", "https://")):
