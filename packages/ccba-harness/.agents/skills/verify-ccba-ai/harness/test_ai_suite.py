@@ -65,6 +65,7 @@ def _replay_bug_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     assert exc_info.value.code == CCBAErrorCode.CIRCUIT_BREAKER_OPEN
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-tier2-key")
+    monkeypatch.setenv("CCBA_AI_ENABLE_OLLAMA", "1")
     monkeypatch.delenv("CCBA_AI_MOCK", raising=False)
     agy = cast(Any, SimpleNamespace(is_available=lambda: True, sync_client="agy", async_client="a"))
     cop = cast(Any, SimpleNamespace(is_available=lambda: True, sync_client="cop", async_client="c"))
