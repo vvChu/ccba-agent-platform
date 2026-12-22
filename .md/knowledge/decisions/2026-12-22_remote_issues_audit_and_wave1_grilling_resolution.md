@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Kế Hoạch Triển Khai: Chuẩn Hóa Remote Backlog & Wave 1 Governance (`#1119`)
 
-> **Trạng thái:** `[IMPLEMENTED & VERIFIED — Wave 1 PR #1119]` — Pre-Impl Peer Plan Audit (`4982c4eb` $\to$ `c29e9d67`, `grok-4.7-build`) **`APPROVE_PLAN`** (`Risk: 2`, `0` blocking); `verify-patch --preset ci` `8/8 PASS` (`exit 0`)
+> **Trạng thái:** `[COMPLETED — PR #1127 @ ef62e304; Issue #1119 CLOSED; Issues #1122–#1126 CREATED]` — Pre-Impl Peer Plan Audit (`4982c4eb` $\to$ `c29e9d67`, `grok-4.7-build`) **`APPROVE_PLAN`** (`Risk: 2`, `0` blocking); Post-Impl `code_review` (`afae8258`, `grok-4.7-build`) **`APPROVE`** (`Risk: 2`, `0` blocking, `0` advisory); `verify-patch --preset ci` `8/8 PASS`; TRIHT `12/12 PASS`; Hub CI `8/8 PASS`
 > **Ngày chốt Grilling:** `2026-12-22`
 > **Nhánh Grilling:** Nhánh A — Standard Stress-Test (`Q1`–`Q5`)
 > **Base Commit:** `main @ 83cf9fac`

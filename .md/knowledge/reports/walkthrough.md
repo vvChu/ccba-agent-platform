@@ -1,3 +1,23 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Wave 1 Governance & Backlog Normalization (`PR #1127`, `Issue #1119`)
+## `refactor(governance)`: Ép Cân `AGENTS.md` `<= 3K` Chars, Dọn `68` `.md.bak`, Gắn `5` ADR `SUPERSEDED`/`DEPRECATED` & Sửa Doc Drift
+
+> **Pull Request Đã Hợp Nhất (`2026-12-22`):**
+> - [#1127](https://github.com/vvChu/ccba-agent-platform/pull/1127) (`ef62e3046ef0b3cd877d20f95aa87ff9726b6726`, `--squash` từ `917eec03`, `97` files, `+471 / -2965`, `ONE_WAY_DOOR` `HUB_CONSTITUTION` + `CROSS_SPOKE_CONTRACT`, kèm `Tradeoff Card` ADR-0067; tự động đóng `Issue #1119`; branch `refactor/wave1-governance-cleanup` & worktree `/tmp/wt-wave1-1119` đã xóa local & remote).
+> - **Chuẩn hóa Backlog Pha A:** Cập nhật comment chuẩn hóa scope (cắt mục OBE) trên `#1119`, `#1120`, `#1121`, `#1105`, `#1096`; tạo 5 sub-issues tách gọn `#1122` (Tier 4 Ollama), `#1123`–`#1126` (Wave 3A–3D dưới `#1121`).
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`–`Q5`, [biên bản quyết định](../decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md), `ADR-0061` receipt `4f877081`); Pre-Impl Peer Plan Audit (`grok-4.7-build`, `4982c4eb` `REVISE_PLAN` $\to$ `c29e9d67` **`APPROVE_PLAN`**, Risk `2`, `0` blocking, `5/5` conditions `[ADOPT_AS_IS]`); Post-Impl `code_review` phiên gốc mới (`grok-4.7-build`, `afae8258-21d8-40eb-831c-5681a33f241c`, **`APPROVE`**, Risk `2`, `0` blocking, `0` advisory, `same_family: false`, `local_only_review: false`); `door-triage` (`tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1127` MERGED (`ef62e304`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `ccba-ai` `5.07s`, `ccba-diagram` `0.45s`, `ccba-harness` `23.24s`, `ccba-legal-intel` `50.39s`, `ccba-maskara` `0.40s`, `ccba-notebooklm` `0.45s`, `ccba-ooxml` `6.52s`, `ccba-pdf-prep` `9.99s`, `ccba-qc-core` `1.31s`, `mdconverter` `3.31s`, `scripts` `18.26s`, `root-tests`: `712 passed, 1 skipped, 10 deselected in 23.98s`), Cổng 0.3 `PASS` (`100% Hermetic`), `verify-patch --preset ci` (`8/8 PASS` trong `38.9s`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), `audit_pr_comments.py` exit `0`, Base-Ancestor check PASS `20/20` `verify-*` skills trên `main`, `compile_catalog.py --check` `OK`.**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Ép cân `AGENTS.md` + Per-Probe** | [`AGENTS.md`](../../../AGENTS.md), [`.agents/AGENTS.md`](../../../.agents/AGENTS.md), [`cli.py`](../../../scripts/governance/cli.py), [`graduation.py`](../../../scripts/spoke/sync/graduation.py), [`test_rule_invariants.py`](../../../tests/governance/test_rule_invariants.py) | Nén `AGENTS.md` `9,511 → 2,678` chars (`-71.8%`) & `.agents/AGENTS.md` `9,534 → 2,705` chars (`-71.6%`); đóng băng 13 bold keys + 2 H2; thêm `RETIRED_HUB_INVARIANT_KEYS` cho `L20`/`L21`; khóa Hub-only `<= 3,000` chars trong `cli.py` + `13` Deterministic Per-Probe Tests; chuyển 2 literal-prose assertions sang semantic anchors. |
+| **Zero-Regret Deletion** | `.agents/workflows/*.md.bak`, [`README.md`](../../../README.md), [`CONTEXT.md`](../../../CONTEXT.md) | Xóa sạch `68` `.md.bak`; chạy `update_arch_stats.py` (`ARCHIVED_WORKFLOW_COUNT: 68 → 0`) và cập nhật prose `README.md:36,90`, `CONTEXT.md:143`. |
+| **ADR Lifecycle (`5` ADRs)** | [`sync_hub_adr_matrix.py`](../../../scripts/sync_hub_adr_matrix.py) (`799/800`), [`docs/adr/README.md`](../../../docs/adr/README.md), [`test_sync_adr_matrix.py`](../../../tests/governance/test_sync_adr_matrix.py) | Gắn `* **Status:**` cho `0003` (`DEPRECATED`) & `0008`/`0009`/`0025`/`0038` (`SUPERSEDED`); tách 2 tiểu mục H3 (`Active ADRs` vs `Superseded / Historical ADRs`). |
+| **Doc Drift & SSOT Sync** | [`CONTEXT.md`](../../../CONTEXT.md), [`README.md`](../../../README.md), [`bigbim-vbpl-digest/SKILL.md`](../../../.agents/skills/bigbim-vbpl-digest/SKILL.md), [`test_skill_taxonomy_and_gates.py`](../../../tests/governance/test_skill_taxonomy_and_gates.py) | Đồng bộ `77 Active Skills`, `62 SharePoint Lists / 710 Columns`, `OKF v2.4`, và `bigbim-vbpl-digest` theo `RULE-3.1` (`Luật 135/2025`, `NĐ 206/207/217/2026`, giữ alias `NĐ 175`); tái biên dịch `catalog.yaml`, `docs/skills/`, `docs/adr/`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khử Mâu Thuẫn System Prompt `--no-tools` & Quy Ước Anchor (`PR #1106`)
 ## `fix(ccba-harness)`: Thay Thế `BOUNDED_TOOL_BUDGET_PROMPT` Khi `no_tools=True` & Đồng Bộ `Verbatim Evidence Lock`
 

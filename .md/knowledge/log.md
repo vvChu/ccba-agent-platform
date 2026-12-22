@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-22] [synthesize] | Phát Hành & Đóng Vòng Wave 1 Governance (`PR #1127 @ ef62e304`, `Issue #1119` CLOSED) & Chuẩn Hóa Backlog (`#1122`–`#1126`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md](decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất [PR #1127](https://github.com/vvChu/ccba-agent-platform/pull/1127) (`ef62e304`, `97` files, `+471/-2965`, đóng `#1119`, xóa worktree & branch local/remote): ép cân `AGENTS.md` (`9,511 → 2,678` chars, `-71.8%`) & `.agents/AGENTS.md` (`9,534 → 2,705` chars, `-71.6%`) kèm chốt Hub-only tại `scripts/governance/cli.py`, `RETIRED_HUB_INVARIANT_KEYS` trong `graduation.py`, và `13` Deterministic Per-Probe Tests; xóa sạch `68` `.agents/workflows/*.md.bak` (`ARCHIVED_WORKFLOW_COUNT: 68 → 0`); gắn `DEPRECATED`/`SUPERSEDED` cho `5` ADR (`0003`, `0008`, `0009`, `0025`, `0038`) và tách 2 tiểu mục H3 trong `docs/adr/README.md`; sửa drift `CONTEXT.md`/`README.md`/`bigbim-vbpl-digest` (`RULE-3.1`); và tạo 5 sub-issues tách gọn (`#1122` Ollama, `#1123`–`#1126` Wave 3A–3D). Post-Impl `grok-4.7-build` `afae8258` **`APPROVE`** (`Risk: 2`, `0` blk / `0` adv), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `20/20` PASS.
+
 ## [2026-12-22] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`) & Pre-Impl `audit_plan` — Chuẩn Hóa Remote Backlog (5 Issues) & Wave 1 Governance (`#1119`) (`AWAITING_PROCEED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer`)
 - **Affected Files**: [decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md](decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
