@@ -222,6 +222,8 @@ def test_compile_hub_adr_readme_and_matrix() -> None:
         # Compile README
         readme_content = compile_hub_adr_readme(hub_adrs, readme_file)
         assert "Danh Mục Quyết Định Kiến Trúc (0001 — 0002)" in readme_content
+        assert "### ✅ Active ADRs" in readme_content
+        assert "### ⚠️ Superseded / Historical ADRs" in readme_content
         assert "[HUB-ADR 0001](0001-test.md)" in readme_content
         assert "✅ ACCEPTED" in readme_content
         assert "⚠️ SUPERSEDED" in readme_content

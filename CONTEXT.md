@@ -30,11 +30,11 @@ The CCBA Agent Services Platform is a framework to develop and coordinate AI age
 
 ### Phân Loại 5 Spoke Archetypes (ADR 0041)
 1. **Platform Hub (`platform_hub`)**:
-   Tổng hành dinh công nghệ, lưu trữ 99 Skills (và 69 Archived Workflows), Deep Seam Packages Python, hệ thống Auto-Tuner và Quality Gates (`ccba-agent-platform`).
+   Tổng hành dinh công nghệ, lưu trữ 77 Active Skills, Deep Seam Packages Python, hệ thống Auto-Tuner và Quality Gates (`ccba-agent-platform`).
 2. **Enterprise Governance Spoke (`enterprise_governance`)**:
-   Hệ điều hành doanh nghiệp & Quản trị nội bộ ("The CCBA Way"): Quy chế QCTK 2815, Phân bổ dòng tiền 3 tầng, Phiếu giao việc PGV, 15 Vai trò chuẩn hóa, 58 SharePoint lists (`IDOP-CCBA-WAY`).
+   Hệ điều hành doanh nghiệp & Quản trị nội bộ ("The CCBA Way"): Quy chế QCTK 2815, Phân bổ dòng tiền 3 tầng, Phiếu giao việc PGV, 15 Vai trò chuẩn hóa, 62 SharePoint Lists / 710 Columns (`IDOP-CCBA-WAY`).
 3. **Knowledge Corpus Spoke (`knowledge_corpus`)**:
-   Kho lưu trữ chuẩn quốc gia về Văn bản quy phạm pháp luật, Quy chuẩn PCCC, Tiêu chuẩn Xây dựng theo định dạng OKF v2.0 Bundle (`ccba-legal-knowledge`).
+   Kho lưu trữ chuẩn quốc gia về Văn bản quy phạm pháp luật, Quy chuẩn PCCC, Tiêu chuẩn Xây dựng theo định dạng OKF v2.4 Bundle (`ccba-legal-knowledge`).
 4. **Project Delivery Spoke (`project_delivery`)**:
    Hiện trường triển khai công trình thực tế: Hồ sơ thiết kế, Bản vẽ BIM, Báo cáo Thẩm tra PCCC, Danh mục hồ sơ hoàn công (`2026-04 DH Viet Nhat`).
 5. **Specialized Extension Spokes (Khung Mở Rộng Tương Lai)**:
@@ -140,7 +140,7 @@ A structured set of agent guidelines, scripts, and completion criteria defined i
 _Avoid_: Tool, plugin
 
 **Workflow**:
-A sequential agent execution script. Under ADR-0056, all legacy standalone workflows have been unified into modern Agent Skills with `disable-model-invocation: true`, and slash commands are registered directly in skill YAML frontmatters. Legacy workflows are preserved as `*.md.bak` for historical reference.
+A sequential agent execution script. Under ADR-0056, all legacy standalone workflows have been unified into modern Agent Skills with `disable-model-invocation: true`, and slash commands are registered directly in skill YAML frontmatters. Legacy `*.md.bak` files were purged in Wave 1 (#1119) and remain preserved in Git history.
 _Avoid_: Scenario, command line script
 
 **Bundle**:
@@ -383,7 +383,7 @@ Chiến lược hòa trộn `legal_registry.yaml` khi đồng bộ: tự động
 Cơ chế đồng bộ hóa tuần tự kéo mã mới nhất của cả 3 kho lưu trữ cốt lõi (`ccba-legal-knowledge` $\rightarrow$ `IDOP-CCBA-WAY` $\rightarrow$ `ccba-agent-platform`) trước khi kích hoạt Auto-Tuner lúc 00:00 hàng đêm trên Server Spark.
 
 **Master OneDrive 5TB Offloading Pattern (ADR 0041 / P7.23)**:
-Nguyên tắc lưu trữ: 58 SharePoint lists chỉ lưu trữ Metadata (Text, Lookups, URLs). Toàn bộ file binary nặng (Revit `.rvt` 500MB, file scan HĐ có dấu đỏ, hồ sơ thầu HSMT) được tự động phân luồng sang 5TB Master OneDrive (`ccba@ibst-bim.vn`) theo 5 thư mục module chuẩn hóa.
+Nguyên tắc lưu trữ: 62 SharePoint Lists / 710 Columns chỉ lưu trữ Metadata (Text, Lookups, URLs). Toàn bộ file binary nặng (Revit `.rvt` 500MB, file scan HĐ có dấu đỏ, hồ sơ thầu HSMT) được tự động phân luồng sang 5TB Master OneDrive (`ccba@ibst-bim.vn`) theo 5 thư mục module chuẩn hóa.
 
 **Headless IDOPBridge SDK (ADR 0042)**:
 Module Python kết nối trực tiếp đa nền tảng (Windows Kỹ sư & Linux Server) qua Microsoft Graph REST API và App-Only Certificate (`c055c7a4-9150-4bd5-bf01-445c65467feb`) để tự động cập nhật tiến độ WBS, PGV và đăng ký tài liệu ISO 19650 vào `CdeDocuments`.

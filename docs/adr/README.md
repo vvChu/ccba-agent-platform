@@ -8,17 +8,16 @@ Tài liệu này lưu trữ toàn bộ các Quyết định Kiến trúc (ADRs) 
 
 ## 📑 Danh Mục Quyết Định Kiến Trúc (0001 — 0067)
 
+### ✅ Active ADRs
+
 | Mã ADR | Tiêu đề | Trạng thái |
 | :--- | :--- | :---: |
 | [HUB-ADR 0001](0001-standardize-skill-steps-format.md) | Standardize Skill Steps Format for Linter Validation | ✅ ACCEPTED |
 | [HUB-ADR 0002](0002-hierarchical-skill-validation.md) | Hierarchical Skill Validation Parser with Keyword Exclusion | ✅ ACCEPTED |
-| [HUB-ADR 0003](0003-object-oriented-plan-management.md) | Object-Oriented Plan Management with File-based Concurrency Lock | ✅ ACCEPTED |
 | [HUB-ADR 0004](0004-academic-writing-microstructure-auditing.md) | Academic Writing Microstructure Auditing and Compliance Checks | ✅ ACCEPTED |
 | [HUB-ADR 0005](0005-academic-paper-formatting-and-citations.md) | Academic Paper Title Page Formatting and Citation Auditing | ✅ ACCEPTED |
 | [HUB-ADR 0006](0006-skills-quality-alignment-for-academic-writing.md) | Quality and Context Optimization for Academic Writing Skill | ✅ ACCEPTED |
 | [HUB-ADR 0007](0007-multimodal-youtube-learning-and-transcription.md) | Multimodal Video Ingestion and Belief Archaeology Analysis | ✅ ACCEPTED |
-| [HUB-ADR 0008](0008-spoke-classification-and-functional-ownership.md) | Spoke Classification and Functional Ownership Mapping in CCBA | ✅ ACCEPTED |
-| [HUB-ADR 0009](0009-hub-spoke-sync-and-partition-strategy.md) | Hub-Spoke Synchronization and Directory Partitioning Strategy | ✅ ACCEPTED |
 | [HUB-ADR 0010](0010-skills-integration-and-rag-boundaries.md) | Phân Định Ranh Giới Tích Hợp Kỹ Năng Nghiên Cứu & Mẫu Thử | ✅ ACCEPTED |
 | [HUB-ADR 0017](0017-dynamic-override-notebook-ids-via-environment-variables.md) | Dynamic Override of Notebook IDs via Environment Variables | ✅ ACCEPTED |
 | [HUB-ADR 0018](0018-remove-idop-scaffolder-from-hub.md) | Loại bỏ skill ccba-idop-scaffolder khỏi Central Hub | ✅ ACCEPTED |
@@ -28,7 +27,6 @@ Tài liệu này lưu trữ toàn bộ các Quyết định Kiến trúc (ADRs) 
 | [HUB-ADR 0022](0022-restrict-fast-flag-in-xia-challenge-gate.md) | Restrict --fast from fully bypassing the Challenge Hard Gate in ccba-xia | ✅ ACCEPTED |
 | [HUB-ADR 0023](0023-skill-auto-tuner-integration-via-skillopt.md) | Tích hợp CCBA Skill Auto-Tuner dựa trên phương pháp Microsoft SkillOpt | ✅ ACCEPTED |
 | [HUB-ADR 0024](0024-deepen-tvpl-crawler-module-interface.md) | Tái cấu trúc Sâu (Deep Module) cho Phân hệ TVPL VIP Crawler | ✅ ACCEPTED |
-| [HUB-ADR 0025](0025-ai-gateway-client-configuration-standardization.md) | Standardizing AI Gateway Client Configuration and Model Aliases | ✅ ACCEPTED |
 | [HUB-ADR 0026](0026-isolated-test-runner-and-timeout-policy.md) | Isolated Test Execution and Timeout Policy for Agent Stability | ✅ ACCEPTED |
 | [HUB-ADR 0027](0027-deepen-notebooklm-service-module.md) | Deepen NotebookLMService Module & Separate Service Layer | ✅ ACCEPTED |
 | [HUB-ADR 0028](0028-deepen-detached-execution-engine.md) | Deepen DetachedExecutionEngine in `scripts/eval/process_safety.py` | ✅ ACCEPTED |
@@ -41,7 +39,6 @@ Tài liệu này lưu trữ toàn bộ các Quyết định Kiến trúc (ADRs) 
 | [HUB-ADR 0035](0035-polyglot-deep-modules-and-subagent-guardrails.md) | Polyglot Deep Modules Enforcement and Sub-Agent Review Guardrails | ✅ ACCEPTED |
 | [HUB-ADR 0036](0036-brownfield-spoke-adoption-and-non-destructive-onboarding.md) | Brownfield Spoke Adoption and Non-Destructive Onboarding | ✅ ACCEPTED |
 | [HUB-ADR 0037](0037-constitution-driven-traceability-matrix.md) | Constitution-Driven Traceability Matrix Pattern & Dynamic Knowledge Pointers | ✅ ACCEPTED |
-| [HUB-ADR 0038](0038-unified-okf-v2-bundle-specification.md) | Chuẩn Hóa Cấu Trúc Gói Tri Thức Hợp Nhất OKF Bundle v2.0 (Unified OKF v2.0 Bundle Specification) | ✅ ACCEPTED |
 | [HUB-ADR 0039](0039-autonomous-crawler-to-spoke-ingestion-protocol.md) | Giao Thức Chuyển Giao Tự Động Từ VIP Crawler (Hub) Sang Ingestion Engine (Spoke) | ✅ ACCEPTED |
 | [HUB-ADR 0040](0040-skills-hierarchy-and-automated-governance.md) | Phân Tầng Kỹ Năng Kim Tự Tháp 3 Tầng & Rào Chắn Quản Trị Tự Động (Hard CI Gate) | ✅ ACCEPTED |
 | [HUB-ADR 0041](0041-hub-spoke-ecosystem-taxonomy-and-archetypes.md) | Hub-Spoke Ecosystem Taxonomy, Spoke Archetypes, and Extensibility Framework | ✅ ACCEPTED |
@@ -71,3 +68,13 @@ Tài liệu này lưu trữ toàn bộ các Quyết định Kiến trúc (ADRs) 
 | [HUB-ADR 0065](0065-peer-runtime-hardening-and-topological-fail-closed.md) | Cương Xương Vận Hành Tác Nhân Ngang Hàng, Khóa Topo Fail-Closed và Chuẩn Hóa Phán Quyết | ✅ ACCEPTED |
 | [HUB-ADR 0066](0066-skills-taxonomy-and-multi-environment-distribution-matrix.md) | Skills Taxonomy, Multi-Environment Distribution Matrix, and Slash Command Governance | ✅ ACCEPTED |
 | [HUB-ADR 0067](0067-one-way-door-manifest-and-backpressure-circuit-breaker.md) | One-Way Door Manifest, Cumulative Escalation, and Backpressure Circuit-Breaker | ✅ ACCEPTED |
+
+### ⚠️ Superseded / Historical ADRs
+
+| Mã ADR | Tiêu đề | Trạng thái |
+| :--- | :--- | :---: |
+| [HUB-ADR 0003](0003-object-oriented-plan-management.md) | Object-Oriented Plan Management with File-based Concurrency Lock | ⚠️ DEPRECATED |
+| [HUB-ADR 0008](0008-spoke-classification-and-functional-ownership.md) | Spoke Classification and Functional Ownership Mapping in CCBA | ⚠️ SUPERSEDED |
+| [HUB-ADR 0009](0009-hub-spoke-sync-and-partition-strategy.md) | Hub-Spoke Synchronization and Directory Partitioning Strategy | ⚠️ SUPERSEDED |
+| [HUB-ADR 0025](0025-ai-gateway-client-configuration-standardization.md) | Standardizing AI Gateway Client Configuration and Model Aliases | ⚠️ SUPERSEDED |
+| [HUB-ADR 0038](0038-unified-okf-v2-bundle-specification.md) | Chuẩn Hóa Cấu Trúc Gói Tri Thức Hợp Nhất OKF Bundle v2.0 (Unified OKF v2.0 Bundle Specification) | ⚠️ SUPERSEDED |

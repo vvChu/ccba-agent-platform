@@ -312,14 +312,20 @@ def extract_preserved_sections(existing_content: str) -> str:
     return "\n".join(custom_lines).strip()
 
 
+def _adr_readme_table(adrs: list[dict[str, Any]], heading: str | None = None) -> list[str]:
+    """Render a compact Markdown ADR summary table, optionally prefixed by an H3 heading."""
+    rows = [heading, ""] if heading else []
+    rows.extend(["| Mã ADR | Tiêu đề | Trạng thái |", "| :--- | :--- | :---: |"])
+    for adr in adrs:
+        icon = "✅ ACCEPTED" if adr["status"] == "ACCEPTED" else f"⚠️ {adr['status']}"
+        rows.append(f"| [HUB-ADR {adr['num_str']}]({adr['filename']}) | {adr['title']} | {icon} |")
+    return rows
+
+
 def compile_hub_adr_readme(adr_list: list[dict[str, Any]], target_file: Path) -> str:
     """Generate docs/adr/README.md for Hub."""
     if not adr_list:
         return ""
-
-    first_num = adr_list[0]["num_str"]
-    last_num = adr_list[-1]["num_str"]
-
     lines = [
         "# 🏛️ CCBA Agent Services Platform — Architectural Decision Records (ADRs)",
         "",
@@ -329,19 +335,17 @@ def compile_hub_adr_readme(adr_list: list[dict[str, Any]], target_file: Path) ->
         "",
         "---",
         "",
-        f"## 📑 Danh Mục Quyết Định Kiến Trúc ({first_num} — {last_num})",
+        f"## 📑 Danh Mục Quyết Định Kiến Trúc ({adr_list[0]['num_str']} — {adr_list[-1]['num_str']})",
         "",
-        "| Mã ADR | Tiêu đề | Trạng thái |",
-        "| :--- | :--- | :---: |",
     ]
-
-    for adr in adr_list:
-        status_icon = "✅ ACCEPTED" if adr["status"] == "ACCEPTED" else f"⚠️ {adr['status']}"
-        lines.append(
-            f"| [HUB-ADR {adr['num_str']}]({adr['filename']}) | {adr['title']} | {status_icon} |"
-        )
-
-    lines.append("")
+    active = [a for a in adr_list if a["status"] == "ACCEPTED"]
+    historical = [a for a in adr_list if a["status"] != "ACCEPTED"]
+    if historical:
+        lines.extend(_adr_readme_table(active, "### ✅ Active ADRs"))
+        lines.append("")
+        lines.extend(_adr_readme_table(historical, "### ⚠️ Superseded / Historical ADRs"))
+    else:
+        lines.extend(_adr_readme_table(active))
     new_content = "\n".join(lines).strip() + "\n"
     if str(target_file) and str(target_file) != ".":
         target_file.write_text(new_content, encoding="utf-8")

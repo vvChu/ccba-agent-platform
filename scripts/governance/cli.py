@@ -15,6 +15,30 @@ if TYPE_CHECKING:
     from .coordinator import DocumentAuditor
 
 
+HUB_AGENTS_MAX_CHARS = 3_000
+
+
+def _check_hub_agents_md_budget(project_root: Path) -> list[str]:
+    """Enforce Wave 1 (#1119) char cap on Hub AGENTS.md files without false-failing Spokes."""
+    if not (
+        (project_root / "packages" / "ccba-harness").is_dir()
+        and (project_root / "AGENTS.md").is_file()
+    ):
+        return []
+    errors: list[str] = []
+    for rel_path in ("AGENTS.md", ".agents/AGENTS.md"):
+        target = project_root / rel_path
+        if not target.is_file():
+            continue
+        length = len(target.read_text(encoding="utf-8"))
+        if length > HUB_AGENTS_MAX_CHARS:
+            errors.append(
+                f"{rel_path} exceeds Hub Layer 1 budget ({length} > {HUB_AGENTS_MAX_CHARS} chars). "
+                "Move detailed prose/rules to docs/rules/ or automated linters."
+            )
+    return errors
+
+
 def run_docs_validation_cli(auditor: DocumentAuditor, args_list: list[str] | None = None) -> int:
     """CLI entry point for document validation (validate_docs.py)."""
     if sys.platform == "win32":
@@ -267,6 +291,14 @@ def run_docs_validation_cli(auditor: DocumentAuditor, args_list: list[str] | Non
         print("\n\x1b[4mArchitecture Drift Check\x1b[0m")
         for err in arch_drift_issues:
             print(f"  \x1b[31mDrift Error:\x1b[0m {err}")
+            total_issues += 1
+            hard_errors_count += 1
+
+    agents_budget_issues = _check_hub_agents_md_budget(auditor.project_root)
+    if agents_budget_issues:
+        print("\n\x1b[4mHub Constitution Budget Check\x1b[0m")
+        for err in agents_budget_issues:
+            print(f"  \x1b[31mBudget Error:\x1b[0m {err}")
             total_issues += 1
             hard_errors_count += 1
 

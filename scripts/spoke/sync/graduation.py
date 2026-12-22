@@ -52,6 +52,13 @@ INVARIANT_KEY_ALIASES: dict[str, str] = {
     "automation-first quality": "automation-first quality & deterministic hard completion lock",
 }
 
+RETIRED_HUB_INVARIANT_KEYS: frozenset[str] = frozenset(
+    {
+        "machine-state path scanner robustness",
+        "static seam verification & ast span inspection invariant",
+    }
+)
+
 
 def normalize_invariant_key(key: str) -> str:
     """Normalizes a Core Invariant bullet title for version-resilient deduplication.
@@ -113,7 +120,10 @@ def merge_core_invariants_block(
     _, spoke_items = parse_fn(spoke_inv_content)
     hub_keys_norm = {normalize_invariant_key(k) for k, _ in hub_items}
     custom_spoke_items = [
-        item_text for k, item_text in spoke_items if normalize_invariant_key(k) not in hub_keys_norm
+        item_text
+        for k, item_text in spoke_items
+        if (norm := normalize_invariant_key(k)) not in hub_keys_norm
+        and norm not in RETIRED_HUB_INVARIANT_KEYS
     ]
     if not custom_spoke_items:
         return hub_inv_content

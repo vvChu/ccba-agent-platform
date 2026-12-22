@@ -299,9 +299,9 @@ STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
         "bigbim-vbpl-digest",
         "legal",
         [
-            "Tra cứu và tóm lược nghị định BIM (NĐ 175) cùng tiêu chuẩn ISO 19650",
-            "Tóm lược điều khoản BIM trong NĐ 175 và quy định nộp BIM theo ISO 19650-1/2/3/5",
-            "Rà soát pháp lý BIM Việt Nam (NĐ 175) và tiêu chuẩn ISO 19650",
+            "Tra cứu và tóm lược nghị định BIM (NĐ 206/207/217/2026) cùng tiêu chuẩn ISO 19650",
+            "Tóm lược điều khoản BIM trong Luật 135/2025 và quy định nộp BIM theo ISO 19650-1/2/3/5",
+            "Rà soát pháp lý BIM Việt Nam (Luật 135/2025, NĐ 206/2026) và tiêu chuẩn ISO 19650",
         ],
         [
             "Tư vấn giải đáp tình huống ngoài phạm vi BIM và lập Phiếu Ý kiến Pháp lý (legal opinion)",

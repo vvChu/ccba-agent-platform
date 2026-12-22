@@ -33,7 +33,7 @@ CCBA Agent Services Platform vận hành theo kiến trúc **Hub-and-Spoke**:
        └───────────────────────┘       └───────────────────────┘       └───────────────────────┘
 ```
 
-- **CCBA Hub (`ccba-agent-platform`)**: Repository trung tâm lưu trữ toàn bộ tài sản trí tuệ chung, bao gồm Hiến pháp tối cao [`AGENTS.md`](.agents/AGENTS.md), <!-- SKILL_COUNT_START -->77<!-- SKILL_COUNT_END --> kỹ năng AI (và <!-- ARCHIVED_WORKFLOW_COUNT_START -->68<!-- ARCHIVED_WORKFLOW_COUNT_END --> workflows được lưu trữ/hợp nhất theo ADR-0056), các gói thư viện lõi và công cụ điều phối đồng bộ.
+- **CCBA Hub (`ccba-agent-platform`)**: Repository trung tâm lưu trữ toàn bộ tài sản trí tuệ chung, bao gồm Hiến pháp tối cao [`AGENTS.md`](.agents/AGENTS.md), <!-- SKILL_COUNT_START -->77<!-- SKILL_COUNT_END --> kỹ năng AI (và <!-- ARCHIVED_WORKFLOW_COUNT_START -->0<!-- ARCHIVED_WORKFLOW_COUNT_END --> workflows được lưu trữ/hợp nhất theo ADR-0056), các gói thư viện lõi và công cụ điều phối đồng bộ.
 - **Dự Án Con (Spokes)**: Các repositories chuyên biệt (như `ccba-legal-knowledge`, `ccba-qc-web-app`, các dự án thẩm tra công trình cụ thể). Spoke kế thừa toàn bộ năng lực AI của Hub thông qua cơ chế **Reuse-First Gate** và công cụ đồng bộ **`sync_spoke.py`**.
 
 ---
@@ -87,7 +87,7 @@ ccba-agent-platform/                    ← Hub Repository
 │   │   ├── ccba-ai-qc-pccc-audit/     ←   Thẩm tra thiết kế PCCC AI
 │   │   ├── ccba-codebase-design/      ←   Nguyên lý thiết kế Deep Modules
 │   │   └── ...                        ←   Và các kỹ năng chuyên dụng khác
-│   ├── workflows/                     ← Workflows lưu trữ an toàn (.md.bak, hợp nhất vào skills)
+│   ├── workflows/                     ← Thư mục workflows (legacy *.md.bak đã dọn sạch, hợp nhất vào skills theo ADR-0056)
 │   └── templates/                     ← Biểu mẫu hành chính & kỹ thuật dùng chung
 ├── .md/                               ← Central Knowledge Base
 │   ├── knowledge/                     ←   Tài liệu nghiên cứu, ADRs, Session Learnings
@@ -101,7 +101,7 @@ ccba-agent-platform/                    ← Hub Repository
 │   ├── ccba-ooxml/                    ←   OOXML presentation builder (Swiss Minimalist & Storytelling), Word Form Filler (auto_map_fields, Dual-Engine Word COM & Layout Guard) & Excel macro calculation
 │   ├── ccba-pdf-prep/                 ←   PDF Vision Preprocessor (in-memory streaming, tiling, title-block, chunks)
 │   ├── ccba-notebooklm/               ←   Google NotebookLM wrapper & Mock client
-│   ├── ccba-legal-intel/              ←   Legal intelligence connectors, OKF v2.2 GoldStandardProcessor & VisualParityAuditor
+│   ├── ccba-legal-intel/              ←   Legal intelligence connectors, OKF v2.4 GoldStandardProcessor & VisualParityAuditor
 │   ├── ccba-qc-core/                  ←   Multi-disciplinary design audit engine (PCCC, MEP, Architectural compliance)
 │   └── mdconverter/                   ←   Document-to-Markdown converter (PDF/DOCX/HTML)
 ├── scripts/                           ← CLI Tooling & Governance Engines
@@ -140,7 +140,7 @@ Toàn bộ <!-- PACKAGE_COUNT_START -->10<!-- PACKAGE_COUNT_END --> gói dịch 
 | **`ccba-ooxml`** | Thao tác DOM file Office (.docx, .pptx, .doc), chuyển đổi DOCX sang vector PDF độc lập chuẩn Dual-Engine (`convert_to_pdf` / `docx_to_pdf`), điền form biểu mẫu tự động bảo toàn bố cục (`WordFormFiller.auto_map_fields` & `FormLayoutGuard`), bảo vệ file mẫu bất biến (`TemplateProtectionError`), sinh slide PowerPoint tự động chuẩn Swiss Minimalist & Storytelling With You (`DeckBuilder`), bóc tách và tái dựng cấu trúc bảng phức tạp (`TableReconstructor`), kiểm định tính toàn vẹn XML và tính toán công thức Excel (`recalc_xlsx`). | `pip install -e "packages/ccba-ooxml"` |
 | **`ccba-pdf-prep`** | Tiền xử lý PDF cho AI Vision: In-memory streaming (Zero Storage Bloat), phân mảnh thông minh (Tiling), bóc tách khung tên bản vẽ, chia nhỏ chunks. | `pip install -e "packages/ccba-pdf-prep"` |
 | **`ccba-notebooklm`** | Tích hợp Google NotebookLM Cloud RAG, sinh Audio Overview, hỗ trợ Mock Client chạy test offline. | `pip install -e "packages/ccba-notebooklm"` |
-| **`ccba-legal-intel`** | Pipeline tự động hóa TVPL VIP, Sharded Legal Registry Compiler (`compile-registry`), đóng gói bộ chuẩn OKF Bundle v2.2 (`OKFBundlePackager`, `GoldStandardProcessor`), chuẩn hóa văn bản OCR đa tầng (`TextNormalizer`, `Cleaners`), giải mã nhị phân công thức MathType MTEF (ADR 0040), kiểm định Visual Parity Gate 4, bóc tách phụ lục, AST diffing và hợp nhất Văn Bản Hợp Nhất (VBHN). | `pip install -e "packages/ccba-legal-intel"` |
+| **`ccba-legal-intel`** | Pipeline tự động hóa TVPL VIP, Sharded Legal Registry Compiler (`compile-registry`), đóng gói bộ chuẩn OKF Bundle v2.4 (`OKFBundlePackager`, `GoldStandardProcessor`), chuẩn hóa văn bản OCR đa tầng (`TextNormalizer`, `Cleaners`), giải mã nhị phân công thức MathType MTEF (ADR 0040), kiểm định Visual Parity Gate 4, bóc tách phụ lục, AST diffing và hợp nhất Văn Bản Hợp Nhất (VBHN). | `pip install -e "packages/ccba-legal-intel"` |
 | **`ccba-qc-core`** | Động cơ thẩm tra thiết kế đa bộ môn (PCCC, MEP, Kiến trúc), phân tích sai lệch quy chuẩn và xuất báo cáo đối soát. | `pip install -e "packages/ccba-qc-core"` |
 | **`mdconverter`** | Chuyển đổi PDF/DOCX/HTML sang Markdown chuẩn, phục hồi bảng biểu vỡ và tiêm anchor điều khoản. | `pip install -e "packages/mdconverter[dev,llm]"` |
 

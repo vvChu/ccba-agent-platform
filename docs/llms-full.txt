@@ -538,7 +538,7 @@ python scripts/validate_skills.py --file .agents/skills/bigbim-risk/SKILL.md --e
 <!-- SKILL 6/77: bigbim-vbpl-digest -->
 # bigbim-vbpl-digest
 
-> **Mô tả ngắn**: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (NĐ 175) cùng tiêu chuẩn ISO 19650-1/2/3/5. Không dùng cho tư vấn hoặc hợp nhất VBHN ngoài BIM/ISO 19650.
+> **Mô tả ngắn**: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (Luật 135/2025, NĐ 206/207/217/2026) và ISO 19650-1/2/3/5. Không dùng cho tư vấn, hợp nhất VBHN ngoài BIM/ISO 19650.
 
 ---
 
@@ -568,7 +568,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py" --spoke . --sync-item bigbim-vbpl-
 ## 2. Mục Đích & Rào Chắn Bất Biến (Defining Constraints)
 
 ### Mục Đích Hoạt Động
-Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (NĐ 175) cùng tiêu chuẩn ISO 19650-1/2/3/5. Không dùng cho tư vấn hoặc hợp nhất VBHN ngoài BIM/ISO 19650.
+Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (Luật 135/2025, NĐ 206/207/217/2026) và ISO 19650-1/2/3/5. Không dùng cho tư vấn, hợp nhất VBHN ngoài BIM/ISO 19650.
 
 Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mực cho AI Agent và kỹ sư, đảm bảo tính tất định và khả năng tái lập trong toàn bộ vòng đời dự án.
 
@@ -590,6 +590,11 @@ Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mự
 - `pháp lý BIM`
 - `quy định nộp BIM`
 - `bắt buộc BIM`
+- `Luật 135/2025`
+- `NĐ 206/2026`
+- `NĐ 207/2026`
+- `NĐ 217/2026`
+- `NĐ 175`
 
 ### Ngữ Cảnh Khuyến Nghị Triệu Hồi
 - Khi cần thực thi nghiệp vụ liên quan trực tiếp đến vai trò: Tóm lược các nghị định, thông tư và tiêu chuẩn ISO 19650 cho BIM.

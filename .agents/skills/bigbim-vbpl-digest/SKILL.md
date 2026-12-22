@@ -1,6 +1,6 @@
 ---
 name: bigbim-vbpl-digest
-description: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (NĐ 175) cùng tiêu chuẩn ISO 19650-1/2/3/5. Không dùng cho tư vấn hoặc hợp nhất VBHN ngoài BIM/ISO 19650.
+description: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (Luật 135/2025, NĐ 206/207/217/2026) và ISO 19650-1/2/3/5. Không dùng cho tư vấn, hợp nhất VBHN ngoài BIM/ISO 19650.
 applies_to:
 - BIM
 - Pháp điển
@@ -27,6 +27,11 @@ triggers:
 - pháp lý BIM
 - quy định nộp BIM
 - bắt buộc BIM
+- Luật 135/2025
+- NĐ 206/2026
+- NĐ 207/2026
+- NĐ 217/2026
+- NĐ 175
 ---
 # BIGBIM VBPL Digest Skill
 
@@ -64,7 +69,7 @@ triggers:
 ## Hub & Execution Context
 
 *   **Skill Path**: `.agents/skills/bigbim-vbpl-digest/SKILL.md`
-*   **Trigger Keywords**: `NĐ 175`, `nghị định BIM`, `Nghị định 175`, `điều khoản BIM`, `ISO 19650`, `điều`, `khoản`, `luật xây dựng BIM`, `pháp lý BIM`, `quy định nộp BIM`, `bắt buộc BIM`, `thời điểm nộp`
+*   **Trigger Keywords**: `Luật 135/2025/QH15`, `NĐ 206/2026`, `NĐ 207/2026`, `NĐ 217/2026`, `NĐ 175` *(chuyển tiếp)*, `nghị định BIM`, `điều khoản BIM`, `ISO 19650`, `điều`, `khoản`, `luật xây dựng BIM`, `pháp lý BIM`, `quy định nộp BIM`, `bắt buộc BIM`, `thời điểm nộp`
 
 ---
 
