@@ -21,10 +21,10 @@ sync_commit: "84aadc9d618d976aba688d8a2df050909241e205"
 covered_sha256:
   packages/ccba-ai/src/ccba_ai/__init__.py: "c40f2edf7e9cc35ce55d01a31d6583a52fe269ca9def4b655d911da1bb99d09a"
   packages/ccba-ai/src/ccba_ai/circuit_breaker.py: "4fc49f34c9b564597c09c8efbd52efc5904d7ed20717a9618e04b8523001c88e"
-  packages/ccba-ai/src/ccba_ai/fallback.py: "eb104ab6c77f8625fe9e11ce48acbeeafa9ea11441302504bb9d2701468da004"
+  packages/ccba-ai/src/ccba_ai/fallback.py: "95ab0f0d9352e5f4e656bc20afcacd8ca45d9f07458c4966a0f21270fe08d568"
   packages/ccba-ai/src/ccba_ai/routing.py: "7be886faf1c71b27fae3db0ffed9f18efd41462a1d0e0b850e44b41671d3daa6"
   packages/ccba-ai/src/ccba_ai/client.py: "8ac15adfd55b9f2e17d8b04462a593006ab78fe210a15afe5c7711fb8018dc20"
-  .agents/skills/ccba-ai-gateway-sdk/SKILL.md: "dc4a612b468abe1c1edb18dd6e581844de706398a2e3555bfeb2dea78816c2d8"
+  .agents/skills/ccba-ai-gateway-sdk/SKILL.md: "4e9255a810f6815f81fca021b6b8db4fefce9d716cca9a426dfa44c338e31b8e"
 verification_mode:
   - scaffold
   - sync
@@ -114,7 +114,7 @@ stateDiagram-v2
     state "BUG-PATH: Tier4Ollama - Local Ollama" as Tier4Ollama
     [*] --> Tier2Cloud
     Tier2Cloud --> Tier3DualCLI: when cloud_failed_or_unconfigured
-    Tier3DualCLI --> Tier4Ollama: when cli_unavailable_or_failed
+    Tier3DualCLI --> Tier4Ollama: when cli_unavailable_and_ollama_opted_in
     Tier4Ollama --> CascadeExhausted: when all_fallback_tiers fail
   }
   FailoverCascade --> ResponseDelivered: when any fallback_tier succeeds
@@ -130,7 +130,7 @@ stateDiagram-v2
 
 **Danh sách đường dẫn phản chứng (`bug_path`) & bước ẩn bàn giao kèm sơ đồ:**
 - `bug_path_1` (Circuit Breaker Fast-Fail): `[{"from": "CircuitClosed", "to": "RetryAttempt", "when": "allow_request is true"}, {"from": "RetryAttempt", "to": "CircuitOpen", "when": "consecutive_failures reaches threshold"}, {"from": "CircuitOpen", "to": "FastFailRejected", "when": "check_allowed before recovery_timeout"}]`
-- `bug_path_2` (Multi-Tier Cascade Exhaustion): `[{"from": "CircuitOpen", "to": "Tier2Cloud", "when": "router_failover enabled"}, {"from": "Tier2Cloud", "to": "Tier3DualCLI", "when": "cloud_failed_or_unconfigured"}, {"from": "Tier3DualCLI", "to": "Tier4Ollama", "when": "cli_unavailable_or_failed"}, {"from": "Tier4Ollama", "to": "CascadeExhausted", "when": "all_fallback_tiers fail"}]`
+- `bug_path_2` (Multi-Tier Cascade Exhaustion): `[{"from": "CircuitOpen", "to": "Tier2Cloud", "when": "router_failover enabled"}, {"from": "Tier2Cloud", "to": "Tier3DualCLI", "when": "cloud_failed_or_unconfigured"}, {"from": "Tier3DualCLI", "to": "Tier4Ollama", "when": "cli_unavailable_and_ollama_opted_in"}, {"from": "Tier4Ollama", "to": "CascadeExhausted", "when": "all_fallback_tiers fail"}]`
 - `hidden_steps` (lược bỏ để giữ ngân sách $\le 20$ cạnh):
   - `Tier1Gateway -> ResponseDelivered` (thành công ngay tại Tier 1 qua `RetryAttempt -> CircuitClosed`).
   - `Tier4Ollama -> Tier5Mock -> ResponseDelivered` (khi bật `enable_mock_fallback=True` hoặc `CCBA_AI_MOCK=1`).

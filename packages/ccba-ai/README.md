@@ -31,7 +31,7 @@ Tier 1 (Server Spark :8090) ──► Tier 2 (Cloud Direct API) ──► Tier 3
 1. **Tier 1 (Default):** LiteLLM Server Spark (`http://<AI_GATEWAY_HOST>:8090/v1`).
 2. **Tier 2 (Cloud Direct Fallback):** Tự động phát hiện các biến môi trường `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY` để gọi trực tiếp tới Cloud Provider khi Server Spark bảo trì.
 3. **Tier 3 (Dual-CLI Provider Matrix & Persistent Daemon Bridge):** Zero-config fallback qua GitHub Copilot CLI (`copilot.exe` — GPT-5.4 / GPT-5.4-mini / Claude) và Antigravity CLI (`agy.exe` — Gemini 3.7 Flash). Tự động điều phối theo Model-Family Affinity, hỗ trợ Cross-CLI Failover, và tích hợp Persistent Stdio Daemon Bridge giúp giảm độ trễ từ ~41s xuống ~2.6s/call [đo thực tế].
-4. **Tier 4 (Local Offline LLM — Opt-In):** Mặc định bị bỏ qua trong chuỗi failover (do hạ tầng sản xuất chạy trên `vLLM + LiteLLM :8090`); chỉ kích hoạt khi đặt tường minh `OLLAMA_URL`, `OLLAMA_HOST`, hoặc `CCBA_AI_ENABLE_OLLAMA=1` cho kịch bản air-gapped.
+4. **Tier 4 (Local Offline LLM — Opt-In):** Mặc định bị bỏ qua trong chuỗi failover (do hạ tầng sản xuất chạy trên `vLLM + LiteLLM :8090`); chỉ kích hoạt khi đặt tường minh `OLLAMA_URL`, `OLLAMA_HOST`, hoặc `CCBA_AI_ENABLE_OLLAMA=1` cho kịch bản air-gapped. Đặt `CCBA_AI_ENABLE_OLLAMA=0`/`false`/`no`/`off` để tắt cưỡng bức ngay cả khi `OLLAMA_URL`/`OLLAMA_HOST` đã có sẵn trong môi trường.
 5. **Tier 5 (Deterministic Mock Provider):** Giả lập in-memory hoàn toàn không qua mạng, phục vụ Unit Test và No-Network CI khi đặt `CCBA_AI_MOCK=1`.
 
 ---
@@ -110,7 +110,7 @@ GROQ_API_KEY=your-groq-key
 # OLLAMA_URL=http://127.0.0.1:11434/v1
 # OLLAMA_MODEL=qwen2.5-coder:7b
 
-# Tier 4 (Mock Engine)
+# Tier 5 (Mock Engine)
 CCBA_AI_MOCK=0
 
 # MCP Server Workspace Containment (ADR-0061 / Issue #647)

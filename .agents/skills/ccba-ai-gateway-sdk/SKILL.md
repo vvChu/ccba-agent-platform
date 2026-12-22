@@ -127,7 +127,7 @@ graph TD
 - **Tier 1 (Gateway)**: LiteLLM trên Server Spark (:8090).
 - **Tier 2 (Cloud Direct)**: Gọi trực tiếp Google AI Studio / Groq / OpenAI qua API keys cục bộ.
 - **Tier 3 (Dual-CLI)**: Trực tiếp qua Antigravity CLI / GitHub Copilot CLI.
-- **Tier 4 (Local Offline — Opt-In)**: Ollama (`OLLAMA_URL` / `OLLAMA_HOST` / `CCBA_AI_ENABLE_OLLAMA=1`) hoặc local vLLM Qwen 3.6 35B trên DGX Spark.
+- **Tier 4 (Local Offline — Opt-In)**: Ollama (`OLLAMA_URL` / `OLLAMA_HOST` / `CCBA_AI_ENABLE_OLLAMA=1`; đặt `0`/`false`/`no`/`off` để tắt cưỡng bức) hoặc local vLLM Qwen 3.6 35B trên DGX Spark.
 - **Tier 5 (Mock)**: Giả lập kết quả cho testing không tốn token.
 
 **Kháng lỗi Ngân sách (`BudgetExceededError`)**:

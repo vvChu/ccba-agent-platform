@@ -122,7 +122,7 @@ def map_model_for_tier(requested_model: str, tier: TierType, provider_type: str 
     if tier == TierType.TIER5_MOCK:
         return requested_model or "mock-model"
     if tier == TierType.TIER4_OLLAMA:
-        return os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
+        return (os.environ.get("OLLAMA_MODEL") or "").strip() or "qwen2.5-coder:7b"
 
     req = (requested_model or "").lower().strip()
     if req in TIER_FALLBACK_MATRIX and tier.value in TIER_FALLBACK_MATRIX[req]:

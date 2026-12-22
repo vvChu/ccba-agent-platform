@@ -453,14 +453,17 @@ def test_is_tier_failover_exception_status_codes():
 def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -> None:
     """Verify OLLAMA_URL/OLLAMA_HOST normalization prevents /v1/v1 and missing http:// scheme."""
     router = TieredFallbackRouter()
-
-    with patch.dict("os.environ", {"OLLAMA_URL": "http://127.0.0.1:11434/v1/"}, clear=False):
-        cfg = router.get_tier4_ollama_config()
-        assert cfg is not None
-        assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
+    base_ollama_env = {
+        "OLLAMA_URL": "",
+        "OLLAMA_HOST": "",
+        "CCBA_AI_ENABLE_OLLAMA": "",
+        "OLLAMA_MODEL": "",
+    }
 
     with patch.dict(
-        "os.environ", {"OLLAMA_URL": "", "OLLAMA_HOST": "127.0.0.1:11434"}, clear=False
+        "os.environ",
+        {**base_ollama_env, "OLLAMA_URL": "http://127.0.0.1:11434/v1/"},
+        clear=False,
     ):
         cfg = router.get_tier4_ollama_config()
         assert cfg is not None
@@ -468,7 +471,16 @@ def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -
 
     with patch.dict(
         "os.environ",
-        {"OLLAMA_URL": "   ", "OLLAMA_HOST": "", "CCBA_AI_ENABLE_OLLAMA": ""},
+        {**base_ollama_env, "OLLAMA_HOST": "127.0.0.1:11434"},
+        clear=False,
+    ):
+        cfg = router.get_tier4_ollama_config()
+        assert cfg is not None
+        assert cfg["endpoint"] == "http://127.0.0.1:11434/v1"
+
+    with patch.dict(
+        "os.environ",
+        {**base_ollama_env, "OLLAMA_URL": "   "},
         clear=False,
     ):
         cfg = router.get_tier4_ollama_config()
@@ -476,7 +488,7 @@ def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -
 
     with patch.dict(
         "os.environ",
-        {"OLLAMA_URL": "", "OLLAMA_HOST": "", "CCBA_AI_ENABLE_OLLAMA": "1"},
+        {**base_ollama_env, "CCBA_AI_ENABLE_OLLAMA": "1"},
         clear=False,
     ):
         cfg = router.get_tier4_ollama_config()
@@ -486,13 +498,18 @@ def test_tier4_ollama_config_normalizes_scheme_trailing_slash_and_whitespace() -
 
     with patch.dict(
         "os.environ",
-        {"OLLAMA_URL": "HTTP://127.0.0.1:11434/v1/", "OLLAMA_MODEL": "   "},
+        {
+            **base_ollama_env,
+            "OLLAMA_URL": "HTTP://127.0.0.1:11434/v1/",
+            "OLLAMA_MODEL": "   ",
+        },
         clear=False,
     ):
         cfg = router.get_tier4_ollama_config()
         assert cfg is not None
         assert cfg["endpoint"] == "HTTP://127.0.0.1:11434/v1"
         assert cfg["default_model"] == "qwen2.5-coder:7b"
+        assert map_model_for_tier("tier-fast", TierType.TIER4_OLLAMA) == "qwen2.5-coder:7b"
 
     with patch.dict(
         "os.environ",
@@ -511,6 +528,7 @@ def test_tier4_ollama_skipped_in_default_failover_without_opt_in() -> None:
         "OLLAMA_URL": "",
         "OLLAMA_HOST": "",
         "CCBA_AI_ENABLE_OLLAMA": "",
+        "OLLAMA_MODEL": "",
         "GEMINI_API_KEY": "",
         "GROQ_API_KEY": "",
         "OPENAI_API_KEY": "",
@@ -532,13 +550,14 @@ def test_tier4_ollama_skipped_in_default_failover_without_opt_in() -> None:
         assert not any("Ollama" in label for label in sync_labels)
         assert not any("Ollama" in label for label in async_labels)
 
-    explicit_disable_env = {
-        **clean_env,
-        "OLLAMA_URL": "http://127.0.0.1:11434/v1",
-        "CCBA_AI_ENABLE_OLLAMA": "0",
-    }
-    with patch.dict("os.environ", explicit_disable_env, clear=False):
-        assert router.get_tier4_ollama_config() is None
+    for opt_out_value in ("0", "false", "no", "off"):
+        explicit_disable_env = {
+            **clean_env,
+            "OLLAMA_URL": "http://127.0.0.1:11434/v1",
+            "CCBA_AI_ENABLE_OLLAMA": opt_out_value,
+        }
+        with patch.dict("os.environ", explicit_disable_env, clear=False):
+            assert router.get_tier4_ollama_config() is None
 
     opt_in_env = {**clean_env, "CCBA_AI_ENABLE_OLLAMA": "1"}
     with (
