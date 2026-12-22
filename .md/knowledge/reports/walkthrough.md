@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Tier 4 Local Ollama Opt-In (`PR #1131`, `Issue #1122`)
+## `refactor(ccba-ai)`: Chuyển Tier 4 Local Ollama Sang Opt-In Tường Minh & Chuẩn Hóa `OLLAMA_MODEL` (`ADR-0055`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-23`):**
+> - [#1131](https://github.com/vvChu/ccba-agent-platform/pull/1131) (`01897b0e`, `--squash` từ `31c1000f`, `7` files, `+126 / -18`, `ONE_WAY_DOOR` `HUB_CONSTITUTION` qua `docs/adr/0055-*.md`, kèm `Tradeoff Card` ADR-0067; tự động đóng `Issue #1122`; branch `refactor/issue-1122-tier4-ollama-optin` & worktree `/tmp/wt-issue-1122` đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081`; Post-Impl `code_review` phiên gốc mới (`grok-4.7-build`, `9a24b0d9` `APPROVE_WITH_CONDITIONS` `2B/1A` $\to$ `signoff_diff` `e21a9d5b-9da7-45bf-81dd-0ccf2501f75f`, **`FINAL_ACCEPT`**, Risk `1`, `0` blocking, `0` advisory, `same_family: false`, `local_only_review: false`); `door-triage` (`tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1131` MERGED (`01897b0e`), `packages/ccba-ai/tests` (`221 passed in 3.94s`), `verify-ccba-ai/harness/run_verify_ai.py` (`6 passed in 0.43s`), `test_verification_harness_dogfood.py` (`20 passed in 0.57s`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `ccba-ai` `4.42s`, `ccba-diagram` `0.40s`, `ccba-harness` `19.82s`, `ccba-legal-intel` `51.34s`, `ccba-maskara` `0.45s`, `ccba-notebooklm` `0.50s`, `ccba-ooxml` `5.92s`, `ccba-pdf-prep` `9.94s`, `ccba-qc-core` `1.36s`, `mdconverter` `3.16s`, `scripts` `18.57s`, `root-tests`: `712 passed, 1 skipped, 10 deselected in 24.54s`), Cổng 0.3 `PASS` (`100% Hermetic`), `verify-patch --preset ci` (`8/8 PASS` trong `24.8s`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), Base-Ancestor `verify-ccba-ai` (`84aadc9d`) PASS trên `main`, `compile_catalog.py --check` `OK`.**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Opt-In / Explicit Opt-Out & Model Normalization** | [`fallback.py`](../../../packages/ccba-ai/src/ccba_ai/fallback.py) | `get_tier4_ollama_config()` mặc định trả `None` (loại bỏ blind probe `127.0.0.1:11434/v1` khi không đặt `OLLAMA_URL`/`OLLAMA_HOST`/`CCBA_AI_ENABLE_OLLAMA=1`/`true`/`yes`/`on`); hỗ trợ tắt cưỡng bức `CCBA_AI_ENABLE_OLLAMA=0`/`false`/`no`/`off`; chuẩn hóa `map_model_for_tier(..., TierType.TIER4_OLLAMA)` đồng bộ `.strip() or "qwen2.5-coder:7b"` với `default_model`. |
+| **Isolated Unit Tests & Verification Harness** | [`test_fallback.py`](../../../packages/ccba-ai/tests/test_fallback.py), [`test_ai_suite.py`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/harness/test_ai_suite.py), [`verify-ccba-ai/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-ai/SKILL.md) | Cô lập 4 biến env Ollama trong từng sub-case chuẩn hóa; thêm kiểm thử default skip (sync/async), 4 giá trị explicit opt-out (`0`/`false`/`no`/`off`), và opt-in `CCBA_AI_ENABLE_OLLAMA=1`; đặt `CCBA_AI_ENABLE_OLLAMA=1` trong bug-path replay, cập nhật guard statechart `cli_unavailable_and_ollama_opted_in` và đồng bộ LF `covered_sha256` (bảo toàn `sync_commit`). |
+| **Docs & ADR Parity** | [`0055-ccba-ai-multi-tier-failover-and-mock-provider.md`](../../../docs/adr/0055-ccba-ai-multi-tier-failover-and-mock-provider.md), [`README.md`](../../../packages/ccba-ai/README.md), [`ccba-ai-gateway-sdk/SKILL.md`](../../../.agents/skills/ccba-ai-gateway-sdk/SKILL.md) | Bổ sung phụ lục `ADR-0055`, cập nhật hướng dẫn opt-in/explicit opt-out trên `README.md` (sửa nhãn `# Tier 5 (Mock Engine)`) và `ccba-ai-gateway-sdk/SKILL.md`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phase 1 Offline Trace-to-Regression Self-Healing Harness (`PR #1129`, `Issue #1105`)
 ## `feat(ccba-harness)`: Khóa Hồi Quy Tất Định Offline Với 6 Điều Kiện Khóa Cứng `COND-01..06`
 

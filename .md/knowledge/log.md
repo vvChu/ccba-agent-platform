@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Phát Hành Tier 4 Local Ollama Opt-In (`PR #1131 @ 01897b0e`, `Issue #1122` CLOSED)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
+- **Summary**: Hợp nhất [PR #1131](https://github.com/vvChu/ccba-agent-platform/pull/1131) (`01897b0e`, `7` files, `+126/-18`, đóng `#1122`, xóa worktree & branch local/remote): chuyển `TieredFallbackRouter.get_tier4_ollama_config()` sang opt-in (`OLLAMA_URL`/`OLLAMA_HOST`/`CCBA_AI_ENABLE_OLLAMA=1`/`true`/`yes`/`on`), hỗ trợ tắt cưỡng bức `CCBA_AI_ENABLE_OLLAMA=0`/`false`/`no`/`off`, đồng bộ chuẩn hóa `map_model_for_tier(..., TierType.TIER4_OLLAMA)`, cô lập env tests (`221 passed in 3.94s`), cập nhật `verify-ccba-ai` (`run_verify_ai.py` `6/6`, LF `covered_sha256`, giữ nguyên ancestor `sync_commit`) và phụ lục `ADR-0055`. Post-Impl `grok-4.7-build` `9a24b0d9` (`2B/1A`) $\to$ `e21a9d5b` **`FINAL_ACCEPT`** (`Risk: 1`, `0` blk / `0` adv), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor PASS.
+
 ## [2026-12-22] [synthesize] | Phát Hành Phase 1 Offline Trace-to-Regression Harness (`PR #1129 @ 7d7c022c`, `Issue #1105` CLOSED)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
