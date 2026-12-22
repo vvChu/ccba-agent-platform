@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-22] [synthesize] | Phát Hành Phase 1 Offline Trace-to-Regression Harness (`PR #1129 @ 7d7c022c`, `Issue #1105` CLOSED)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
+- **Summary**: Hợp nhất [PR #1129](https://github.com/vvChu/ccba-agent-platform/pull/1129) (`7d7c022c`, `8` files, `+1085/-6`, đóng `#1105`, xóa worktree & branch local/remote): tạo 2 leaf modules `_trace_regression_models.py` (`220` LOC) và `trace_regression.py` (`471` LOC) thực thi trọn bộ `COND-01..06` + `MaskaraScanner(include_pii=True)` fail-closed tại mọi cửa công khai + chuẩn hóa Win32/casefold `COND-03` + adapter `from_query_tracer_dict()` khớp schema `dgx-spark-toolkit`, export tối giản `3` symbols (`247 → 250`), `25 passed in 0.38s`. Pre-Impl `grok-4.7-build` `70f8694a` **`APPROVE_PLAN`**, Post-Impl `36b06901` $\to$ `47654fb3` **`FINAL_ACCEPT`** (`Risk: 1`, `0` blk / `0` adv), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `20/20` PASS.
+
 ## [2026-12-22] [synthesize] | Phát Hành & Đóng Vòng Wave 1 Governance (`PR #1127 @ ef62e304`, `Issue #1119` CLOSED) & Chuẩn Hóa Backlog (`#1122`–`#1126`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md](decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
