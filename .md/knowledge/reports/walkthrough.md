@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Phase 1 Offline Trace-to-Regression Self-Healing Harness (`PR #1129`, `Issue #1105`)
+## `feat(ccba-harness)`: Khóa Hồi Quy Tất Định Offline Với 6 Điều Kiện Khóa Cứng `COND-01..06`
+
+> **Pull Request Đã Hợp Nhất (`2026-12-22`):**
+> - [#1129](https://github.com/vvChu/ccba-agent-platform/pull/1129) (`7d7c022ce48e9ac916d38f5c43e0080b4ca0a729`, `--squash` từ `db60dec5`, `8` files, `+1085 / -6`, `ONE_WAY_DOOR` `PUBLIC_API_SEAM` + `HUB_CONSTITUTION`, kèm `Tradeoff Card` ADR-0067; tự động đóng `Issue #1105`; branch `feat/issue-1105-trace-regression-harness` & worktree `/tmp/wt-issue-1105` đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081`; Pre-Impl Peer Plan Audit (`grok-4.7-build`, `4a3a992b` $\to$ `715b595f` $\to$ `70f8694a`, **`APPROVE_PLAN`**, Risk `2`, `0` blocking, `0` advisory); Post-Impl `code_review` phiên gốc mới (`grok-4.7-build`, `36b06901` `2B/2A` $\to$ `signoff_diff` `47654fb3-0629-48a8-8a0d-6e461e1eacb6`, **`FINAL_ACCEPT`**, Risk `1`, `0` blocking, `0` advisory, `same_family: false`, `local_only_review: false`); `door-triage` (`tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1129` MERGED (`7d7c022c`), `test_trace_regression.py` (`25 passed in 0.38s` `< 2.0s` SLA), `packages/ccba-harness/tests` (`1,002+ passed`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `ccba-ai` `4.97s`, `ccba-diagram` `0.40s`, `ccba-harness` `19.11s`, `ccba-legal-intel` `50.26s`, `ccba-maskara` `0.45s`, `ccba-notebooklm` `0.50s`, `ccba-ooxml` `5.82s`, `ccba-pdf-prep` `9.84s`, `ccba-qc-core` `1.26s`, `mdconverter` `3.31s`, `scripts` `18.17s`, `root-tests`: `712 passed, 1 skipped, 10 deselected in 23.75s`), Cổng 0.3 `PASS` (`100% Hermetic`), `verify-patch --preset ci` (`8/8 PASS` trong `25.3s`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), Base-Ancestor `20/20` `verify-*` skills PASS trên `main`, `compile_catalog.py --check` `OK`.**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Strict Pydantic Contracts (`extra="forbid"`)** | [`_trace_regression_models.py`](../../../packages/ccba-harness/src/ccba_harness/_trace_regression_models.py) (`220` LOC, `0` hàm > 50L) | Định nghĩa `FailureTraceBundle` (+ offline adapter `from_query_tracer_dict()` khớp `QueryTracer.finalize()` từ `dgx-spark-toolkit`, mặc định `maskara_verified=False`), `LockedRegressionCase`, `TraceTriageResult`, `DeterministicCheckSpec` (cấm `LLMRubricScorer`), `EvalItemSpec`, `OfflineReplayResult` với validator khóa cứng `COND-06` (`human_approval_required=True`, `auto_merge_allowed=False`). |
+| **Deep Seam Orchestrator (`COND-01..06`)** | [`trace_regression.py`](../../../packages/ccba-harness/src/ccba_harness/trace_regression.py) (`471` LOC, `0` hàm > 50L) | `TraceRegressionHarness`: `COND-01` offline cassette replay sync/async qua `ExactMatchScorer`/`RegexScorer`/`JsonSchemaScorer`; `COND-02` `0` network/Redis imports; `MaskaraScanner(include_pii=True)` fail-closed trên mọi leaf string ở mọi cửa công khai (kể cả `golden_answer`, `model_provenance`, JSONL reload); `COND-03` (trước `COND-04`) chuẩn hóa Win32 trailing dots/spaces + casefold cả pattern & path (`AGENTS.md`, `ccba-maskara`, `door_policy.py`, `_door_evidence.py`); `COND-04` Rule-First tách `infra_fault`/`corpus_gap`; `COND-05` canonical SHA-256 dedup. |
+| **Public Seam Export & Fast Tests** | [`__init__.py`](../../../packages/ccba-harness/src/ccba_harness/__init__.py), [`AGENTS.md`](../../../packages/ccba-harness/AGENTS.md), [`test_trace_regression.py`](../../../packages/ccba-harness/tests/test_trace_regression.py), [`test_pep562_lazy_seams.py`](../../../packages/ccba-harness/tests/test_pep562_lazy_seams.py) | Lazy export tối giản `3` symbols (`247 → 250`, giữ nguyên `door_policy.py` & `verify-ccba-harness` `covered_sha256`); đồng bộ `catalog.yaml` & `docs/index.html`; `25 passed in 0.38s`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Wave 1 Governance & Backlog Normalization (`PR #1127`, `Issue #1119`)
 ## `refactor(governance)`: Ép Cân `AGENTS.md` `<= 3K` Chars, Dọn `68` `.md.bak`, Gắn `5` ADR `SUPERSEDED`/`DEPRECATED` & Sửa Doc Drift
 
