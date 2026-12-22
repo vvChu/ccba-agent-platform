@@ -168,8 +168,12 @@ def test_cond04_blocks_corpus_gap_and_infra_fault_via_query_tracer_adapter() -> 
         "agents.md",
         "Agents.md",
         "AGENTS.MD",
+        "AGENTS.md.",
+        "AGENTS.md ",
         ".agents/AGENTS.md",
         "tests/AGENTS.md",
+        "docs/adr./0001-test.md",
+        "docs/adr /0001-test.md",
         "services/api/authz_middleware.py",
         "../packages/ccba-maskara/src/ccba_maskara/__init__.py",
         "C:\\repo\\packages\\ccba-harness\\src\\ccba_harness\\door_policy.py",
@@ -315,6 +319,50 @@ def test_maskara_anti_spoofing_secrets_pii_and_import_fail_closed(
     )
     with pytest.raises(ValueError, match="COND-MASKARA-SCAN"):
         harness.triage_bundle(leaked_pii)
+
+    # 2b. Caller-supplied golden_answer / model_provenance and poisoned JSONL store rejected
+    clean_for_lock = _make_clean_code_defect_bundle()
+    check_spec = [DeterministicCheckSpec(kind="exact_match", name="em")]
+    store_poison = tmp_path / "poisoned.jsonl"
+    with pytest.raises(ValueError, match="COND-MASKARA-SCAN"):
+        harness.lock_regression_case(
+            clean_for_lock,
+            checks=check_spec,
+            locked_by_commit="fb611352",
+            golden_answer=f"key {synthetic_key}",
+            store_path=store_poison,
+        )
+    assert not store_poison.exists()
+
+    with pytest.raises(ValueError, match="COND-MASKARA-SCAN"):
+        harness.lock_regression_case(
+            clean_for_lock,
+            checks=check_spec,
+            locked_by_commit="fb611352",
+            model_provenance={"owner_phone": fake_vn_phone},
+            store_path=store_poison,
+        )
+    assert not store_poison.exists()
+
+    # Poisoned JSONL record on disk must be rejected on reload before dedup return
+    locked_clean, _ = harness.lock_regression_case(
+        clean_for_lock,
+        checks=check_spec,
+        locked_by_commit="fb611352",
+        golden_answer="safe",
+        store_path=store_poison,
+    )
+    assert locked_clean is not None
+    tampered = locked_clean.model_copy(update={"model_provenance": {"note": fake_vn_phone}})
+    store_poison.write_text(tampered.model_dump_json() + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="COND-MASKARA-SCAN"):
+        harness.lock_regression_case(
+            clean_for_lock,
+            checks=check_spec,
+            locked_by_commit="fb611352",
+            golden_answer="safe",
+            store_path=store_poison,
+        )
 
     # 3. Fail-closed RuntimeError if ccba_maskara cannot be imported
     clean_bundle = _make_clean_code_defect_bundle()

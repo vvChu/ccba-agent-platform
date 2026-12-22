@@ -113,23 +113,35 @@ def _verify_maskara_clean_payload(payload: Any) -> None:
     for leaf in _iter_leaf_strings(payload):
         findings = scanner.scan_text(leaf, include_pii=True)
         if findings:
-            rule_type = str(findings[0].get("type", "SENSITIVE_DATA"))
+            first = findings[0]
+            rule_label = str(
+                first.get("rule_id")
+                or first.get("rule_name")
+                or first.get("type")
+                or "SENSITIVE_DATA"
+            )
             raise ValueError(
-                f"COND-MASKARA-SCAN violation: unredacted secret or PII detected ({rule_type})"
+                f"COND-MASKARA-SCAN violation: unredacted secret or PII detected ({rule_label})"
             )
 
 
 def _normalize_target_path(raw_path: str) -> tuple[str, bool]:
-    """Normalize a candidate path to POSIX lowercase and flag empty/traversal paths as unsafe."""
+    """Normalize a candidate path to POSIX lowercase, stripping Win32 trailing dots/spaces."""
     cleaned = raw_path.strip().replace("\\", "/")
     cleaned = _DRIVE_PREFIX_RE.sub("", cleaned).lstrip("/")
-    if not cleaned:
+    if not cleaned or "\x00" in cleaned:
         return ("", True)
     norm = posixpath.normpath(cleaned)
-    parts = norm.split("/")
-    if norm in ("", ".", "..") or ".." in parts:
+    raw_parts = norm.split("/")
+    if norm in ("", ".", "..") or ".." in raw_parts:
         return (norm, True)
-    return (norm.casefold(), False)
+    canon_parts: list[str] = []
+    for part in raw_parts:
+        stripped = part.rstrip(". ")
+        if not stripped or stripped in (".", ".."):
+            return (norm, True)
+        canon_parts.append(stripped.casefold())
+    return ("/".join(canon_parts), False)
 
 
 def _check_security_perimeter(target_paths: Sequence[str]) -> str | None:
@@ -242,7 +254,7 @@ def _build_scorer(
 
 
 def _load_existing_cases(store_path: Path) -> list[LockedRegressionCase]:
-    """Read existing LockedRegressionCase records from a static JSONL file."""
+    """Read and Maskara-verify LockedRegressionCase records from a static JSONL file."""
     if not store_path.is_file():
         return []
     cases: list[LockedRegressionCase] = []
@@ -250,7 +262,9 @@ def _load_existing_cases(store_path: Path) -> list[LockedRegressionCase]:
         line = raw_line.strip()
         if not line:
             continue
-        cases.append(LockedRegressionCase.model_validate_json(line))
+        case = LockedRegressionCase.model_validate_json(line)
+        _verify_maskara_clean_payload(case.model_dump(mode="python"))
+        cases.append(case)
     return cases
 
 
@@ -396,6 +410,7 @@ class TraceRegressionHarness:
             model_provenance=dict(model_provenance or {}),
             locked_by_commit=locked_by_commit,
         )
+        _verify_maskara_clean_payload(case.model_dump(mode="python"))
         if path_obj is not None:
             path_obj.parent.mkdir(parents=True, exist_ok=True)
             with path_obj.open("a", encoding="utf-8") as handle:
