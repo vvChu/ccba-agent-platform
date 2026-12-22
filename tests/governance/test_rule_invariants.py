@@ -12,6 +12,95 @@ pytestmark = pytest.mark.fast
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_RULE_FILE_BYTES = 24_576
+MAX_AGENTS_MD_CHARS = 3_000
+AGENTS_CONSTITUTION_PATHS: tuple[str, ...] = ("AGENTS.md", ".agents/AGENTS.md")
+AGENTS_PER_PROBE_INVARIANTS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    (
+        "hub-vs-spoke",
+        ("**Hub vs Spoke**", "ccba-agent-platform"),
+        "docs/rules/execution_coordination_guardrails.md",
+    ),
+    (
+        "reuse-first-adr61",
+        (
+            "**Reuse-First Gate & Platform-Aware KISS v2.0 (ADR-0061)**",
+            "find-seam",
+            "ccba:quarantine",
+        ),
+        "scripts/governance/check_dependency_contracts.py",
+    ),
+    (
+        "session-learnings",
+        ("**Session Learnings Bootstrap**", "session_learnings.md"),
+        ".md/knowledge/session_learnings.md",
+    ),
+    (
+        "hard-completion-adr58",
+        (
+            "**Automation-First Quality & Deterministic Hard Completion Lock (ADR-0058)**",
+            "verify-patch",
+        ),
+        "packages/ccba-harness/src/ccba_harness/verifier.py",
+    ),
+    (
+        "post-impl-gate-adr67",
+        (
+            "**Post-Impl & Merge Verification Gate (ADR-0058 / ADR-0067)**",
+            "door-triage",
+            "--require-post-impl-review",
+        ),
+        "packages/ccba-harness/src/ccba_harness/door_policy.py",
+    ),
+    (
+        "virtual-hub-fallback",
+        ("**Virtual Hub Fallback**", ".agents/skills/"),
+        "scripts/sync_spoke.py",
+    ),
+    (
+        "constitution-preservation",
+        ("**Constitution Preservation**", "Non-Destructive Section Merge"),
+        "scripts/spoke/sync/graduation.py",
+    ),
+    (
+        "skills-governance-adr57",
+        (
+            "**Skills Governance & Two-Stage Decision Framework**",
+            "ADR-0057",
+            "GPI >= 12.0",
+            "--enforce-gpi",
+        ),
+        "scripts/validate_skills.py",
+    ),
+    (
+        "legal-verbatim-adr59",
+        (
+            "**Legal Verbatim Grounding & Mandatory Acquisition Invariant (ADR-0059)**",
+            "SHA-256",
+            "TVPLCrawler",
+        ),
+        "docs/adr/0059-legal-verbatim-grounding-and-mandatory-acquisition-invariant.md",
+    ),
+    (
+        "peer-claim-locking",
+        ("**Multi-Client Peer Claim Locking Invariant**", "in-progress", "--force-with-lease"),
+        "docs/rules/execution_coordination_guardrails.md",
+    ),
+    (
+        "multi-device-decoupling",
+        ("**Single-User Multi-Device & Machine-State Decoupling**", "CCBA_HUB_PATH"),
+        "scripts/spoke/check_spoke_cleanliness.py",
+    ),
+    (
+        "remote-mutation-idempotency",
+        ("**Remote Mutation Idempotency & State Inspection Gate**", "inspect remote state"),
+        "docs/rules/git_conventions.md",
+    ),
+    (
+        "parameter-externalization",
+        ("**Parameter Externalization & Dynamic Scale Invariant**", "choose_model()"),
+        "scripts/governance/check_hardcoded_parameters.py",
+    ),
+)
 GRANDFATHERED_INTERNAL_IGNORE_ERRORS: frozenset[str] = frozenset(
     {
         "ccba_ooxml.validation.*",
@@ -149,3 +238,96 @@ def test_rule_1_23_pr_template_contains_tradeoff_card_labels() -> None:
     assert not missing, (
         f"RULE-1.23 / RULE-5.11 violated — missing Tradeoff Card label(s) in PR template: {missing}"
     )
+
+
+def test_agents_md_char_budget_and_headings_locked() -> None:
+    """Wave 1 (#1119): Both Hub AGENTS.md files must stay <= 3,000 chars with H2 merge anchors."""
+    for rel_path in AGENTS_CONSTITUTION_PATHS:
+        fp = REPO_ROOT / rel_path
+        assert fp.is_file(), f"Missing constitution file: {rel_path}"
+        text = fp.read_text(encoding="utf-8")
+        assert len(text) <= MAX_AGENTS_MD_CHARS, (
+            f"{rel_path} exceeded Wave 1 budget ({len(text)} > {MAX_AGENTS_MD_CHARS} chars)"
+        )
+        assert "## Core Invariants" in text, f"{rel_path} missing '## Core Invariants' H2 anchor"
+        assert "## Progressive Disclosure" in text, (
+            f"{rel_path} missing '## Progressive Disclosure' H2 anchor"
+        )
+
+
+@pytest.mark.parametrize(
+    ("probe_id", "anchors", "backing_asset"),
+    AGENTS_PER_PROBE_INVARIANTS,
+    ids=[row[0] for row in AGENTS_PER_PROBE_INVARIANTS],
+)
+def test_agents_md_per_probe_non_regression(
+    probe_id: str,
+    anchors: tuple[str, ...],
+    backing_asset: str,
+) -> None:
+    """Wave 1 (#1119): Independent per-probe verification for each kept AGENTS.md invariant."""
+    backing_path = REPO_ROOT / backing_asset
+    assert backing_path.is_file(), (
+        f"[{probe_id}] Missing backing rule/linter asset: {backing_asset}"
+    )
+
+    for rel_path in AGENTS_CONSTITUTION_PATHS:
+        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+        missing = [a for a in anchors if a not in text]
+        assert not missing, f"[{probe_id}] {rel_path} missing invariant anchor(s): {missing}"
+
+
+def test_retired_hub_invariants_pruned_during_spoke_merge() -> None:
+    """COND-INVARIANT-KEYS / COND-CLI-EXPLICIT-STAT: Retired Hub keys drop with or without ADR suffix."""
+    from scripts.spoke.sync.graduation import merge_core_invariants_block
+
+    def _parse(block: str) -> tuple[str, list[tuple[str, str]]]:
+        items: list[tuple[str, str]] = []
+        for line in block.splitlines():
+            if line.startswith("- **") and "**:" in line:
+                key = line.split("**", 2)[1]
+                items.append((key, line + "\n"))
+        return ("", items)
+
+    hub_block = "## Core Invariants\n\n- **Hub vs Spoke**: Hub rule.\n"
+    spoke_block = (
+        "## Core Invariants\n\n"
+        "- **Hub vs Spoke**: Old hub rule.\n"
+        "- **Machine-State Path Scanner Robustness (ADR-0061)**: Old suffixed.\n"
+        "- **Machine-State Path Scanner Robustness**: Old unsuffixed.\n"
+        "- **Static Seam Verification & AST Span Inspection Invariant (ADR-0061)**: Old suffixed.\n"
+        "- **Static Seam Verification & AST Span Inspection Invariant**: Old unsuffixed.\n"
+        "- **Spoke Custom Invariant**: Must be preserved.\n"
+    )
+    merged = merge_core_invariants_block(hub_block, spoke_block, _parse)
+    assert "Machine-State Path Scanner Robustness" not in merged
+    assert "Static Seam Verification & AST Span Inspection Invariant" not in merged
+    assert "**Spoke Custom Invariant**: Must be preserved." in merged
+
+
+def test_hub_agents_md_cli_budget_scoped_to_hub_only(tmp_path: Path) -> None:
+    """COND-SPOKE-BUDGET / COND-CLI-EXPLICIT-STAT: CLI stats Hub AGENTS.md directly, skips Spokes."""
+    from scripts.governance.cli import HUB_AGENTS_MAX_CHARS, _check_hub_agents_md_budget
+
+    # Spoke layout (no packages/ccba-harness) -> never false-fails even if > 3000 chars
+    spoke_root = tmp_path / "spoke"
+    (spoke_root / ".agents").mkdir(parents=True)
+    (spoke_root / "AGENTS.md").write_text("x" * (HUB_AGENTS_MAX_CHARS + 500), encoding="utf-8")
+    (spoke_root / ".agents" / "AGENTS.md").write_text(
+        "y" * (HUB_AGENTS_MAX_CHARS + 500), encoding="utf-8"
+    )
+    assert _check_hub_agents_md_budget(spoke_root) == []
+
+    # Hub layout -> flags oversized AGENTS.md and .agents/AGENTS.md directly
+    hub_root = tmp_path / "hub"
+    (hub_root / "packages" / "ccba-harness").mkdir(parents=True)
+    (hub_root / ".agents").mkdir(parents=True)
+    (hub_root / "AGENTS.md").write_text("a" * (HUB_AGENTS_MAX_CHARS + 1), encoding="utf-8")
+    (hub_root / ".agents" / "AGENTS.md").write_text("b" * 100, encoding="utf-8")
+    errors = _check_hub_agents_md_budget(hub_root)
+    assert len(errors) == 1
+    assert "AGENTS.md" in errors[0]
+
+    # Hub within budget -> clean
+    (hub_root / "AGENTS.md").write_text("a" * HUB_AGENTS_MAX_CHARS, encoding="utf-8")
+    assert _check_hub_agents_md_budget(hub_root) == []

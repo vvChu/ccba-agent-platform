@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-22] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`) & Pre-Impl `audit_plan` — Chuẩn Hóa Remote Backlog (5 Issues) & Wave 1 Governance (`#1119`) (`AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer`)
+- **Affected Files**: [decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md](decisions/2026-12-22_remote_issues_audit_and_wave1_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất đánh giá Double-Pass 5 open issues (`#1096`, `#1105`, `#1119`, `#1120`, `#1121`), `/ccba-grilling` (`Q1`–`Q5`), và Pre-Impl Peer Plan Audit 2 Pass (`grok-4.7-build`, `4982c4eb` `REVISE_PLAN` $\to$ `c29e9d67` **`APPROVE_PLAN`**, `Risk: 2`, `0` blocking, `5/5` điều kiện `COND-ARCH-MARKER`, `COND-SPOKE-BUDGET`, `COND-INVARIANT-KEYS`, `COND-ADR-0025`, `COND-TAXONOMY-175`, `COND-CLI-EXPLICIT-STAT` đối soát `file:line` `[ADOPT_AS_IS]`). Kế hoạch gồm Pha A (chuẩn hóa backlog trên GitHub + tách 1 issue Ollama + 4 sub-issues dưới `#1121`) và Pha B (Atomic PR Wave 1 `#1119` — `ONE_WAY_DOOR` `HUB_CONSTITUTION`). Dừng chờ `proceed` (chưa sửa mã nguồn/GitHub).
+
 ## [2026-12-21] [synthesize] | Tổng Kết Phiên 111 — Grok SDLC Hardening Wave 1 & Wave 2 (`PR #1095`, `#1113`, `#1115`, `#1116`, `#1117`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

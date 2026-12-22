@@ -141,9 +141,9 @@ skills:
   posture: seam-exempt
 - name: bigbim-vbpl-digest
   bundle: _bim
-  description: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (NĐ 175) cùng tiêu
-    chuẩn ISO 19650-1/2/3/5. Không dùng cho tư vấn hoặc hợp nhất VBHN ngoài BIM/ISO
-    19650.
+  description: Tra cứu và tóm lược quy định pháp lý BIM Việt Nam (Luật 135/2025, NĐ
+    206/207/217/2026) và ISO 19650-1/2/3/5. Không dùng cho tư vấn, hợp nhất VBHN ngoài
+    BIM/ISO 19650.
   triggers:
   - nghị định BIM
   - điều khoản BIM
@@ -152,6 +152,11 @@ skills:
   - pháp lý BIM
   - quy định nộp BIM
   - bắt buộc BIM
+  - Luật 135/2025
+  - NĐ 206/2026
+  - NĐ 207/2026
+  - NĐ 217/2026
+  - NĐ 175
   skill_path: .agents/skills/bigbim-vbpl-digest/SKILL.md
   command: /bigbim-vbpl-digest
   tier: kernel

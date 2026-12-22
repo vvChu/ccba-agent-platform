@@ -1,7 +1,7 @@
 # 25. Standardizing AI Gateway Client Configuration and Model Aliases
 
 Date: 2026-08-11
-Status: Approved
+* **Status:** SUPERSEDED by HUB-ADR 0029, HUB-ADR 0055
 
 ## Context
 During the document review and grilling process (`/ccba-grill-with-docs`), inconsistencies were identified across environment templates, SDK settings, and service configurations regarding AI Gateway access points, local GPU model alias naming, secret exposure risks, and RAG virtual alias usage.

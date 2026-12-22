@@ -1,5 +1,7 @@
 # ADR 0038: Chuẩn Hóa Cấu Trúc Gói Tri Thức Hợp Nhất OKF Bundle v2.0 (Unified OKF v2.0 Bundle Specification)
 
+* **Status:** SUPERSEDED by HUB-ADR 0049
+
 ## Bối cảnh (Context)
 Trong hệ sinh thái Hub-Spoke của CCBA Platform:
 - Hub (`ccba-agent-platform`) trước đây sử dụng `OKFBundlePackager` ghi YAML frontmatter trực tiếp ở đầu tệp Markdown, đồng thời yêu cầu cây AST phả hệ để phục vụ thuật toán hợp nhất văn bản sửa đổi (VBHN Delta Patching).
