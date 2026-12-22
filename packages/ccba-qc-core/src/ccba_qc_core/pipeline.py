@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,7 +12,7 @@ from PIL import Image
 from ccba_ai import AuditReport
 from ccba_ai.pipeline import QCAuditPipeline as _BaseQCAuditPipeline
 from ccba_ai.routing import ModelArchetype
-from ccba_pdf_prep import render_page_to_image
+from ccba_pdf_prep import PDFDocumentReader, render_page_to_image
 from ccba_qc_core.discovery import DiscoveryEngine
 from ccba_qc_core.pccc import PcccMapReduceEngine
 from ccba_qc_core.quadview import QuadViewAuditEngine
@@ -24,14 +23,6 @@ if TYPE_CHECKING:
     from ccba_ai.protocols import QCAuditEngine, QCDiscoveryEngine, QCReporterEngine
 
 logger = logging.getLogger(__name__)
-
-
-def _get_fitz() -> Any:
-    """Configure PYMUPDF_MESSAGE=fd:2 and lazily load pymupdf."""
-    os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-    import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096  # noqa: TID251
-
-    return fitz
 
 
 class QCBatchOrchestrator:
@@ -59,13 +50,18 @@ class QCBatchOrchestrator:
         if not pdf_path.exists():
             return None
         if pdf_path not in self.pdf_cache:
-            fitz = _get_fitz()
             try:
-                self.pdf_cache[pdf_path] = fitz.open(str(pdf_path))
+                self.pdf_cache[pdf_path] = PDFDocumentReader(pdf_path)
             except Exception as e:
                 logger.error("Error opening %s: %s", pdf_path, e)
                 return None
         return self.pdf_cache[pdf_path]
+
+    def close(self) -> None:
+        """Close all cached PDF document readers (idempotent)."""
+        for doc in self.pdf_cache.values():
+            doc.close()
+        self.pdf_cache.clear()
 
     def find_page_in_dir(self, directory: Path, sheet_code: str) -> tuple[Path, int]:
         """Scans all PDFs in a directory to find the page containing the exact sheet_code."""
@@ -130,30 +126,28 @@ class QCBatchOrchestrator:
         if not self.matrix_csv.exists():
             raise FileNotFoundError(f"Matrix file not found: {self.matrix_csv}")
 
-        df = pd.read_csv(self.matrix_csv)
-        engine = QuadViewAuditEngine(output_dir=self.out_dir, ai_model=ai_model, tile_dpi=150)
-        hstk_dir = self.project_dir / "HSTK BVTC"
+        try:
+            df = pd.read_csv(self.matrix_csv)
+            engine = QuadViewAuditEngine(output_dir=self.out_dir, ai_model=ai_model, tile_dpi=150)
+            hstk_dir = self.project_dir / "HSTK BVTC"
 
-        level_images: dict[str, list[Path]] = {}
-        for _, row in df.iterrows():
-            level, images = await self.prepare_level(row.to_dict(), hstk_dir)
-            level_images[level] = images
+            level_images: dict[str, list[Path]] = {}
+            for _, row in df.iterrows():
+                level, images = await self.prepare_level(row.to_dict(), hstk_dir)
+                level_images[level] = images
 
-        logger.info("Starting concurrent AI audit for %d levels...", len(level_images))
-        results = await engine.run_multi_level_audit(level_images)
+            logger.info("Starting concurrent AI audit for %d levels...", len(level_images))
+            results = await engine.run_multi_level_audit(level_images)
 
-        reporter = ReporterEngine(
-            project_name=self.project_dir.name, author="CCBA Batch Orchestrator"
-        )
-        report_path = self.out_dir / "BATCH_QC_Report_Auto.md"
-        reporter.synthesize(backbone=None, audit_results=results, output_path=report_path)
-        logger.info("Batch Report saved to: %s", report_path)
-
-        for doc in self.pdf_cache.values():
-            doc.close()
-        self.pdf_cache.clear()
-
-        return results
+            reporter = ReporterEngine(
+                project_name=self.project_dir.name, author="CCBA Batch Orchestrator"
+            )
+            report_path = self.out_dir / "BATCH_QC_Report_Auto.md"
+            reporter.synthesize(backbone=None, audit_results=results, output_path=report_path)
+            logger.info("Batch Report saved to: %s", report_path)
+            return results
+        finally:
+            self.close()
 
 
 class QCAuditPipeline(_BaseQCAuditPipeline):

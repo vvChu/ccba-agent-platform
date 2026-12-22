@@ -360,3 +360,36 @@ def test_qc_audit_pipeline_empty_dir_and_fault_tolerant_warnings(
     assert "Discovery warning:" in caplog.text
     assert "Audit run warning:" in caplog.text
     assert "Report synthesis warning:" in caplog.text
+
+
+def test_batch_orchestrator_doc_cache_close_and_uncached_open_failure(tmp_path: Path) -> None:
+    """Verify QCBatchOrchestrator caches PDFDocumentReader, never caches failures, and closes idempotently."""
+    from unittest.mock import MagicMock, patch
+
+    from ccba_qc_core.pipeline import QCBatchOrchestrator
+
+    orch = QCBatchOrchestrator(
+        project_dir=tmp_path,
+        matrix_csv=tmp_path / "missing.csv",
+        out_dir=tmp_path / "out",
+    )
+    assert orch._get_doc(tmp_path / "absent.pdf") is None
+    assert orch.pdf_cache == {}
+
+    broken_pdf = tmp_path / "broken.pdf"
+    broken_pdf.write_bytes(b"not a pdf")
+    with patch("ccba_qc_core.pipeline.PDFDocumentReader", side_effect=RuntimeError("corrupt")):
+        assert orch._get_doc(broken_pdf) is None
+    assert broken_pdf not in orch.pdf_cache
+
+    good_pdf = tmp_path / "good.pdf"
+    good_pdf.write_bytes(b"%PDF-1.4")
+    fake_reader = MagicMock()
+    with patch("ccba_qc_core.pipeline.PDFDocumentReader", return_value=fake_reader):
+        assert orch._get_doc(good_pdf) is fake_reader
+        assert orch._get_doc(good_pdf) is fake_reader
+    assert good_pdf in orch.pdf_cache
+    orch.close()
+    orch.close()  # idempotent
+    fake_reader.close.assert_called_once()
+    assert orch.pdf_cache == {}
