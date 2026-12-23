@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Phát Hành PyMuPDF Reader Deep Seams & Xóa Sạch 4 Quarantines (`PR #1133 @ 59f82571`, `Issue #1096` CLOSED)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
+- **Summary**: Hợp nhất [PR #1133](https://github.com/vvChu/ccba-agent-platform/pull/1133) (`59f82571`, `19` files, `+728/-173`, đóng `#1096`, xóa worktree & branch local/remote): tạo leaf module `packages/ccba-pdf-prep/src/ccba_pdf_prep/reader.py` (`271` LOC, `0` hàm > 50L) với 3 PyMuPDF-backed Deep Seams (`extract_pdf_page_texts`, `iter_pdf_embedded_images` + `PDFEmbeddedImage`, `PDFDocumentReader` + `PDFPageView`, refcounted `_suppress_mupdf_errors`), migrate trọn bộ 4 điểm `# ccba:quarantine` (`provenance.py`, `formula_harvester.py`, `discovery.py`, `pipeline.py`) + `packages/mdconverter/scripts/analyze_pdfs.py`, đưa `Active Valid Quarantines` và `Legacy Raw Bypasses` về `0`, đồng bộ `verify-ccba-pdf-prep`/`verify-ccba-qc-core` LF `covered_sha256` & `catalog.yaml`. Pre-Impl `grok-4.7-build` `a23a97e1` **`APPROVE_PLAN`**, Post-Impl `260f7bf8` **`APPROVE_WITH_CONDITIONS`** (`Risk: 2`, `0` blk / `3` adv đã đối soát `§20.3`), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor PASS.
+
 ## [2026-12-23] [synthesize] | Phát Hành Tier 4 Local Ollama Opt-In (`PR #1131 @ 01897b0e`, `Issue #1122` CLOSED)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
