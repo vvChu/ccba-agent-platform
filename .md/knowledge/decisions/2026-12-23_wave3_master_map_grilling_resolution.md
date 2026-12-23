@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Bản Đồ Triển Khai Chi Tiết: Wave 3 (`#1121`, `#1123`–`#1126`)
 
-> **Trạng thái:** `[IN_PR — PR-1..PR-5 MERGED; PR-6 Wave 3D (#1126) hoàn tất local, chờ Review/Merge]`
+> **Trạng thái:** `[COMPLETED — PR #1140–#1145 MERGED @ cdfcf980; Issues #1121, #1123–#1126 CLOSED]`
 > **Ngày chốt Grilling:** `2026-12-23`
 > **Nhánh Grilling:** Nhánh A — Standard Stress-Test (`Q1`–`Q5`)
 > **Base Commit:** `main @ 44cccdc8`
@@ -57,4 +57,4 @@
 | **PR-3 (`3B-2`)** | `#1124` | `PR #1142 @ 4eaf7ab1` — Hardening `ccba-maskara` (`surrogateescape`, `O_NOFOLLOW`/`fchmod`/`win32`, bỏ `"["`, covering-span union), `6` PBT + `1` regression. | `MERGED` / `#1124 CLOSED` |
 | **PR-4 (`3A-1`)** | `#1123` | `PR #1143 @ afae9eac` — Thu gọn `ccba_ooxml.__all__` `81 -> 22` + `59` uncached `_DEPRECATED_SHIMS` (sunset `2027-06-30`), `include_skill_scripts=True`. | `MERGED` |
 | **PR-5 (`3A-2`)** | `#1123` | `PR #1144 @ b2de99e1` — Facade `ccba_harness.governance` (`47` seams), thu gọn `ccba_harness.__all__` `250 -> 32` + `218` uncached `_DEPRECATED_SHIMS`. | `MERGED` / `#1123 CLOSED` |
-| **PR-6 (`3D`)** | `#1126` | Khóa 4 CI Health Metrics (`AGENTS.md` symmetry, `Q4` ratchet `<= 72 / <= 21 / <= 13 / mi_ceiling 3500`, `strict_quarantine=True` + `GOV-EXPORT-PARITY-GATE`, `test_speed_guard.py --all-fast --strict` + `nightly-slow-tests.yml`), tối ưu 12+1 test chậm + `7` `CodeGroundingEngine` class fixture, cô lập `3` test non-hermetic. | `IN_PR` |
+| **PR-6 (`3D`)** | `#1126` | `PR #1145 @ cdfcf980` — Khóa 4 CI Health Metrics (`AGENTS.md` symmetry, `Q4` ratchet `<= 72 / <= 21 / <= 13 / mi_ceiling 3500`, `strict_quarantine=True` + `GOV-EXPORT-PARITY-GATE`, `test_speed_guard.py --all-fast --strict` `-o junit_duration_report=total` + `nightly-slow-tests.yml`), tối ưu 13 test chậm + `7` `CodeGroundingEngine` class fixture (`1,438/1,438 <= 2.0s`, `53.80s → 34s`), cô lập `3` test non-hermetic. | `MERGED` / `#1126 & #1121 CLOSED` |

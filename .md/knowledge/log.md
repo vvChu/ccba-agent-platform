@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Session Retrospective Wave 3 (`#1121`, `#1123`–`#1126`, PR `#1140`–`#1145`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối chuỗi 6 Micro-PRs Wave 3 (`main @ 44cccdc8 → cdfcf980`, `0` open issues): cập nhật `RULE-1.13`, `RULE-2.3`, `RULE-2.20`, `RULE-4.20`, `RULE-5.11` và thêm `RULE-1.28 [Wave3]` (`session_learnings.md` giữ `<= 10.0 KB`), lưu nhật ký chi tiết vào `archive/session_learnings_history.md`, chốt trạng thái `COMPLETED` cho `2026-12-23_wave3_master_map_grilling_resolution.md` & `index.md`, vượt qua bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-23] [synthesize] | Hoàn Tất PR-1..PR-5 Wave 3 (`#1140`–`#1144`) & Mở PR-6 Wave 3D (`#1126`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

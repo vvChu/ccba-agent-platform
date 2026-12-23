@@ -7,7 +7,7 @@
 - **RULE-1.7 [ADR57]**:evaluate-gpi --json,--existing-tier tier-2b(tier:kernel);audit_skills_hygiene.py;3w(compile_catalog.py,compile_skills_docs.py --write,sync_hub_adr_matrix.py).
 - **RULE-1.10 [KISS]**:Seams seam-contracts.yaml(find-seam,compile_catalog.py --query);_fault_tolerant+hooks(QCAuditPipeline).
 - **RULE-1.12 [ADR60]**:Unignore !.agents/teams/;4 Hubs(ccba-agent-platform,ccba-ai-gateway,ccba-legal-knowledge,ccba-bim-knowledge).
-- **RULE-1.13 [Ext]**:No raw model/IP/paths(CCBA_BRAIN_MIRROR_DIR,check_hardcoded_parameters.py,# ccba:allow-raw-model|ip);choose_model()->tier-ocr|fast|reasoning|local/embedding-default;Maskara detect_secrets_in_text & redact_secrets_and_pii(0700/0600);scan_spoke_cleanliness.
+- **RULE-1.13 [Ext]**:No raw model/IP/paths(CCBA_BRAIN_MIRROR_DIR,check_hardcoded_parameters.py,# ccba:allow-raw-model|ip);choose_model()->tier-ocr|fast|reasoning|local/embedding-default;Maskara detect_secrets_in_text & redact_secrets_and_pii(0700/0600,surrogateescape dec/enc,O_NOFOLLOW/fchmod/win32 S_IWRITE,no bare "[",covering-span union);concat synth test secrets;scan_spoke_cleanliness.
 - **RULE-1.14 [ADR62]**:assess_catalog_freshness blocks --apply when stale;Kahn(spoke_bootstrap.py).
 - **RULE-1.18 [ADR66]**:bundle:_core|_software;scope:hub|spoke|universal;required_skills=.agents/skills/.
 - **RULE-1.20 [ADR61]**:posture:/seam_ids:;no dangling ADR refs(sync_hub_adr_matrix.py).
@@ -16,15 +16,16 @@
 - **RULE-1.25 [24KB]**:docs/rules/*.md<=24KB(test_rule_invariants.py);sync_layer2_rules rm LEGACY_MONOLITHIC_RULES(is_symlink()|exists()).
 - **RULE-1.26 [Trig]**:Không dùng...(<=180c,ADR-0040);description/triggers:(score_skill_match,STAY_OFF_ROUTING_MATRIX);Layer07;5-dest /ccba-contribute-to-hub(TVPLCrawler+SHA-256);SKILL_DEPRECATION_ALIASES.
 - **RULE-1.27 [Wave2]**:Cross-bundle demote(`_core`->`_software`) preserves non-SW default sync(`DEPRECATED_REPLACED` if target synced,else `RETIRED_HUB_SKILLS` `REMOVED` only on `--prune-unscoped`,CI disjoint active Hub);`mi_ceiling=3500` LF tokens(`test_real_codebase_skill_token_budget_ratchet`);rm local gitignored `.skill_versions/` after deleting skills;keep `CANONICAL_ANCHORS`(30 rows) immutable.
+- **RULE-1.28 [Wave3]**:4 CI Health Ratchets:AGENTS.md<=3000+symmetric `## Core Invariants`;Skills 1:1(`portals.yaml==index.html==**/SKILL.md`)<=72,dmi!=True<=21,model-only<=13,0 dmi=False in token baseline;strict_quarantine=True+legacy_bypasses==[];ccba_ooxml(22+59 shims)&ccba_harness(32+218 shims,governance=47,sunset 2027-06-30).
 
 ## Miền 2. CI & Chất Lượng
 - **RULE-2.1 [Mypy]**:No ignore_errors=true on ccba_harness._* or new internal pkgs(test_rule_invariants.py);3P ignore_missing_imports=true(pyproject.toml);--preset ci->mypy packages/*/src --follow-imports=silent;opt yaml_mod:Any=None.
 - **RULE-2.2 [5G]**:lint_visual_parity,validate_legal_spoke,test_converter_regression,verify_all_docs_against_pdf,verify_cross_links.
-- **RULE-2.3 [SLA]**:pytest -m fast<2s(+hypothesis ccba_ci derandomize=True,max_examples=50);test_cli_doc_parity.py;exempt scripts/tests/.
+- **RULE-2.3 [SLA]**:pytest -m fast<=2s/3s CI(`test_speed_guard.py --all-fast --strict -o junit_duration_report=total`,fail-closed total==0/no time/fail/timeout)+hypothesis ccba_ci(derandomize=True,max_examples=50);Popen!=mp spawn(PYTHONPATH shadows tests/);CCBA_TEST_LIVE_SIBLING_SPOKES=1;filter git ?? orphans;mock jitter/time in rate-limit tests;test_cli_doc_parity.py.
 - **RULE-2.4 [Links]**:SKILL.md&reports/walkthrough.md ../../../;references/*.md ../../../../&../scripts/;no file:///.
 - **RULE-2.5 [ADR58]**:eval_*.json->archetypes.py(no fallback NĐ30/general);VelocitySignalState v2;Holdout pre-commit;allow_mock_simulator=False;audit_skill_effectiveness+run_eval_pipeline;_run_pre_eval_guards!=delta;verify-patch --preset skill.
 - **RULE-2.9 [Env]**:conftest.py clears Hub/Legal env;E2E CCBA_SKIP_GIT_PULL=1+SHA-256 spoke_registry.yaml;is_ephemeral_spoke_path+is_protected_hub_root.
-- **RULE-2.20 [AST]**:fn<=50L,main<=40L,mod<=800L(peer<650L,0 # ccba:quarantine in harness);_LAZY_EXPORTS+_probe_lazy_export_symbol;parse_markdown_frontmatter;2-Edit+MutProof;statechart_anti_lie+BFS;no 2>/dev/null;B009!=attr.
+- **RULE-2.20 [AST]**:fn<=50L,main<=40L,mod<=800L(peer<650L,0 # ccba:quarantine in harness);_LAZY_EXPORTS+_probe_lazy_export_symbol;NEVER globals()-cache `_DEPRECATED_SHIMS`+`if TYPE_CHECKING: X as X`;DynamicExportsUnpackViolation;visit_Call dynamic imports(args[1],level-1);facade parity(governance.py);parse_markdown_frontmatter;2-Edit+MutProof;statechart_anti_lie+BFS;no 2>/dev/null;B009!=attr.
 - **RULE-2.21 [Hrn]**:20 verify-ccba-* & run_harness_evals --all(--ci-matrix,-n auto --dist=loadfile);covered_sha256(LF)+sync_commit origin/main;SKILL_CONTRACT_TEST_PATHS(-c pyproject.toml);wiki/index.md;--semantic-exit-codes 0|1|2|4|124;$CCBA_HUB_PATH.
 - **RULE-2.22 [Mem]**:compact_session_learnings.py --upsert-rule(10240B)/--append-entry;--compact checks find_dropped_rules!=RULE-X.Y,_rebase_archive_links;.md/knowledge/index.md.
 
@@ -45,7 +46,7 @@
 - **RULE-4.17 [3W]**:RO+AUDIT_BASE_SYSTEM_PROMPT(max_turns=8,--no-tools patch_fast/audit_direct);COND-XX(ADOPT_AS_IS|ADOPT_ADAPTED|REBUT_WITH_EVIDENCE+file:line);test_cli_contract_parity.py.
 - **RULE-4.18 [Clean]**:ADR/OBE->not_planned|completed;upstream_evaluator(120d,COMMERCIAL_LICENSED,partial->ADOPTED,evaluate_triage_gate()==SKIP)+compile_skills(...,include_references=True).
 - **RULE-4.19 [WD]**:90s/+45s,no GROK_BACKEND_SEARCH/MCPS;AutoSynth(max_turns=2);COND-DEGRADED-REASONING;_auto_discover_resume_session_id(!=Plan->Code,<=3P,blk==0);>400L/>20KB;dedup status.json;never overwrite grok_*.md.
-- **RULE-4.20 [Peer]**:Strict YAML envelopes+reviewed_files_sha256({}!=None,__DELETED__);L1 Gate(verify-patch+door-triage,Plan!=Code);signoff 4t+resume<=56k+CD[60..21600s];dedup 900s(--force);MODEL_REFUSAL global 1x/1800s;WARN-FUTURE-TS>60s;[TURN/SIGNOFF] ws-rel;MCP ccba-peer(bg,960s,_WorkspaceLocks,3ch progress);rag:8005->[FALLBACK].
+- **RULE-4.20 [Peer]**:Strict YAML envelopes+reviewed_files_sha256({}!=None,__DELETED__);L1 Gate(verify-patch+door-triage,Plan!=Code);peer_co_review lacks top session_id->followup canonical code_review;signoff 4t+resume<=56k+CD[60..21600s];dedup 900s(--force);MODEL_REFUSAL global 1x/1800s;WARN-FUTURE-TS>60s;[TURN/SIGNOFF] ws-rel;MCP ccba-peer(bg,960s,_WorkspaceLocks,3ch progress);rag:8005->[FALLBACK].
 - **RULE-4.21 [WT]**:Dirty main->git worktree from origin/<def>(fetch --prune,rm pre-merge,REST PUT /pulls/N/merge,door-triage --enforce-tradeoff-card);CCBA_SKIP_GIT_PULL=1 sync_spoke --prune-unscoped;env -u DATABASE_URL pytest;<=2 sub,>=3 RO run_workflow;grep skips .md/scratch/backups/.
 - **RULE-4.22 [Ablation]**:Sandbox-safe A/B via `run_workflow`(research,`parallel<=3`,token-matched `<=5%` LF delta)+cross-family blinded `ccba-peer`(`audit_direct`,`no_tools=true`,shuffled X/Y)+0-regression per-probe cut rule;check `sanitize_review_diff` regex on docstrings(`TOKEN:`);`door-triage` card requires exact `Core Invariant`/`Invalidation Condition`/`Git Hunk Reference`(`<=30L`).
 
@@ -55,7 +56,7 @@
 - **RULE-5.3 [TVPL]**:/,:,- ->space(quote_plus,no %2F);CookieVault(XDG 0600 Fernet);CF(is False!=None).
 - **RULE-5.8 [Think]**:enable_thinking:False/floor;local-instruct|local-coder;G3/4 maxOutputTokens 256/2k/8k/16k/32k(!=minimal G4,/v1/responses).
 - **RULE-5.9 [vLLM]**:~/.cache/vllm Inductor;--reasoning-parser&--tool-call-parser.
-- **RULE-5.11 [GH]**:gh issue/pr view --json;PATCH gh api(!=gh pr edit);pull_request_template.md(test_rule_invariants.py);sanitize_review_diff --base origin/main --head HEAD --check;CI->schedule;--dist=loadfile -n 4.
+- **RULE-5.11 [GH]**:gh issue/pr view --json;PATCH gh api(!=gh pr edit);--body-file/<<'EOF'+jq(!=double-quoted backticks);pull_request_template.md(test_rule_invariants.py);sanitize_review_diff --base origin/main --head HEAD --check;CI->schedule;--dist=loadfile -n 4.
 - **RULE-5.12 [Env]**:.venv/bin/python;wt CLI PYTHONPATH=packages/ccba-harness/src;AGY run_command HTTP_PROXY blocks :8005|:8045|:8090->stdio MCP(ccba-peer,ccba-legal-rag);host NO_PROXY=127.0.0.1,localhost.
 - **RULE-5.13 [OOXML]**:PYMUPDF_MESSAGE=fd:2+_get_fitz();.xlsx guard xl/media/*>2MiB;[XREF] CAD;ParsedOOXMLPackage(make_secure_xml_parser+clone_root),OPC posixpath.normpath,.endswith(".rels"),ZipInfo 1980-01-01.
 
