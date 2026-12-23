@@ -26,8 +26,7 @@ def handle_validate_docs(args: argparse.Namespace, *, hub_root: Path = _ROOT_DIR
         cli_args.append("--changed")
     if getattr(args, "include_archive", False):
         cli_args.append("--include-archive")
-    if getattr(args, "root", None):
-        cli_args.extend(["--root", str(args.root)])
+    cli_args.extend(["--root", str(root)])
     return int(auditor.run_docs_validation_cli(cli_args))
 
 
@@ -46,6 +45,12 @@ def _build_validate_skills_argv(args: argparse.Namespace) -> list[str]:
     return cli_args
 
 
+def _fail_skill_gate(title: str, detail: str, hint: str) -> int:
+    """Emit standard `[ERROR]` + `[INFO]` remediation hint matching `validate_skills.py`."""
+    print(f"\n[ERROR] {title}:\n  {detail}\n\n[INFO] {hint}", file=sys.stderr)
+    return 1
+
+
 def handle_validate_skills(args: argparse.Namespace, *, hub_root: Path = _ROOT_DIR) -> int:
     """Run the 4-gate skill validation pipeline mirroring `scripts/validate_skills.py`."""
     from scripts.doc_auditor import DocumentAuditor
@@ -61,32 +66,29 @@ def handle_validate_skills(args: argparse.Namespace, *, hub_root: Path = _ROOT_D
 
     in_sync, msg = check_catalog_in_sync(project_root)
     if not in_sync:
-        print(
-            "\n[ERROR] [Catalog Compiler] catalog.yaml is OUT OF SYNC with frontmatters:",
-            file=sys.stderr,
+        return _fail_skill_gate(
+            "[Catalog Compiler] catalog.yaml is OUT OF SYNC with frontmatters",
+            msg,
+            "Run 'python scripts/governance/compile_catalog.py' to regenerate catalog.yaml.",
         )
-        print(f"  {msg}", file=sys.stderr)
-        return 1
 
     docs_in_sync, docs_msg = check_skills_docs_in_sync(project_root)
     if not docs_in_sync:
-        print(
-            "\n[ERROR] [Skills Docs Compiler] Documentation/Web assets are OUT OF SYNC with SKILL.md:",
-            file=sys.stderr,
+        return _fail_skill_gate(
+            "[Skills Docs Compiler] Documentation/Web assets are OUT OF SYNC with SKILL.md",
+            docs_msg,
+            "Run 'python scripts/governance/compile_skills_docs.py --write' to regenerate.",
         )
-        print(f"  {docs_msg}", file=sys.stderr)
-        return 1
 
     hygiene_ok, hygiene_msg = check_skills_hygiene(
         project_root, target_path=getattr(args, "file", None)
     )
     if not hygiene_ok:
-        print(
-            "\n[ERROR] [Skills Hygiene Auditor] Skill hygiene violations detected:",
-            file=sys.stderr,
+        return _fail_skill_gate(
+            "[Skills Hygiene Auditor] Skill hygiene violations detected",
+            hygiene_msg,
+            "Run 'python scripts/governance/audit_skills_hygiene.py' for full diagnostic report.",
         )
-        print(f"  {hygiene_msg}", file=sys.stderr)
-        return 1
     return 0
 
 

@@ -6,6 +6,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from scripts.ccba_platform_cli import (
     _COMMAND_HANDLERS,
     build_parser,
@@ -559,3 +561,46 @@ def test_validate_docs_skills_and_compile_catalog_dispatch(tmp_path: Path) -> No
     with patch("scripts.governance.compile_catalog.main", return_value=0) as mock_cat:
         assert main(["compile-catalog", "--check", "--json"]) == 0
         mock_cat.assert_called_once_with(["--check", "--json"])
+
+
+def test_validate_docs_and_doc_audit_forward_hub_root_from_other_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify omitted `--root` still forwards Hub `_ROOT_DIR` even from a non-Hub cwd (VD-01)."""
+    from scripts import ccba_platform_cli
+
+    monkeypatch.chdir(tmp_path)
+    expected_root = str(ccba_platform_cli._ROOT_DIR)
+    for subcmd in ("validate-docs", "doc-audit"):
+        with patch(
+            "scripts.doc_auditor.DocumentAuditor.run_docs_validation_cli", return_value=0
+        ) as mock_docs:
+            assert main([subcmd]) == 0
+            mock_docs.assert_called_once_with(["--root", expected_root])
+
+
+def test_validate_skills_gate_failure_emits_remediation_info(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify 4-gate stderr output preserves `[INFO]` remediation hints (VD-03)."""
+    cases = [
+        ((False, "drift"), (True, ""), (True, ""), "compile_catalog.py"),
+        ((True, ""), (False, "stale"), (True, ""), "compile_skills_docs.py --write"),
+        ((True, ""), (True, ""), (False, "bad"), "audit_skills_hygiene.py"),
+    ]
+    for cat_res, docs_res, hyg_res, expected_hint in cases:
+        with (
+            patch("scripts.doc_auditor.DocumentAuditor.run_skills_validation_cli", return_value=0),
+            patch("scripts.governance.compile_catalog.check_catalog_in_sync", return_value=cat_res),
+            patch(
+                "scripts.governance.compile_skills_docs.check_skills_docs_in_sync",
+                return_value=docs_res,
+            ),
+            patch(
+                "scripts.governance.audit_skills_hygiene.check_skills_hygiene",
+                return_value=hyg_res,
+            ),
+        ):
+            assert main(["validate-skills"]) == 1
+        err = capsys.readouterr().err
+        assert "[INFO]" in err and expected_hint in err

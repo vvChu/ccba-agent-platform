@@ -32,11 +32,19 @@ def test_platform_cli_readme_and_handler_parity() -> None:
     assert set(_COMMAND_HANDLERS.keys()) == registered
 
     readme_text = README_PATH.read_text(encoding="utf-8")
-    documented = set(re.findall(r"`ccba-platform\s+([a-z0-9-]+)(?:\s|`)", readme_text))
+    section_match = re.search(
+        r"### 5\. CLI Điều Phối Hợp Nhất \(`ccba-platform`\)\n(.*?)(?:\n---|\n## |\Z)",
+        readme_text,
+        flags=re.DOTALL,
+    )
+    assert section_match is not None, "Missing section '### 5. CLI Điều Phối Hợp Nhất' in README.md"
+    documented = set(
+        re.findall(r"^\|\s*`ccba-platform\s+([a-z0-9-]+)`\s*\|", section_match.group(1), flags=re.M)
+    )
     missing = registered - documented
     extra = documented - registered
-    assert not missing, f"Subcommand(s) missing from README.md: {sorted(missing)}"
-    assert not extra, f"Unknown subcommand(s) documented in README.md: {sorted(extra)}"
+    assert not missing, f"Subcommand(s) missing from README.md table: {sorted(missing)}"
+    assert not extra, f"Unknown subcommand(s) documented in README.md table: {sorted(extra)}"
 
 
 @pytest.mark.parametrize("subcommand", sorted(_registered_commands()))
