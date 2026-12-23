@@ -8,8 +8,14 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
+
+try:
+    from hypothesis import given
+    from hypothesis import strategies as st
+except ImportError:  # pragma: no cover
+    pytest.skip("hypothesis not installed", allow_module_level=True)
+    given = None  # type: ignore[misc]
+    st = None  # type: ignore[misc]
 from scripts.governance._dependency_quarantine import (
     is_valid_quarantine_path,
     parse_quarantine_marker,

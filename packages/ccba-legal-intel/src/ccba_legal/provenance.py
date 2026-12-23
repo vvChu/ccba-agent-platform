@@ -22,7 +22,11 @@ from ccba_legal.constants import (
     GATE_0_MIN_DOCX_PDF_PARITY,
     GATE_11_MIN_VERBATIM_PARITY,
 )
-from ccba_pdf_prep import extract_pdf_page_texts
+
+try:
+    from ccba_pdf_prep import extract_pdf_page_texts
+except ImportError:  # pragma: no cover — ccba-pdf-prep optional on Spokes
+    extract_pdf_page_texts = None  # type: ignore[assignment]
 
 # Enforce UTF-8 output encoding
 if hasattr(sys.stdout, "reconfigure"):
@@ -127,6 +131,11 @@ def extract_docx_data(docx_path: Path) -> tuple[list[str], int, str]:
 
 def extract_pdf_data(pdf_path: Path) -> tuple[int, str]:
     """Extracts page count and full text from PDF."""
+    if extract_pdf_page_texts is None:  # pragma: no cover
+        raise ImportError(
+            "ccba-pdf-prep is required for PDF provenance checks. "
+            "Install it with: pip install ccba-pdf-prep"
+        )
     pages_text = extract_pdf_page_texts(pdf_path, suppress_errors=True)
     return len(pages_text), "".join(page_text + "\n" for page_text in pages_text)
 

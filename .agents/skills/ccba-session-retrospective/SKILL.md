@@ -22,7 +22,7 @@ keywords:
 - kiểm định quản trị
 metadata:
   author: CCBA
-  version: "1.7.8"
+  version: "1.7.9"
 bundle: _core
 scope: universal
 posture: seam-exempt
@@ -105,7 +105,7 @@ Trước khi đúc kết `RULE-X.Y`, sử dụng đúng vai trò 3 nguồn bằn
 
 ### Bước 3: Tiến hóa Kỹ năng Trực tiếp (Direct Skill Evolution Loop) & Recompilation Gate
 - **Nguyên tắc "Học đi đôi với Hành":** Không dừng lại ở việc ghi nhận thụ động vào `session_learnings.md`. Nếu bài học ở Bước 2 chỉ ra một quy trình trong `SKILL.md` (như `ccba-improve-codebase-architecture`, `ccba-code-review`, `ccba-tvpl-vip-crawler`...) còn thiếu rào chắn hoặc gây sai lệch:
-  * **Bộ lọc `skill-not-used`:** Chỉ đề xuất sửa thân `SKILL.md` khi phiên này đã gọi kỹ năng đó. Kỹ năng có sẵn mà không kích hoạt: chỉ đề xuất chỉnh `description` / `triggers`.
+  * **Bộ lọc `skill-not-used`:** Chỉ đề xuất sửa **thân `SKILL.md`** khi phiên này đã **kích hoạt trực tiếp** kỹ năng đó (qua `/ccba-*` command hoặc `invoke_subagent`). Kỹ năng có sẵn mà không kích hoạt: chỉ đề xuất chỉnh `description`/`triggers` (không sửa logic).
   * **Bộ lọc `already-covered`:** Đọc tệp đích trước khi thêm dòng. Quy tắc đã viết rõ mà Agent vẫn làm sai: chuyển thành kiểm tra tất định (AST / linter / test) hoặc đưa câu lệnh sát bước kích hoạt.
   * **Bổ sung bước rà soát cụ thể:** Đưa các câu hỏi tự phản biện (Pre-Proposal Self-Check) hoặc rào chắn kỹ thuật vào quy trình của Skill tương ứng.
   * **Bắt buộc có Tiêu chí hoàn thành (Exit Criteria):** Mọi bước rà soát mới thêm vào Skill phải có tiêu chí đo lường rõ ràng (ví dụ: bảng xác nhận ✅/❌ 4 dòng, tỷ lệ phục hồi, mã thoát CLI).
@@ -191,6 +191,18 @@ Trước khi kết thúc phiên, Agent **bắt buộc** phải thực hiện quy
   * Tại Spoke **non-git** (như thư mục `project_delivery` trên OneDrive chưa có `.git`): bỏ qua `git`, kiểm tra Root sạch, dọn `.md/scratch/eval_runs/` và đạt Exit `0` cho `wiki_health_linter.py`, `compact_session_learnings.py --check`, `verify-patch`.
   * Tại Spoke dùng Git không khóa nhánh mặc định: tạo commit trực tiếp với message chuẩn `docs(knowledge): session retrospective ...`.
   * Tại Hub (`ccba-agent-platform`) hoặc Protected Spoke có `.githooks/pre-push` chặn đẩy thẳng lên `main`/`master` (như `dgx-spark-toolkit`): thực thi trên `git worktree` cô lập tách từ `origin/<default_branch>` với nhánh PR riêng (`docs/session-retrospective-...` hoặc `chore/session-retrospective-...`), đẩy nhánh và mở PR qua `gh pr create --body-file <body_file>` (nếu `gh pr edit`/`merge` gặp lỗi GraphQL `projectCards` thì chuyển sang REST `gh api repos/<owner>/<repo>/issues/<id>/assignees` và `PUT /pulls/<id>/merge`; bỏ `git push origin --delete` nếu repo tự xóa nhánh sau merge). Nếu nhánh gốc cục bộ đang chứa commit chưa đẩy của phiên đồng đẳng, tuyệt đối không chạy `session_cleanup.py --execute` hoặc `git checkout` trên thư mục gốc đang bận.
+- **Đăng tải nội dung Markdown phức tạp qua `gh` (`# Tránh bash substitution`):**
+  * Cấm truyền chuỗi chứa backticks qua `--body "..."` — bash sẽ cố escape/substitute.
+  * **Quy chuẩn an toàn:** Ghi vào file tạm qua `<<'EOF'` (quoted heredoc, vô hiệu hóa `$`/`` ` `` substitution) rồi dùng `-F`:
+    ```bash
+    cat > .md/scratch/comment_<id>.md <<'EOF'
+    ## Nội dung
+    ```python
+    code block
+    ```
+    EOF
+    gh issue comment <id> -F .md/scratch/comment_<id>.md
+    ```
 - **Tiêu chí hoàn thành:** Workspace sạch sẽ (`git status --short --branch` chỉ còn `## <default_branch>...origin/<default_branch>`, `0` tệp untracked/dirty, tài nguyên canonical `.agents/teams/` và `.env` nguyên vẹn), toàn bộ CI checks trên PR đạt `SUCCESS` (Exit Code `0`), và commit/PR hoàn tất tuân thủ `simplify_gate` cùng `pre-push`.
 
 ### Bước 6: Xuất Báo cáo Tóm tắt (Session Retrospective Summary)

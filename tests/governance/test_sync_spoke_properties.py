@@ -9,8 +9,16 @@ from unittest.mock import patch
 
 import pytest
 import yaml
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
+
+try:
+    from hypothesis import HealthCheck, given, settings
+    from hypothesis import strategies as st
+except ImportError:  # pragma: no cover — hypothesis optional in Hub root venv
+    pytest.skip("hypothesis not installed", allow_module_level=True)
+    HealthCheck = None  # type: ignore[misc]
+    given = None  # type: ignore[misc]
+    settings = None  # type: ignore[misc]
+    st = None  # type: ignore[misc]
 from scripts.spoke.spoke_adopter import merge_workspace_context
 from scripts.spoke.sync.coordinator import merge_agents_constitution, parse_invariants_section
 from scripts.spoke.sync.graduation import (

@@ -249,8 +249,8 @@ def _check_google_drive(download_dir: Path, slug_name: str, extensions: list[str
 def _check_aws_s3(download_dir: Path, slug_name: str, extensions: list[str]) -> bool:
     """Check AWS S3 bucket for the file and download if found."""
     try:
-        import boto3  # type: ignore[import-not-found]
-        from botocore.exceptions import ClientError  # type: ignore[import-not-found]
+        import boto3  # type: ignore[import-untyped]
+        from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
         bucket_name = os.environ.get("AWS_BUCKET_NAME") or os.environ.get("S3_BUCKET")
         if not bucket_name:
