@@ -497,7 +497,9 @@ def _load_live_idop_schemas(
 
 
 def test_tier2_live_idop_schema_and_snapshot_parity_if_present() -> None:
-    """Tier-2 Live Gate: Scans live IDOP core + satellite lists and checks Golden Snapshot parity."""
+    """Tier-2 Live Gate: Opt-in via CCBA_TEST_LIVE_SIBLING_SPOKES=1 against sibling IDOP repo."""
+    if os.environ.get("CCBA_TEST_LIVE_SIBLING_SPOKES") != "1":
+        pytest.skip("Set CCBA_TEST_LIVE_SIBLING_SPOKES=1 to run live sibling IDOP parity gate.")
     sp_dir = _resolve_live_idop_sharepoint_dir()
     if sp_dir is None:
         pytest.skip(

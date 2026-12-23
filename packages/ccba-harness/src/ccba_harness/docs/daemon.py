@@ -275,10 +275,11 @@ class DocAutoEvolutionEngine:
         self,
         root: Path | None = None,
         alert_emitter: Callable[[DocEvolutionReport], bool] | None = None,
+        grounding_engine: CodeGroundingEngine | None = None,
     ) -> None:
         self.root = (root or find_project_root()).resolve()
         self.alert_emitter = alert_emitter
-        self.grounding_engine = CodeGroundingEngine(root=self.root)
+        self.grounding_engine = grounding_engine or CodeGroundingEngine(root=self.root)
         self.session_learnings_path = self.root / ".md" / "knowledge" / "session_learnings.md"
         self.context_doc_path = self.root / "CONTEXT.md"
 

@@ -325,7 +325,9 @@ class TestConversionCache:
 
     def test_multiprocessing_concurrent_writes_preserve_all_entries(self, tmp_path: Path) -> None:
         """Real multi-process writers sharing cache_dir must serialize via FileMutexLock without losing entries."""
-        import multiprocessing
+        import os
+        import subprocess
+        import sys
 
         cache_dir = tmp_path / ".mp_cache"
         files = []
@@ -334,21 +336,30 @@ class TestConversionCache:
             f.write_bytes(f"mp-payload-{idx}".encode())
             files.append((str(cache_dir), str(f), f"# MP Doc {idx}"))
 
-        ctx = multiprocessing.get_context("spawn")
-        procs = [ctx.Process(target=_mp_cache_writer, args=args) for args in files]
+        pkg_root = Path(__file__).resolve().parents[1]
+        repo_root = pkg_root.parents[1]
+        worker_env = dict(os.environ)
+        worker_paths = [
+            str(pkg_root / "src"),
+            str(repo_root / "packages" / "ccba-harness" / "src"),
+        ]
+        existing = worker_env.get("PYTHONPATH", "")
+        worker_env["PYTHONPATH"] = os.pathsep.join(
+            [*worker_paths, existing] if existing else worker_paths
+        )
+        worker_code = (
+            "import sys; from pathlib import Path; "
+            "from mdconverter.core.cache import ConversionCache; "
+            "ConversionCache(cache_dir=Path(sys.argv[1])).set(Path(sys.argv[2]), sys.argv[3], 'mp-worker')"
+        )
+        procs = [
+            subprocess.Popen([sys.executable, "-c", worker_code, *args], env=worker_env)
+            for args in files
+        ]
         for p in procs:
-            p.start()
-        for p in procs:
-            p.join(timeout=15)
-            assert p.exitcode == 0
+            assert p.wait(timeout=15) == 0
 
         verifier = ConversionCache(cache_dir=cache_dir)
         assert verifier.stats()["entries"] == 4
         for _, f_str, expected in files:
             assert verifier.get(Path(f_str)) == expected
-
-
-def _mp_cache_writer(cache_dir_str: str, file_str: str, markdown: str) -> None:
-    """Top-level multiprocessing worker for ConversionCache concurrency test."""
-    cache = ConversionCache(cache_dir=Path(cache_dir_str))
-    cache.set(Path(file_str), markdown, "mp-worker")

@@ -1,5 +1,6 @@
 """Unit tests for crawler multi-attachment discovery and download."""
 
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -9,8 +10,11 @@ from ccba_legal.crawler.tier_downloader import trigger_download
 
 
 @pytest.mark.unit
-def test_trigger_download_discovers_attachments(tmp_path: Path):
+def test_trigger_download_discovers_attachments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that trigger_download discovers and registers tab=7 standalone attachments."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     mock_cdp = MagicMock()
 
     def mock_eval(js: str):

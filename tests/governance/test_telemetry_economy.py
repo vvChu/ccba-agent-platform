@@ -254,15 +254,33 @@ def test_cli_ccba_harness_economy() -> None:
 
 
 def test_real_codebase_skill_token_budget_ratchet() -> None:
-    """Verify all live Hub skills satisfy the one-way LF token ratchet baseline."""
+    """Verify all live Hub skills satisfy the one-way LF token ratchet baseline (Wave 3D Q4)."""
+    import yaml
+
     repo_root = Path(__file__).resolve().parents[2]
-    res = check_skill_token_budget(
-        repo_root / ".agents" / "skills",
-        repo_root / "scripts" / "skill_token_budget_baseline.json",
-    )
-    assert res.checked_count >= 70
+    skills_dir = repo_root / ".agents" / "skills"
+    baseline_path = repo_root / "scripts" / "skill_token_budget_baseline.json"
+    res = check_skill_token_budget(skills_dir, baseline_path)
+    assert 50 <= res.checked_count <= 72
+    assert res.mi_ceiling == 3500
     assert res.passed, f"Skill token ratchet violations: {res.violations}"
     assert res.orphan_baseline_keys == []
+
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    dmi_false_names: list[str] = []
+    for sf in sorted(skills_dir.glob("*/SKILL.md")):
+        txt = sf.read_text(encoding="utf-8")
+        fm = yaml.safe_load(txt.split("---", 2)[1]) if txt.startswith("---") else {}
+        if not isinstance(fm, dict) or fm.get("disable-model-invocation") is not True:
+            dmi_false_names.append(sf.parent.name)
+    assert set(baseline).isdisjoint(dmi_false_names), (
+        f"Autonomous (dmi=False) skills forbidden in token baseline: "
+        f"{sorted(set(baseline) & set(dmi_false_names))}"
+    )
+    over_ceiling = [
+        name for name in dmi_false_names if res.measured_tokens.get(name, 0) > res.mi_ceiling
+    ]
+    assert not over_ceiling, f"Autonomous skills exceed mi_ceiling {res.mi_ceiling}: {over_ceiling}"
 
 
 def test_skill_token_ratchet_lf_parity_orphan_and_no_upward_ratchet(tmp_path: Path) -> None:

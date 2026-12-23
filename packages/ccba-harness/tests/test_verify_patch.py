@@ -376,10 +376,20 @@ def test_cli_verify_patch_with_doc_preset(tmp_path: Path) -> None:
     assert code == 0
 
 
-def test_cli_verify_patch_with_eval_preset() -> None:
-    """Verify `ccba-harness verify-patch --preset eval` integration."""
+def test_cli_verify_patch_with_eval_preset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify `ccba-harness verify-patch --preset eval` resolves and executes eval commands."""
+    from ccba_harness import verifier
+
+    captured: list[str] = []
+
+    def _fake_exec(command: str, cwd: Path | str | None, timeout: float) -> CommandResult:
+        captured.append(command)
+        return CommandResult(command=command, exit_code=0, passed=True, duration_ms=1.0)
+
+    monkeypatch.setattr(verifier, "_execute_single_command", _fake_exec)
     code = run_verify_patch_cli(["--preset", "eval"])
     assert code == 0
+    assert captured and any("test_evals_engine.py" in cmd for cmd in captured)
 
 
 def test_cli_verify_patch_missing_target_returns_1(

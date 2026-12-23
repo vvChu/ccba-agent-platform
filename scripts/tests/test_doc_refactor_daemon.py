@@ -23,11 +23,11 @@ pytestmark = [pytest.mark.fast, pytest.mark.unit]
 class TestDocRefactorDaemon:
     """Test suite for DocAutoEvolutionEngine and auxiliary guards."""
 
-    @pytest.fixture
+    @pytest.fixture(scope="class")
     def project_root(self) -> Path:
         return Path(__file__).resolve().parent.parent.parent
 
-    @pytest.fixture
+    @pytest.fixture(scope="class")
     def grounding_engine(self, project_root: Path) -> CodeGroundingEngine:
         return CodeGroundingEngine(root=project_root)
 
@@ -111,9 +111,15 @@ class TestDocRefactorDaemon:
                 f"Pillar {p.pillar_index} ({p.pillar_title}) is unexpectedly bloated: {p.pattern_count}"
             )
 
-    def test_doc_auto_evolution_engine_dry_run(self, project_root: Path) -> None:
+    def test_doc_auto_evolution_engine_dry_run(
+        self, project_root: Path, grounding_engine: CodeGroundingEngine
+    ) -> None:
         """Verifies that run_nightly_evolution runs cleanly in dry-run mode."""
-        engine = DocAutoEvolutionEngine(root=project_root, alert_emitter=lambda rep: True)
+        engine = DocAutoEvolutionEngine(
+            root=project_root,
+            alert_emitter=lambda rep: True,
+            grounding_engine=grounding_engine,
+        )
         report = engine.run_nightly_evolution(dry_run=True)
 
         assert report.dry_run is True
@@ -127,7 +133,10 @@ class TestDocRefactorDaemon:
         assert "Trụ Cột" in pr_body
 
     def test_empty_push_guard_when_zero_commits(
-        self, project_root: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        project_root: Path,
+        grounding_engine: CodeGroundingEngine,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Verifies that when commits_created is 0, no push or PR is made and empty branch is cleaned up."""
         import subprocess
@@ -152,7 +161,11 @@ class TestDocRefactorDaemon:
 
         monkeypatch.setattr(subprocess, "run", mock_run)
 
-        engine = DocAutoEvolutionEngine(root=project_root, alert_emitter=lambda rep: True)
+        engine = DocAutoEvolutionEngine(
+            root=project_root,
+            alert_emitter=lambda rep: True,
+            grounding_engine=grounding_engine,
+        )
         report = engine.run_nightly_evolution(dry_run=False)
 
         assert report.commits_created == 0
@@ -180,7 +193,11 @@ class TestDocRefactorDaemon:
         assert len(delete_branch) == 1, "Expected git branch -D to clean up empty branch"
 
     def test_doc_refactor_pr_creation_logs_error_and_retries_without_bad_label(
-        self, project_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        self,
+        project_root: Path,
+        grounding_engine: CodeGroundingEngine,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Verifies doc_refactor_daemon logs gh errors and falls back to opening PR without invalid label."""
         import logging
@@ -212,7 +229,11 @@ class TestDocRefactorDaemon:
 
         monkeypatch.setattr(subprocess, "run", mock_run)
 
-        engine = DocAutoEvolutionEngine(root=project_root, alert_emitter=lambda rep: True)
+        engine = DocAutoEvolutionEngine(
+            root=project_root,
+            alert_emitter=lambda rep: True,
+            grounding_engine=grounding_engine,
+        )
         with caplog.at_level(logging.WARNING):
             report = engine.run_nightly_evolution(dry_run=False)
 
@@ -325,7 +346,9 @@ class TestDocRefactorDaemon:
         assert len(violations) == 1
         assert "SEC-1" in violations[0]
 
-    def test_doc_auto_evolution_audit_only_mode(self, project_root: Path) -> None:
+    def test_doc_auto_evolution_audit_only_mode(
+        self, project_root: Path, grounding_engine: CodeGroundingEngine
+    ) -> None:
         """Verifies that audit-only mode runs in-memory and sends alert without git mutation."""
         captured_reports = []
 
@@ -333,7 +356,11 @@ class TestDocRefactorDaemon:
             captured_reports.append(rep)
             return True
 
-        engine = DocAutoEvolutionEngine(root=project_root, alert_emitter=mock_emitter)
+        engine = DocAutoEvolutionEngine(
+            root=project_root,
+            alert_emitter=mock_emitter,
+            grounding_engine=grounding_engine,
+        )
         report = engine.run_nightly_evolution(audit_only=True)
 
         assert report.commits_created == 0
@@ -341,7 +368,9 @@ class TestDocRefactorDaemon:
         assert len(captured_reports) == 1
         assert captured_reports[0].health.timestamp is not None
 
-    def test_dynamic_telegram_alert_and_pr_body(self, project_root: Path) -> None:
+    def test_dynamic_telegram_alert_and_pr_body(
+        self, project_root: Path, grounding_engine: CodeGroundingEngine
+    ) -> None:
         """Verifies that PR body and Telegram alerts dynamically reflect actual pillars and zero hardcoded fake data."""
         captured_messages = []
 
@@ -354,7 +383,11 @@ class TestDocRefactorDaemon:
             captured_messages.append("\n".join(pillar_lines))
             return True
 
-        engine = DocAutoEvolutionEngine(root=project_root, alert_emitter=mock_emitter)
+        engine = DocAutoEvolutionEngine(
+            root=project_root,
+            alert_emitter=mock_emitter,
+            grounding_engine=grounding_engine,
+        )
         report = engine.run_nightly_evolution(dry_run=True)
         engine.send_telegram_alert(report)
 

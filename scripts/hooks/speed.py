@@ -8,13 +8,63 @@ Created by CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng.
 
 from __future__ import annotations
 
+import math
+import os
 import subprocess
+import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from scripts.eval.process_safety import get_venv_python
 
 from .base import BaseHook, HookContext, HookResult
+
+_CI_TRUTHY_VALUES: frozenset[str] = frozenset({"true", "1", "yes"})
+
+
+def resolve_default_fast_threshold() -> float:
+    """Return 3.0s on shared CI runners (matching conftest._is_truthy_ci_env) else 2.0s local."""
+    try:
+        from conftest import _is_truthy_ci_env
+
+        is_ci = bool(_is_truthy_ci_env())
+    except ImportError:
+        ci_val = os.getenv("CI", "").strip().lower()
+        gh_val = os.getenv("GITHUB_ACTIONS", "").strip().lower()
+        is_ci = ci_val in _CI_TRUTHY_VALUES or gh_val in _CI_TRUTHY_VALUES
+    return 3.0 if is_ci else 2.0
+
+
+def parse_junit_slow_cases(
+    junit_xml_path: Path, max_seconds: float
+) -> tuple[int, list[tuple[str, float]]]:
+    """Parse pytest JUnit XML testcase total durations (`junit_duration_report=total`)."""
+    root = ET.parse(junit_xml_path).getroot()
+    total = 0
+    failed = 0
+    slow: list[tuple[str, float]] = []
+    for tc in root.iter("testcase"):
+        total += 1
+        cls = tc.attrib.get("classname", "")
+        name = tc.attrib.get("name", "")
+        label = f"{cls}::{name}" if cls else name
+        if tc.find("failure") is not None or tc.find("error") is not None:
+            failed += 1
+        raw_time = tc.attrib.get("time")
+        if raw_time is None or not raw_time.strip():
+            raise ValueError(f"Testcase '{label}' is missing required 'time' attribute.")
+        duration = float(raw_time)
+        if not math.isfinite(duration) or duration < 0.0:
+            raise ValueError(f"Testcase '{label}' has invalid 'time' attribute: {raw_time!r}.")
+        if duration > max_seconds:
+            slow.append((label, duration))
+    if total == 0:
+        raise ValueError("JUnit XML contains 0 testcase entries.")
+    if failed > 0:
+        raise ValueError(f"JUnit XML contains {failed} failed/errored testcase(s).")
+    slow.sort(key=lambda item: (-round(item[1], 4), item[0]))
+    return total, slow
 
 
 class TestSpeedHook(BaseHook):
@@ -76,6 +126,61 @@ class TestSpeedHook(BaseHook):
         except Exception as e:
             duration = time.perf_counter() - start_time
             return False, duration, f"❌ [TestSpeedGuard Error] '{test_file.name}': {e}"
+
+    def check_all_fast_junit(
+        self, project_root: Path, junit_path: Path | None = None
+    ) -> tuple[bool, int, list[tuple[str, float]], str]:
+        """Run one `pytest -m fast --junitxml=...` pass and enforce per-test duration SLA."""
+        python_exe = get_venv_python(project_root)
+        env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+        if junit_path is not None:
+            return self._run_all_fast_to_xml(python_exe, project_root, junit_path, env)
+        with tempfile.TemporaryDirectory(prefix="ccba_speed_guard_") as tmp_dir:
+            return self._run_all_fast_to_xml(
+                python_exe, project_root, Path(tmp_dir) / "junit_fast.xml", env
+            )
+
+    def _run_all_fast_to_xml(
+        self,
+        python_exe: str,
+        project_root: Path,
+        xml_path: Path,
+        env: dict[str, str],
+    ) -> tuple[bool, int, list[tuple[str, float]], str]:
+        """Execute pytest fast suite into xml_path and evaluate slow test violations."""
+        cmd = [
+            python_exe,
+            "-m",
+            "pytest",
+            "--allow-unscoped",
+            "-m",
+            "fast",
+            "-o",
+            "junit_duration_report=total",
+            f"--junitxml={xml_path}",
+            "-q",
+        ]
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=project_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300.0,
+            )
+        except subprocess.TimeoutExpired:
+            return False, 0, [], "pytest -m fast timed out after 300.0s."
+        if res.returncode != 0 or not xml_path.is_file():
+            tail = (res.stdout + "\n" + res.stderr).strip()[-800:]
+            return False, 0, [], f"pytest -m fast failed (rc={res.returncode}): {tail}"
+        try:
+            total, slow = parse_junit_slow_cases(xml_path, self.max_fast_seconds)
+        except (ET.ParseError, ValueError) as exc:
+            return False, 0, [], f"Invalid JUnit XML '{xml_path}': {exc}"
+        return len(slow) == 0, total, slow, ""
 
     @staticmethod
     def get_modified_test_files(project_root: Path) -> list[Path]:

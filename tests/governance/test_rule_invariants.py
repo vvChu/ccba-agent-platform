@@ -241,7 +241,8 @@ def test_rule_1_23_pr_template_contains_tradeoff_card_labels() -> None:
 
 
 def test_agents_md_char_budget_and_headings_locked() -> None:
-    """Wave 1 (#1119): Both Hub AGENTS.md files must stay <= 3,000 chars with H2 merge anchors."""
+    """Wave 1 (#1119) / Wave 3D (#1126): Hub AGENTS.md files stay <= 3,000 chars and symmetric."""
+    core_sections: dict[str, str] = {}
     for rel_path in AGENTS_CONSTITUTION_PATHS:
         fp = REPO_ROOT / rel_path
         assert fp.is_file(), f"Missing constitution file: {rel_path}"
@@ -253,6 +254,12 @@ def test_agents_md_char_budget_and_headings_locked() -> None:
         assert "## Progressive Disclosure" in text, (
             f"{rel_path} missing '## Progressive Disclosure' H2 anchor"
         )
+        core_sections[rel_path] = text.split("## Core Invariants", 1)[1].split(
+            "## Progressive Disclosure", 1
+        )[0]
+    assert core_sections["AGENTS.md"] == core_sections[".agents/AGENTS.md"], (
+        "AGENTS.md and .agents/AGENTS.md '## Core Invariants' sections have drifted"
+    )
 
 
 @pytest.mark.parametrize(
