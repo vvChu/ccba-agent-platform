@@ -24,6 +24,8 @@ def test_lifecycle_skill_scoping_in_catalog_and_software_spoke_filter(tmp_path: 
 
     assert skills["ccba-pptx"]["bundle"] == "_consulting"
     assert skills["ccba-pptx"]["scope"] == "universal"
+    assert skills["ccba-tvpl-vip-crawler"]["bundle"] == "_consulting"
+    assert skills["ccba-tvpl-vip-crawler"]["scope"] == "universal"
 
     for hub_skill in (
         "ccba-platform",
@@ -48,6 +50,7 @@ def test_lifecycle_skill_scoping_in_catalog_and_software_spoke_filter(tmp_path: 
 
     for excluded in (
         "ccba-pptx",
+        "ccba-tvpl-vip-crawler",
         "ccba-platform",
         "ccba-promote-sandbox",
         "ccba-docs-manager",

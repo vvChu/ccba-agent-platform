@@ -373,13 +373,13 @@ def test_collision_cluster_stay_off_routing() -> None:
     assert total_cases == 50
 
 
-def test_gateway_sdk_vs_hybrid_rag_stay_off_routing() -> None:
-    """Verify stay-off routing between ccba-ai-gateway-sdk and ccba-hybrid-rag-search (BM25/Embedding/RRF probes)."""
+def test_gateway_sdk_absorbs_hybrid_rag_routing_and_vllm_stay_off() -> None:
+    """Verify ccba-ai-gateway-sdk absorbs Hybrid RAG (BM25/Embedding/RRF) probes while staying off ccba-vllm-manager."""
     gw_fm, _ = _load_skill_frontmatter("ccba-ai-gateway-sdk")
-    rag_fm, _ = _load_skill_frontmatter("ccba-hybrid-rag-search")
-    gw_desc, rag_desc = str(gw_fm["description"]), str(rag_fm["description"])
+    vllm_fm, _ = _load_skill_frontmatter("ccba-vllm-manager")
+    gw_desc, vllm_desc = str(gw_fm["description"]), str(vllm_fm["description"])
     gw_triggers = [str(t).lower() for t in gw_fm.get("triggers", [])]
-    rag_triggers = [str(t).lower() for t in rag_fm.get("triggers", [])]
+    vllm_triggers = [str(t).lower() for t in vllm_fm.get("triggers", [])]
 
     rag_probes = [
         "Chạy tìm kiếm ngữ nghĩa kết hợp BM25 và Embedding với RRF Fusion (hybrid rag)",
@@ -387,13 +387,13 @@ def test_gateway_sdk_vs_hybrid_rag_stay_off_routing() -> None:
         "Xây dựng hybrid rag dùng BM25 và RRF Fusion để tìm kiếm ngữ nghĩa",
     ]
     for q in rag_probes:
-        rag_sc = _score_description(q, rag_desc)
         gw_sc = _score_description(q, gw_desc)
-        assert rag_sc > 0 and rag_sc > gw_sc and gw_sc <= 0, (
-            f"Hybrid RAG probe collided with gateway-sdk: {q!r} (rag={rag_sc}, gw={gw_sc})"
+        vllm_sc = _score_description(q, vllm_desc)
+        assert gw_sc > 0 and gw_sc > vllm_sc, (
+            f"Hybrid RAG probe failed to route to gateway-sdk: {q!r} (gw={gw_sc}, vllm={vllm_sc})"
         )
-        assert any(t in q.lower() for t in rag_triggers)
-        assert all(t not in q.lower() for t in gw_triggers)
+        assert any(t in q.lower() for t in gw_triggers)
+        assert all(t not in q.lower() for t in vllm_triggers)
 
     gw_probes = [
         "Kết nối AI Gateway Server Spark qua package ccba-ai và bật circuit breaker",
@@ -401,12 +401,12 @@ def test_gateway_sdk_vs_hybrid_rag_stay_off_routing() -> None:
     ]
     for q in gw_probes:
         gw_sc = _score_description(q, gw_desc)
-        rag_sc = _score_description(q, rag_desc)
-        assert gw_sc > 0 and gw_sc > rag_sc, (
-            f"Gateway probe lost to hybrid-rag: {q!r} (gw={gw_sc}, rag={rag_sc})"
+        vllm_sc = _score_description(q, vllm_desc)
+        assert gw_sc > 0 and gw_sc > vllm_sc, (
+            f"Gateway probe lost to vllm-manager: {q!r} (gw={gw_sc}, vllm={vllm_sc})"
         )
         assert any(t in q.lower() for t in gw_triggers)
-        assert all(t not in q.lower() for t in rag_triggers)
+        assert all(t not in q.lower() for t in vllm_triggers)
 
 
 def test_wave2a_tier2a_demotion_aliases_and_spoke_cleanup(tmp_path: Path) -> None:
@@ -509,6 +509,93 @@ def test_wave2a_tier2a_demotion_aliases_and_spoke_cleanup(tmp_path: Path) -> Non
     assert not (si_skills / "api-circuit-breaker").exists()
 
 
+def test_wave2b_hybrid_rag_demotion_and_flag_bundle_fixes(tmp_path: Path) -> None:
+    """Verify Wave 2B Hybrid RAG demotion, --sync-item cleanup, and seminar/tvpl metadata fixes."""
+    from scripts.spoke.sync.coordinator import SKILL_DEPRECATION_ALIASES
+    from scripts.spoke.sync.scope_pruner import (
+        RETIRED_HUB_SKILLS,
+        cleanup_deprecated_single_item_aliases,
+    )
+
+    assert not (PROJECT_ROOT / ".agents" / "skills" / "ccba-hybrid-rag-search").exists()
+    gw_dir = PROJECT_ROOT / ".agents" / "skills" / "ccba-ai-gateway-sdk"
+    gw_text = (gw_dir / "SKILL.md").read_text(encoding="utf-8")
+    for rf in ("hybrid_rag_search.md", "hybrid_rag_recipes.md"):
+        assert (gw_dir / "references" / rf).is_file()
+        assert rf in gw_text
+    for alias in ("ccba-hybrid-rag-search", "hybrid-rag-search"):
+        assert SKILL_DEPRECATION_ALIASES.get(alias) == "ccba-ai-gateway-sdk"
+        assert alias in RETIRED_HUB_SKILLS
+
+    active_hub_folders = {
+        p.parent.name for p in (PROJECT_ROOT / ".agents" / "skills").glob("*/SKILL.md")
+    }
+    assert RETIRED_HUB_SKILLS.isdisjoint(active_hub_folders)
+
+    si_spoke = tmp_path / "si_rag_spoke"
+    si_skills = si_spoke / ".agents" / "skills"
+    for d in ("ccba-hybrid-rag-search", "hybrid-rag-search"):
+        (si_skills / d).mkdir(parents=True, exist_ok=True)
+    removed = cleanup_deprecated_single_item_aliases(
+        si_spoke, PROJECT_ROOT, si_skills, "ccba-ai-gateway-sdk", SKILL_DEPRECATION_ALIASES, False
+    )
+    assert removed == ["ccba-hybrid-rag-search", "hybrid-rag-search"]
+
+    sem_fm, _ = _load_skill_frontmatter("ccba-seminar-builder")
+    assert sem_fm.get("disable-model-invocation") is True
+    assert float((sem_fm.get("gpi") or {}).get("a", 0.0)) == 1.0
+
+    tvpl_fm, _ = _load_skill_frontmatter("ccba-tvpl-vip-crawler")
+    assert tvpl_fm.get("bundle") == "_consulting"
+    assert tvpl_fm.get("disable-model-invocation") is True
+
+
+def test_wave2b_retired_hub_skills_prune_matrix(tmp_path: Path) -> None:
+    """Verify non-software Spoke default sync preserves local copy while --prune-unscoped prunes RETIRED_HUB_SKILLS."""
+    from scripts.spoke.sync.coordinator import SKILL_DEPRECATION_ALIASES
+    from scripts.spoke.sync.scope_pruner import reconcile_existing_skills
+
+    ns_spoke = tmp_path / "non_sw_spoke"
+    ns_skills = ns_spoke / ".agents" / "skills"
+    for d in (
+        "ccba-hybrid-rag-search",
+        "hybrid-rag-search",
+        "ccba-api-circuit-breaker",
+        "verify-custom",
+    ):
+        (ns_skills / d).mkdir(parents=True, exist_ok=True)
+
+    act_default = reconcile_existing_skills(
+        ns_spoke, ns_skills, {"ccba-implement"}, SKILL_DEPRECATION_ALIASES, prune_unscoped=False
+    )
+    assert all(a["status"] == "PRESERVED" for a in act_default)
+    assert (ns_skills / "ccba-hybrid-rag-search").is_dir()
+
+    act_dry = reconcile_existing_skills(
+        ns_spoke,
+        ns_skills,
+        {"ccba-implement"},
+        SKILL_DEPRECATION_ALIASES,
+        prune_unscoped=True,
+        dry_run=True,
+    )
+    dry_map = {a["name"]: a["status"] for a in act_dry}
+    assert dry_map["ccba-hybrid-rag-search"] == "REMOVED"
+    assert dry_map["verify-custom"] == "PRESERVED"
+    assert (ns_skills / "ccba-hybrid-rag-search").is_dir()
+
+    act_prune = reconcile_existing_skills(
+        ns_spoke, ns_skills, {"ccba-implement"}, SKILL_DEPRECATION_ALIASES, prune_unscoped=True
+    )
+    prune_map = {a["name"]: a["status"] for a in act_prune}
+    assert prune_map["ccba-hybrid-rag-search"] == "REMOVED"
+    assert prune_map["hybrid-rag-search"] == "REMOVED"
+    assert prune_map["ccba-api-circuit-breaker"] == "REMOVED"
+    assert prune_map["verify-custom"] == "PRESERVED"
+    assert not (ns_skills / "ccba-hybrid-rag-search").exists()
+    assert (ns_skills / "verify-custom").is_dir()
+
+
 def test_external_source_skills_have_prompt_injection_guard_and_learn_routing() -> None:
     """Verify COND-03, COND-04 & COND-05R: Prompt Injection Guard in body and 5-destination Learn gate."""
     external_source_skills = [
@@ -520,7 +607,7 @@ def test_external_source_skills_have_prompt_injection_guard_and_learn_routing() 
         "ccba-markdown-document-processing",
         "ccba-notebooklm-connector",
         "ccba-research",
-        "ccba-hybrid-rag-search",
+        "ccba-ai-gateway-sdk",
         "ccba-youtube-learn",
         "ccba-xia",
     ]

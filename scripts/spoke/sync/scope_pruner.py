@@ -9,6 +9,23 @@ from typing import Any
 
 from .base import safe_remove
 
+# Hub skills retired to Tier 2A Progressive References (Wave 2A/2B, Issue #1120).
+# Pruned only when --prune-unscoped is set so non-_software Spokes keep local copies on default sync.
+RETIRED_HUB_SKILLS: frozenset[str] = frozenset(
+    {
+        "ccba-hybrid-rag-search",
+        "hybrid-rag-search",
+        "ccba-api-circuit-breaker",
+        "api-circuit-breaker",
+        "ccba-llm-pipeline-patterns",
+        "llm-pipeline-patterns",
+        "ccba-append-only-logger",
+        "append-only-logger",
+        "ccba-file-stability-guard",
+        "file-stability-guard",
+    }
+)
+
 
 def should_sync_skill_to_spoke(skill_entry: dict[str, Any]) -> bool:
     """Return False only when catalog explicitly marks a skill as scope == 'hub'."""
@@ -41,8 +58,9 @@ def reconcile_existing_skills(
     catalog: dict[str, Any] | None = None,
     prune_unscoped: bool = False,
     dry_run: bool = False,
+    retired_skills: frozenset[str] = RETIRED_HUB_SKILLS,
 ) -> list[dict[str, Any]]:
-    """Preserve custom/other-bundle skills, clean aliases, and prune hub-scoped skills if enabled."""
+    """Preserve custom/other-bundle skills, clean aliases, and prune hub/retired skills if enabled."""
     actions: list[dict[str, Any]] = []
     if not spoke_skills_dir.exists():
         return actions
@@ -54,7 +72,7 @@ def reconcile_existing_skills(
         rel_path = str(existing.relative_to(spoke_root))
         if replacement and replacement in synced_skill_folders:
             status, should_rm = "DEPRECATED_REPLACED", True
-        elif prune_unscoped and existing.name in hub_scoped:
+        elif prune_unscoped and (existing.name in hub_scoped or existing.name in retired_skills):
             status, should_rm = "REMOVED", True
         else:
             status, should_rm = "PRESERVED", False

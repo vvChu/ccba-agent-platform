@@ -3,14 +3,14 @@ name: ccba-tvpl-vip-crawler
 description: Kỹ năng tự động cào và đóng gói văn bản pháp luật VIP TVPL qua Deep Seam
   TVPLCrawler (tự động CookieVault & Mutex).
 disable-model-invocation: true
-bundle: _software
+bundle: _consulting
 scope: universal
 posture: seam-exempt
 tier: kernel
 user-invocable: true
 command: /ccba-tvpl-vip-crawler
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: "CCBA Hub"
 gpi:
   s: 3.0
