@@ -79,8 +79,13 @@ def _parse_cli_args() -> argparse.Namespace:
 def _run_all_fast_cli(args: argparse.Namespace, hook: TestSpeedHook, project_root: Path) -> int:
     """Execute or evaluate `--all-fast` JUnit XML SLA check."""
     if args.junitxml is not None and args.junitxml.is_file():
-        total, slow = parse_junit_slow_cases(args.junitxml, hook.max_fast_seconds)
-        ok, err_msg = len(slow) == 0, ""
+        import xml.etree.ElementTree as ET
+
+        try:
+            total, slow = parse_junit_slow_cases(args.junitxml, hook.max_fast_seconds)
+            ok, err_msg = len(slow) == 0, ""
+        except (ET.ParseError, ValueError) as exc:
+            ok, total, slow, err_msg = False, 0, [], f"Invalid JUnit XML '{args.junitxml}': {exc}"
     else:
         ok, total, slow, err_msg = hook.check_all_fast_junit(project_root, args.junitxml)
 

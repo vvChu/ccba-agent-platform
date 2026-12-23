@@ -8,6 +8,7 @@ Created by CCBA — Trung tâm Tư vấn và Ứng dụng BIM trong Xây dựng.
 
 from __future__ import annotations
 
+import math
 import os
 import subprocess
 import tempfile
@@ -38,18 +39,30 @@ def resolve_default_fast_threshold() -> float:
 def parse_junit_slow_cases(
     junit_xml_path: Path, max_seconds: float
 ) -> tuple[int, list[tuple[str, float]]]:
-    """Parse pytest JUnit XML testcase times (setup+call+teardown) and flag slow tests."""
+    """Parse pytest JUnit XML testcase total durations (`junit_duration_report=total`)."""
     root = ET.parse(junit_xml_path).getroot()
     total = 0
+    failed = 0
     slow: list[tuple[str, float]] = []
     for tc in root.iter("testcase"):
         total += 1
-        duration = float(tc.attrib.get("time", "0") or 0.0)
+        cls = tc.attrib.get("classname", "")
+        name = tc.attrib.get("name", "")
+        label = f"{cls}::{name}" if cls else name
+        if tc.find("failure") is not None or tc.find("error") is not None:
+            failed += 1
+        raw_time = tc.attrib.get("time")
+        if raw_time is None or not raw_time.strip():
+            raise ValueError(f"Testcase '{label}' is missing required 'time' attribute.")
+        duration = float(raw_time)
+        if not math.isfinite(duration) or duration < 0.0:
+            raise ValueError(f"Testcase '{label}' has invalid 'time' attribute: {raw_time!r}.")
         if duration > max_seconds:
-            cls = tc.attrib.get("classname", "")
-            name = tc.attrib.get("name", "")
-            label = f"{cls}::{name}" if cls else name
             slow.append((label, duration))
+    if total == 0:
+        raise ValueError("JUnit XML contains 0 testcase entries.")
+    if failed > 0:
+        raise ValueError(f"JUnit XML contains {failed} failed/errored testcase(s).")
     slow.sort(key=lambda item: (-round(item[1], 4), item[0]))
     return total, slow
 
@@ -142,23 +155,31 @@ class TestSpeedHook(BaseHook):
             "--allow-unscoped",
             "-m",
             "fast",
+            "-o",
+            "junit_duration_report=total",
             f"--junitxml={xml_path}",
             "-q",
         ]
-        res = subprocess.run(
-            cmd,
-            cwd=project_root,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=300.0,
-        )
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=project_root,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300.0,
+            )
+        except subprocess.TimeoutExpired:
+            return False, 0, [], "pytest -m fast timed out after 300.0s."
         if res.returncode != 0 or not xml_path.is_file():
             tail = (res.stdout + "\n" + res.stderr).strip()[-800:]
             return False, 0, [], f"pytest -m fast failed (rc={res.returncode}): {tail}"
-        total, slow = parse_junit_slow_cases(xml_path, self.max_fast_seconds)
+        try:
+            total, slow = parse_junit_slow_cases(xml_path, self.max_fast_seconds)
+        except (ET.ParseError, ValueError) as exc:
+            return False, 0, [], f"Invalid JUnit XML '{xml_path}': {exc}"
         return len(slow) == 0, total, slow, ""
 
     @staticmethod

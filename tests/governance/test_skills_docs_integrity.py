@@ -108,7 +108,7 @@ def test_wave3d_skills_one_way_downward_ratchet(active_skill_names: set[str]) ->
     """Wave 3D (#1126, Q4): Lock Active <= 72, Autonomous (dmi!=True) <= 21, Model-only <= 13."""
     autonomous: list[str] = []
     model_only: list[str] = []
-    for sf in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+    for sf in sorted(SKILLS_DIR.glob("**/SKILL.md")):
         content = sf.read_text(encoding="utf-8")
         fm = yaml.safe_load(content.split("---", 2)[1]) if content.startswith("---") else {}
         if not isinstance(fm, dict):
@@ -292,6 +292,7 @@ def test_index_html_embedded_json_parity(active_skill_names: set[str]) -> None:
         assert m is not None, f"Embedded const {var_name} not found in docs/index.html"
         payloads[var_name] = json.loads(m.group(1))
 
+    assert {s["name"] for s in payloads["SKILLS"]} == active_skill_names
     assert len(payloads["SKILLS"]) == len(active_skill_names)
     assert len(payloads["SKILLS"]) <= 72
     assert len(payloads["PORTALS"]) == 5
