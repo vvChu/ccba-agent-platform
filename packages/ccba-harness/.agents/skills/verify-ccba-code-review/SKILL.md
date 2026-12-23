@@ -22,7 +22,7 @@ covered_sha256:
   .agents/skills/ccba-code-review/SKILL.md: "ad909125571bd5dbde9e3202ba902a1264519c11c2c5f4450555a8cd8a7e2510"
   .agents/skills/ccba-code-review/references/parallel-review-workflow.md: "e8cde906bac988b39eb232d08db83ec306bb3bd9dd07f18e92046e8257d57be5"
   .agents/skills/ccba-code-review/references/unslop_checklist.md: "2a2499376921b379d61a5cfc2bc9531ca823c484a5ffb714ef311a987df66084"
-  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
+  scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:
   - scaffold
   - sync

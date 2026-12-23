@@ -23,7 +23,7 @@ covered_sha256:
   .agents/skills/ccba-implement/references/implement-spec.md: "9270269b622313826e15d9b9563d9dc649a467a1a1290b59292b87b9ac26c601"
   .agents/skills/ccba-implement/references/prototype_logic.md: "3f0ca646b4f1a686af637f65de0ee41b3b5a45b58559c5d070c3cefa7af20ca6"
   .agents/skills/ccba-implement/references/prototyping_patterns.md: "03bba3ace4cf31fb90130f40199689fbf02d55e41c9f21cc815b939c21eede49"
-  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
+  scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:
   - scaffold
   - sync

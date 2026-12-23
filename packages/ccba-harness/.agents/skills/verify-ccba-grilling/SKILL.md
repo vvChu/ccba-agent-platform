@@ -22,7 +22,7 @@ covered_sha256:
   .agents/skills/ccba-grilling/SKILL.md: "95cf9b640da9364ea0eee44810e0cf47ad7e8f93a047329f9b0dbd477e76131f"
   .agents/skills/ccba-grilling/references/to-questionnaire.md: "0536d172206fcfd908e9b1c5b8223b927476fd5ab616ac50812bc0bccbc076e8"
   .agents/skills/ccba-grilling/references/workflow_looping.md: "69b935a69dc71e6495e7d62ba3af64e336b18689a1273cb4cee6eb1a28da0723"
-  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
+  scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:
   - scaffold
   - sync

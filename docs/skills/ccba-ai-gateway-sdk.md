@@ -1,6 +1,6 @@
 # ccba-ai-gateway-sdk
 
-> **Mô tả ngắn**: Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit breaker, pipeline). Không dùng cho quản trị vLLM hoặc tìm kiếm BM25/RRF.
+> **Mô tả ngắn**: Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit breaker, pipeline, Hybrid RAG BM25/Embedding/RRF). Không dùng cho quản trị vLLM.
 
 ---
 
@@ -30,7 +30,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py" --spoke . --sync-item ccba-ai-gate
 ## 2. Mục Đích & Rào Chắn Bất Biến (Defining Constraints)
 
 ### Mục Đích Hoạt Động
-Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit breaker, pipeline). Không dùng cho quản trị vLLM hoặc tìm kiếm BM25/RRF.
+Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit breaker, pipeline, Hybrid RAG BM25/Embedding/RRF). Không dùng cho quản trị vLLM.
 
 Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mực cho AI Agent và kỹ sư, đảm bảo tính tất định và khả năng tái lập trong toàn bộ vòng đời dự án.
 
@@ -57,6 +57,11 @@ Kỹ năng này hoạt động như một giao diện nhận thức chuẩn mự
 - `api circuit breaker`
 - `rate limit`
 - `ccba-api-circuit-breaker`
+- `hybrid rag`
+- `bm25`
+- `embedding search`
+- `rrf`
+- `ccba-hybrid-rag-search`
 
 ### Ngữ Cảnh Khuyến Nghị Triệu Hồi
 - Khi cần thực thi nghiệp vụ liên quan trực tiếp đến vai trò: Giao diện lập trình chuẩn kết nối AI Gateway đa mô hình trên Server Spark.

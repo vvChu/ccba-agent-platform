@@ -22,7 +22,7 @@ covered_sha256:
   .agents/skills/ccba-tdd/SKILL.md: "2333b0ecf8aabbe4664115228e172b2f4e1b2e4b2f34eb0027ececa5f3d76ce1"
   .agents/skills/ccba-tdd/references/tests.md: "859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a"
   .agents/skills/ccba-tdd/references/mocking.md: "3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef"
-  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
+  scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:
   - scaffold
   - sync

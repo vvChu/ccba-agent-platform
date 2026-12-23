@@ -21,7 +21,7 @@ sync_commit: "4dc875c7f0866af9937aa059a51efe0b09f3b7d2"
 covered_sha256:
   .agents/skills/ccba-create-pr/SKILL.md: "ccb577a03cf721b29304d509ab20111a4eb93f04a21b8fbe9ee6523418d42e95"
   .github/pull_request_template.md: "0ba93316462fe7a08c4a637dbd6d80bf89a64f577319bc6d76c1735cb8f20918"
-  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
+  scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:
   - scaffold
   - sync

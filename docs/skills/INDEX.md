@@ -1,6 +1,6 @@
 # CCBA Agent Platform — Danh Mục Kỹ Năng (Skills Catalog Index)
 
-> **Tổng hợp**: 73 Kỹ năng Hoạt động được phân loại vào 5 Cổng Điều Hướng theo chuẩn ADR-0047, ADR-0057 và ADR-0058.
+> **Tổng hợp**: 72 Kỹ năng Hoạt động được phân loại vào 5 Cổng Điều Hướng theo chuẩn ADR-0047, ADR-0057 và ADR-0058.
 
 Trang tài liệu này phục vụ tra cứu nhanh cho kỹ sư và AI Coding Agents trong Terminal hoặc IDE.
 Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm tắt chuẩn máy đọc tại [docs/llms.txt](../llms.txt).
@@ -13,7 +13,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 - [⚙️ Kỹ nghệ Phần mềm & Đa Tác nhân](#core_engineering) (20 skills)
 - [📐 BIGBIM & Thẩm tra AI-QC](#bim_aiqc) (7 skills)
 - [⚖️ Pháp lý Xây dựng & Tự động hóa Văn phòng](#legal_compliance) (10 skills)
-- [🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu](#governance_upkeep) (28 skills)
+- [🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu](#governance_upkeep) (27 skills)
 
 ---
 
@@ -103,7 +103,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 ---
 
 <a id="governance_upkeep"></a>
-## 🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu (28 Kỹ Năng)
+## 🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu (27 Kỹ Năng)
 
 *Quản trị vòng đời quyết định kiến trúc ADR, cổng đánh giá chất lượng kỹ năng (GPI), AI Gateway SDK, tìm kiếm kết hợp Hybrid RAG và chu trình tự nghiên cứu học tập.*
 
@@ -121,7 +121,6 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 | [ccba-docs-manager](ccba-docs-manager.md) | `/ccba-docs-manager` | `kernel` | `User` | Tác nhân Quản lý Tài liệu Kỹ thuật và API của CCBA Platform. |
 | [ccba-eval-gate](ccba-eval-gate.md) | `/ccba-eval-gate` | `kernel` | `User` | Thực hiện kiểm chứng mã nguồn thông qua CI Gates tự động và tự động sửa lỗi (... |
 | [ccba-graduate-rd](ccba-graduate-rd.md) | `/ccba-graduate-rd` | `orchestrator` | `User` | Quy trình cưỡng chế chuyển hóa mã nguồn R&D thành Deep Seam Production, tích ... |
-| [ccba-hybrid-rag-search](ccba-hybrid-rag-search.md) | `/ccba-hybrid-rag-search` | `kernel` | `Model` | Tìm kiếm ngữ nghĩa kết hợp BM25 (keyword) + Embedding (semantic) + RRF Fusion... |
 | [ccba-issue-to-hub](ccba-issue-to-hub.md) | `/ccba-issue-to-hub` | `kernel` | `User` | Soạn thảo và gửi đề xuất ý tưởng/tính năng/báo lỗi (RFC Proposal) từ Spoke lê... |
 | [ccba-knowledge-loop](ccba-knowledge-loop.md) | `/ccba-knowledge-loop` | `orchestrator` | `User` | Quy trình Vòng lặp Tri thức & Định hướng toàn trình (Recon → Brainstorm → Way... |
 | [ccba-maskara](ccba-maskara.md) | `/ccba-maskara` | `kernel` | `Model` | Phát hiện, che giấu (redact) thông tin nhạy cảm (API keys, passwords, private... |
@@ -130,7 +129,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 | [ccba-promote-sandbox](ccba-promote-sandbox.md) | `/ccba-promote-sandbox` | `kernel` | `User` | Thăng cấp và bàn giao sản phẩm từ Spoke Cá Nhân sang Spoke Dự Án hoặc Hub (AD... |
 | [ccba-research](ccba-research.md) | `/ccba-research` | `kernel` | `User` | Nghiên cứu chuyên sâu một vấn đề kỹ thuật hoặc pháp lý đối chiếu với các nguồ... |
 | [ccba-review-proposal](ccba-review-proposal.md) | `/ccba-review-proposal` | `kernel` | `User` | Thẩm định toàn trình PR đề xuất từ Spoke lên Hub kèm Adaptive Tiered Review (... |
-| [ccba-seminar-builder](ccba-seminar-builder.md) | `/ccba-seminar-builder` | `kernel` | `Both` | Chuẩn bị nội dung seminar/training nội bộ CCBA. Tạo recap, agenda, outline, v... |
+| [ccba-seminar-builder](ccba-seminar-builder.md) | `/ccba-seminar-builder` | `kernel` | `User` | Chuẩn bị nội dung seminar/training nội bộ CCBA. Tạo recap, agenda, outline, v... |
 | [ccba-sharepoint-iac](ccba-sharepoint-iac.md) | `/ccba-sharepoint-iac` | `kernel` | `Both` | IaC SharePoint Online, Power Apps, Power Automate & M365 (List/View/Form JSON... |
 | [ccba-skill-repair](ccba-skill-repair.md) | `/ccba-skill-repair` | `kernel` | `User` | Phục hồi và sửa chữa kỹ năng AI theo thể chế ADR-0057 và bộ kiểm định ccba-ha... |
 | [ccba-sync-upstream](ccba-sync-upstream.md) | `/ccba-sync-upstream` | `kernel` | `User` | Kiểm tra cập nhật và thẩm tra tính năng thượng nguồn (ADR-0057 Radar) kết hợp... |

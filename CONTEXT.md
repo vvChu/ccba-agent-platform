@@ -30,7 +30,7 @@ The CCBA Agent Services Platform is a framework to develop and coordinate AI age
 
 ### Phân Loại 5 Spoke Archetypes (ADR 0041)
 1. **Platform Hub (`platform_hub`)**:
-   Tổng hành dinh công nghệ, lưu trữ 73 Active Skills, Deep Seam Packages Python, hệ thống Auto-Tuner và Quality Gates (`ccba-agent-platform`).
+   Tổng hành dinh công nghệ, lưu trữ 72 Active Skills, Deep Seam Packages Python, hệ thống Auto-Tuner và Quality Gates (`ccba-agent-platform`).
 2. **Enterprise Governance Spoke (`enterprise_governance`)**:
    Hệ điều hành doanh nghiệp & Quản trị nội bộ ("The CCBA Way"): Quy chế QCTK 2815, Phân bổ dòng tiền 3 tầng, Phiếu giao việc PGV, 15 Vai trò chuẩn hóa, 62 SharePoint Lists / 710 Columns (`IDOP-CCBA-WAY`).
 3. **Knowledge Corpus Spoke (`knowledge_corpus`)**:

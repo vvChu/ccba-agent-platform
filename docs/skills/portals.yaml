@@ -1,5 +1,5 @@
 # CCBA Agent Platform — Skills Navigation Portals Taxonomy
-# Source of Truth for Portal categorization across 73 active skills (ADR-0047, ADR-0057)
+# Source of Truth for Portal categorization across 72 active skills (ADR-0047, ADR-0057)
 
 portals:
 - id: init_navigation
@@ -159,7 +159,6 @@ portals:
   - ccba-ai-gateway-sdk
   - ccba-vllm-manager
   - ccba-ai-pdf-preprocessor
-  - ccba-hybrid-rag-search
   - ccba-notebooklm-connector
   - ccba-academic-writing
   - ccba-research
@@ -421,10 +420,6 @@ pipeline_trail:
     upstream: Tệp PDF bản vẽ hoặc hồ sơ dung lượng lớn
     downstream: Ảnh tiled và văn bản phân đoạn cho LLM
     role: Tối ưu hóa tài liệu PDF cho thị giác máy tính và trích xuất ngữ cảnh.
-  ccba-hybrid-rag-search:
-    upstream: Truy vấn tìm kiếm tri thức dự án
-    downstream: Danh sách đoạn văn bản phù hợp nhất
-    role: Tìm kiếm kết hợp BM25 + Vector Embedding và xếp hạng lại bằng RRF Fusion.
   ccba-notebooklm-connector:
     upstream: Nguồn tài liệu video, PDF, URL hoặc Drive
     downstream: Hỏi đáp RAG / Audio Overview

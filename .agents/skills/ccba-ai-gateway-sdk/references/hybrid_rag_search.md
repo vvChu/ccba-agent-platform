@@ -1,38 +1,4 @@
----
-name: ccba-hybrid-rag-search
-description: Tìm kiếm ngữ nghĩa kết hợp BM25 (keyword) + Embedding (semantic) + RRF
-  Fusion. Đúc rút từ VvC Ground Truth pipeline — độ chính xác cao hơn pure BM25 đơn
-  thuần 20x.
-applies_to:
-- Phần mềm
-- Thẩm tra thiết kế
-- Kiểm định
-bundle: _core
-scope: universal
-posture: compose-existing
-seam_ids:
-  - ai_embedding.v1
-tier: kernel
-command: /ccba-hybrid-rag-search
-metadata:
-  version: "1.2.0"
-  author: "CCBA Hub"
-gpi:
-  s: 3.0
-  k: 3.0
-  a: 4.0
-  p: 1.0
-triggers:
-- hybrid rag
-- bm25
-- embedding search
-- rrf
-- semantic search
-- retrieval
-- context search
-- document search
----
-# Hybrid RAG Search
+# Hybrid RAG Search (BM25 + Embedding + RRF Fusion)
 
 Tìm kiếm ngữ nghĩa kết hợp **BM25 (keyword precision)** + **Embedding (semantic recall)** + **Reciprocal Rank Fusion**. Vượt qua giới hạn của pure BM25 (bỏ sót ngữ nghĩa) và pure embedding (bỏ sót từ khóa chuyên ngành).
 
@@ -209,7 +175,7 @@ def hybrid_search(
 - **Scoping:** Lọc theo `chapter`, `domain`, hoặc `doc_id in allowed_doc_ids` (5-Ring Legal Graph từ `python scripts/spoke_cli.py graph --doc <doc_id> --json`).
 - **Graceful Degradation:** Tự động fallback về `search_bm25(...)` khi `embedding_matrix is None`.
 - **Caching Strategy:** Lưu ma trận embedding nén tại `.rag_cache/<cache_name>_embeddings.npz` kèm `corpus_hash` metadata, chỉ rebuild khi stale.
-- Xem chi tiết implementation tại `references/hybrid_rag_recipes.md`.
+- Xem chi tiết implementation tại `hybrid_rag_recipes.md` trong cùng thư mục `references/`.
 
 ---
 
@@ -227,9 +193,3 @@ def hybrid_search(
 ## Reference Implementation
 
 Full production reference: `$CCBA_HUB_PATH/scripts/services/rag_search.py` (VvC v6.2+, 2026).
-
-## Progressive Disclosure & Reference Index (Level 3)
-
-| Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
-| :--- | :--- |
-| `references/hybrid_rag_recipes.md` | Helper mẫu cho Corpus Scoping (chapter/domain/5-Ring), Graceful Degradation BM25-only và `.rag_cache` |

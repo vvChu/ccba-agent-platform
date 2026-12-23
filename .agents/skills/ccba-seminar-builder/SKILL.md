@@ -14,13 +14,14 @@ seam_ids:
 tier: kernel
 metadata:
   author: CCBA
-  version: 1.1.0
+  version: 1.1.1
+disable-model-invocation: true
 user-invocable: true
 command: /ccba-seminar-builder
 gpi:
   s: 3.0
   k: 2.0
-  a: 4.0
+  a: 1.0
   p: 1.0
 triggers:
 - seminar

@@ -56,7 +56,7 @@ def test_cleanliness_fails_closed_on_tampered_guardrail_manifest(tmp_path: Path)
 def test_scope_filtering_and_prune_unscoped_preserves_custom_and_other_bundles(
     tmp_path: Path,
 ) -> None:
-    """Filter scope:hub on collect, and --prune-unscoped only deletes scope:hub folders."""
+    """Filter scope:hub on collect, and --prune-unscoped deletes scope:hub and retired Hub folders."""
     hub_root = tmp_path / "hub"
     spoke_root = tmp_path / "spoke"
     spoke_skills = spoke_root / ".agents" / "skills"

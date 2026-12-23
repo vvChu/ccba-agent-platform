@@ -196,7 +196,8 @@ skills:
 - name: ccba-ai-gateway-sdk
   bundle: _software
   description: Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing,
-    circuit breaker, pipeline). Không dùng cho quản trị vLLM hoặc tìm kiếm BM25/RRF.
+    circuit breaker, pipeline, Hybrid RAG BM25/Embedding/RRF). Không dùng cho quản
+    trị vLLM.
   triggers:
   - ccba-ai
   - ai gateway
@@ -210,6 +211,11 @@ skills:
   - api circuit breaker
   - rate limit
   - ccba-api-circuit-breaker
+  - hybrid rag
+  - bm25
+  - embedding search
+  - rrf
+  - ccba-hybrid-rag-search
   skill_path: .agents/skills/ccba-ai-gateway-sdk/SKILL.md
   command: /ccba-ai-gateway-sdk
   tier: kernel
@@ -718,27 +724,6 @@ skills:
   tier: kernel
   scope: universal
   posture: seam-exempt
-- name: ccba-hybrid-rag-search
-  bundle: _core
-  description: Tìm kiếm ngữ nghĩa kết hợp BM25 (keyword) + Embedding (semantic) +
-    RRF Fusion. Đúc rút từ VvC Ground Truth pipeline — độ chính xác cao hơn pure BM25
-    đơn thuần 20x.
-  triggers:
-  - hybrid rag
-  - bm25
-  - embedding search
-  - rrf
-  - semantic search
-  - retrieval
-  - context search
-  - document search
-  skill_path: .agents/skills/ccba-hybrid-rag-search/SKILL.md
-  command: /ccba-hybrid-rag-search
-  tier: kernel
-  scope: universal
-  posture: compose-existing
-  seam_ids:
-  - ai_embedding.v1
 - name: ccba-implement
   bundle: _core
   description: Implement a piece of work based on a spec or set of tickets.
@@ -1319,7 +1304,7 @@ skills:
   scope: universal
   posture: seam-exempt
 - name: ccba-tvpl-vip-crawler
-  bundle: _software
+  bundle: _consulting
   description: Kỹ năng tự động cào và đóng gói văn bản pháp luật VIP TVPL qua Deep
     Seam TVPLCrawler (tự động CookieVault & Mutex).
   triggers:

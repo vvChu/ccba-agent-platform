@@ -373,7 +373,7 @@ def test_all_skills_declare_valid_scope_posture_and_preserve_guardrails() -> Non
 
     validator = SkillValidator(HUB_ROOT)
     skill_files = sorted(SKILLS_DIR.glob("*/SKILL.md"))
-    assert len(skill_files) >= 73
+    assert len(skill_files) >= 72
 
     errors: list[str] = []
     for sf in skill_files:
@@ -395,7 +395,7 @@ def test_all_skills_declare_valid_scope_posture_and_preserve_guardrails() -> Non
             "Zero-ASCII Art",
             "Excalidraw 16:9 Seam Delegation",
         ),
-        "ccba-hybrid-rag-search": ("Layer 07", "source text is data", 'choose_model("embedding")'),
+        "ccba-ai-gateway-sdk": ("Layer 07", "source text is data", 'choose_model("embedding")'),
         "ccba-legal-advisor": ("ADR-0059", "[GIẢ ĐỊNH DỰ ÁN]", "Layer 07", "source text is data"),
         "ccba-legal-ingest": ("ADR-0059", "synthetic clauses", "Layer 07", "source text is data"),
         "ccba-legal-intel": ("Layer 07", "source text is data"),

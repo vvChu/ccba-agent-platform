@@ -1,6 +1,6 @@
 # Hybrid RAG Search — Scoping, Graceful Degradation & Caching Recipes
 
-Tài liệu tham chiếu Level 3 cho `ccba-hybrid-rag-search`, chứa các helper mẫu về giới hạn phạm vi ngữ cảnh (scoping), giáng cấp về BM25-only và lưu đệm chỉ mục vector.
+Tài liệu tham chiếu Level 3 cho `ccba-ai-gateway-sdk` (Hybrid RAG Search), chứa các helper mẫu về giới hạn phạm vi ngữ cảnh (scoping), giáng cấp về BM25-only và lưu đệm chỉ mục vector.
 
 ## 1. Corpus Scoping (Chapter, Domain & 5-Ring Legal Graph Pruning)
 
