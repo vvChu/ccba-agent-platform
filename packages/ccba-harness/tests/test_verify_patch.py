@@ -28,14 +28,14 @@ from pathlib import Path
 
 import pytest
 
-from ccba_harness import (
+from ccba_harness.cli import main, run_verify_doc_cli, run_verify_patch_cli
+from ccba_harness.verifier import (
     CommandResult,
     PatchVerificationReport,
     resolve_preset_commands,
     verify_document_artifact,
     verify_patch_execution,
 )
-from ccba_harness.cli import main, run_verify_doc_cli, run_verify_patch_cli
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 
@@ -764,8 +764,8 @@ def test_cli_verify_patch_self_heal_uses_hub_toplevel_from_subdir(
 def test_poll_loopback_readiness_succeeds_under_proxy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify ccba_harness.poll_loopback_readiness lazy export and proxy bypass."""
-    from ccba_harness import poll_loopback_readiness
+    """Verify ccba_harness.governance.poll_loopback_readiness lazy export and proxy bypass."""
+    from ccba_harness.governance import poll_loopback_readiness
 
     class _HealthHandler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -795,7 +795,7 @@ def test_poll_loopback_readiness_succeeds_under_proxy(
 
 def test_poll_loopback_readiness_fails_closed() -> None:
     """Verify poll_loopback_readiness rejects invalid/non-loopback URLs and dead ports."""
-    from ccba_harness import poll_loopback_readiness
+    from ccba_harness.governance import poll_loopback_readiness
 
     rejected_urls = (
         "http://example.com/healthz",

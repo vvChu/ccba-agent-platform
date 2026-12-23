@@ -17,6 +17,14 @@ from unittest.mock import patch
 import pytest
 
 from ccba_harness import (
+    ArchitectureTier,
+    GPIMetrics,
+    SkillValidator,
+    calculate_gpi,
+    evaluate_two_stage_decision,
+)
+from ccba_harness.cli import main, run_evaluate_gpi_cli, run_skill_validation_cli
+from ccba_harness.gpi import (
     CANONICAL_ANCHORS,
     GPI_DEADBAND_LOWER,
     GPI_DEADBAND_UPPER,
@@ -27,15 +35,9 @@ from ccba_harness import (
     WEIGHT_INTERFACE_COMPLEXITY_K,
     WEIGHT_PARENT_COUPLING_P,
     WEIGHT_REASONING_STEPS_S,
-    ArchitectureTier,
     CanonicalAnchor,
     DecisionRequest,
-    GPIMetrics,
-    SkillValidator,
-    calculate_gpi,
-    evaluate_two_stage_decision,
 )
-from ccba_harness.cli import main, run_evaluate_gpi_cli, run_skill_validation_cli
 
 
 def _make_dummy_skill_md(

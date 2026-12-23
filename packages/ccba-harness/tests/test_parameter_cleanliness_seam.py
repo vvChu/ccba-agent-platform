@@ -16,7 +16,7 @@ _IPV4_RE = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
 
 def test_is_statutory_clause_match_golden_corpus() -> None:
     """Verify statutory citation exemptions vs real IPv4 candidates."""
-    from ccba_harness import is_statutory_clause_match
+    from ccba_harness.governance import is_statutory_clause_match
 
     statutory_lines = [
         'body = """5.1.1.1  Việc trang bị cấp nước chữa cháy ngoài nhà.',

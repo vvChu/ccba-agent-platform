@@ -11,11 +11,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ccba_harness import WorkspaceHubContext, resolve_workspace_and_hub_roots
+from ccba_harness import resolve_workspace_and_hub_roots
 from ccba_harness._workspace_roots import (
     load_workspace_context_dict,
     resolve_cross_platform_hub_path,
 )
+from ccba_harness.governance import WorkspaceHubContext
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 
