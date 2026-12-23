@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Phát Hành Wave 2A Static/GPI Demotion (`PR #1135 @ 185e835a`, `Refs #1120`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
+- **Summary**: Hợp nhất [PR #1135](https://github.com/vvChu/ccba-agent-platform/pull/1135) (`185e835a`, `46` files, `+808/-1811`, `Refs #1120`, xóa worktree & branch local/remote): hạ cấp `4` code-pattern `model`-only skills (`ccba-append-only-logger`, `ccba-file-stability-guard` $\to$ `ccba-implement/references/`; `ccba-api-circuit-breaker`, `ccba-llm-pipeline-patterns` $\to$ `ccba-ai-gateway-sdk/references/`), giảm `77 → 73` active skills (`18 → 14` `model`-only, `-22.2%`, `llms-full.txt` `-20,271 B`), ghi đè 1-hop `SKILL_DEPRECATION_ALIASES` + bổ sung `cleanup_deprecated_single_item_aliases()` trong `scope_pruner.py`, làm mới LF `covered_sha256` trên `9` harnesses, thêm test stay-off `ccba-ai-gateway-sdk` vs `ccba-hybrid-rag-search` và ma trận bundle Software (`8/8`) vs Non-Software (`4/4`). Pre-Impl `grok-4.7-build` `4bdf052b` **`APPROVE_PLAN`**, Post-Impl `585b29ba` **`APPROVE_WITH_CONDITIONS`** (`Risk: 2`, `0` blk / `4` adv đã đối soát `§20.3`), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `20/20` PASS.
+
 ## [2026-12-23] [synthesize] | Phát Hành PyMuPDF Reader Deep Seams & Xóa Sạch 4 Quarantines (`PR #1133 @ 59f82571`, `Issue #1096` CLOSED)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
