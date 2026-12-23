@@ -11,7 +11,7 @@ if str(HARNESS_SRC) not in sys.path:
 
 import pytest
 
-from ccba_harness import EvalOrchestrator
+from ccba_harness.orchestrator import EvalOrchestrator
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 

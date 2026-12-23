@@ -22,34 +22,42 @@ def _extract_assign(tree: ast.Module, name: str) -> ast.expr | None:
 
 
 def test_ccba_harness_all_and_lazy_exports_ast_parity() -> None:
-    """Verify exact 2-way AST parity between __all__ (250) and _LAZY_EXPORTS."""
+    """Verify AST parity for 32 Core Kernel exports and 218 deprecated shims (disjoint)."""
     init_path = Path(__file__).resolve().parents[1] / "src" / "ccba_harness" / "__init__.py"
     tree = ast.parse(init_path.read_text(encoding="utf-8"), filename=str(init_path))
 
     all_node = _extract_assign(tree, "__all__")
     lazy_node = _extract_assign(tree, "_LAZY_EXPORTS")
+    shim_node = _extract_assign(tree, "_DEPRECATED_SHIMS")
     assert isinstance(all_node, ast.List)
     assert isinstance(lazy_node, ast.Dict)
+    assert isinstance(shim_node, ast.Dict)
 
     all_symbols = [
         elt.value
         for elt in all_node.elts
         if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
     ]
-    assert len(all_symbols) == 250
-    assert len(set(all_symbols)) == 250
+    assert len(all_symbols) == 32
+    assert len(set(all_symbols)) == 32
 
     lazy_keys = {
         k.value for k in lazy_node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)
     }
-    lazy_vals = [
+    shim_keys = {
+        k.value for k in shim_node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)
+    }
+    all_vals = [
         v.value
-        for v in lazy_node.values
+        for v in (*lazy_node.values, *shim_node.values)
         if isinstance(v, ast.Constant) and isinstance(v.value, str)
     ]
     assert len(lazy_keys) == len(lazy_node.keys)
-    assert all(val.startswith("ccba_harness.") for val in lazy_vals)
+    assert len(shim_keys) == 218
+    assert all(val.startswith("ccba_harness.") for val in all_vals)
     assert set(all_symbols) == lazy_keys
+    assert set(all_symbols).isdisjoint(shim_keys)
+    assert {"peer", "evals", "governance"}.isdisjoint(shim_keys)
 
 
 def test_ccba_harness_keeps_eager_subprocess_and_isolates_gpi() -> None:
@@ -81,9 +89,13 @@ def test_ccba_harness_keeps_eager_subprocess_and_isolates_gpi() -> None:
 
 
 def test_ccba_harness_dir_and_unknown_attr() -> None:
-    """Verify __dir__ exposes __all__ and unknown attribute raises AttributeError."""
+    """Verify __dir__, repeated deprecation warnings (no global caching), and AttributeError."""
     import ccba_harness
 
     assert "HarnessGuard" in dir(ccba_harness)
+    assert "EvalReport" in dir(ccba_harness)
+    for _ in range(2):
+        with pytest.deprecated_call(match="ccba_harness.evals"):
+            assert ccba_harness.EvalReport is not None
     with pytest.raises(AttributeError, match="has no attribute 'nonexistent_harness_sym'"):
         _ = ccba_harness.nonexistent_harness_sym
