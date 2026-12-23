@@ -19,7 +19,7 @@ ccba-agent-platform/                   ← Hub (Git-backed)
 │
 ├── .agents/                           ← AI Agent configurations
 │   ├── AGENTS.md                      ←   Layer 1 Constitution Mirror
-│   ├── skills/                        ←   Reusable AI skills (<!-- SKILL_COUNT_START -->77<!-- SKILL_COUNT_END --> skills)
+│   ├── skills/                        ←   Reusable AI skills (<!-- SKILL_COUNT_START -->73<!-- SKILL_COUNT_END --> skills)
 │   │   ├── ccba-legal-document-tracker/ ← Theo dõi VBPL
 │   │   ├── ccba-completion-checklist/ ←   HSHT công trình
 │   │   ├── ccba-seminar-builder/      ←   Chuẩn bị seminar
@@ -75,7 +75,7 @@ ccba-agent-platform/                   ← Hub (Git-backed)
 
 ## Phân loại Kỹ năng (Skills Classification)
 
-Hệ thống kỹ năng (<!-- SKILL_COUNT_START -->77<!-- SKILL_COUNT_END --> skills) được phân làm hai loại chính dựa trên cơ chế kích hoạt và tương tác:
+Hệ thống kỹ năng (<!-- SKILL_COUNT_START -->73<!-- SKILL_COUNT_END --> skills) được phân làm hai loại chính dựa trên cơ chế kích hoạt và tương tác:
 
 ### 1. Kỹ năng kích hoạt bởi User (User-Invocable Skills)
 Là các kỹ năng nhận lệnh trực tiếp từ người dùng thông qua Slash Commands (`/ccba-*` hoặc `/bigbim-*`):
@@ -88,7 +88,7 @@ Là các kỹ năng nhận lệnh trực tiếp từ người dùng thông qua S
 ### 2. Kỹ năng kích hoạt tự động bởi Model (Model-Triggered / Helper Skills)
 Là các thư viện bổ trợ, middleware, hoặc các cấu hình tự động kích hoạt bởi model khi thực hiện tác vụ:
 *   **Bootstrap & Kết nối:** `platform-loader` (bootstrap hệ thống), `ccba-ai-gateway-sdk` (giao tiếp AI Gateway).
-*   **Quy chuẩn & Pipeline:** `ccba-llm-pipeline-patterns` (patterns pipeline), `ccba-file-stability-guard` (phát hiện file sync), `ccba-api-circuit-breaker` (middleware rate limit), `ccba-append-only-logger` (thread-safe logger).
+*   **Quy chuẩn & Pipeline (Tier 2A References):** `ccba-ai-gateway-sdk/references/` (`llm_pipeline_patterns.md`, `api_circuit_breaker.md`), `ccba-implement/references/` (`append_only_logger_pattern.md`, `file_stability_guard_pattern.md`).
 *   **Bảo mật & Kiểm định:** `ccba-maskara` (tự động quét/redact keys), `ccba-docs-validator` (linter tài liệu), `ccba-eval-gate` (kiểm định chất lượng, test cases domain BIGBIM/Legal/QC/Orchestration), `scripts/cron/run_nightly_tuner.sh` (Nightly Auto-Tuner daemon tối ưu hóa prompt qua Git worktree độc lập), `scripts/eval/run_boost_worktree.sh` (Interactive Deep Boost runner qua worktree cô lập `.worktrees/boost-...` điều phối từ `dgx-chatops` user service `systemctl --user`), `scripts/eval/check_nightly_status.py` (Dual-Mode Status Inspector kiểm toán và trực quan hóa tiến trình Auto-Tuner).
 *   **Master Skills với Progressive References:** `ccba-markdown-document-processing` (xử lý tài liệu Markdown), `ccba-ai-qc` (thẩm tra thiết kế đa bộ môn).
 *   **Phát hiện rủi ro (BIGBIM):** `bigbim-rase`, `bigbim-governance`, `bigbim-classification`, `bigbim-risk`, `bigbim-vbpl-digest`.

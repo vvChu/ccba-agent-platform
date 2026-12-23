@@ -22,7 +22,7 @@ covered_sha256:
   .agents/skills/ccba-wayfinder/SKILL.md: "48cd64aaa1e988b6aa68261aadd5d3af375e0e32a80fcdb5dc98f9cd2e615b6e"
   packages/ccba-harness/src/ccba_harness/evals/simulators/platform_tooling.py: "79cea186141dfd100b496d589051c4ed43a3a8e4101c97cd7476ad52de32fc5d"
   packages/ccba-harness/src/ccba_harness/evals/archetypes_catalog.yaml: "b189f12d245b7185841d5749f1c3343d8b0681bc714f9e7099f34046b480de48"
-  scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
+  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
 verification_mode:
   - scaffold
   - sync

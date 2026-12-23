@@ -1,6 +1,6 @@
 ---
 name: ccba-ai-gateway-sdk
-description: Kết nối AI Gateway trên Server Spark — Đa mô hình (local GPU + cloud) qua Python package ccba-ai. Không dùng để quản trị máy chủ vLLM/Inductor.
+description: Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit breaker, pipeline). Không dùng cho quản trị vLLM hoặc tìm kiếm BM25/RRF.
 applies_to:
 - Phần mềm
 - Thẩm tra thiết kế
@@ -33,6 +33,10 @@ triggers:
 - ai.chat
 - litellm spark
 - modelarchetype
+- circuit breaker
+- api circuit breaker
+- rate limit
+- ccba-api-circuit-breaker
 package_path: packages/ccba-ai
 ---
 # AI Gateway SDK
@@ -190,3 +194,7 @@ AI_MODEL=general
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
 | `references/sdk_recipes.md` | Code mẫu Python (`chat_with_metadata`, `xml_envelope`, `evaluator_optimizer_loop`, `CircuitBreaker`), Quick Test `curl` và 5 hàm làm sạch LLM output |
+| `references/api_circuit_breaker.md` | Mẫu `CircuitBreaker` 3 trạng thái, kháng lỗi ngân sách LiteLLM, Soft Cooldown Auto-Downgrade (`:8090`) và Rejected Items Caching |
+| `references/llm_pipeline_patterns.md` | Chỉ mục 17 LLM Pipeline Patterns và bảng định tuyến chuẩn qua `choose_model()` / `ModelArchetype` |
+| `references/core_pipeline_patterns_1_to_9.md` | Chi tiết Patterns 1–9: 2-Pass Architecture, BM25 Chapter Scoping, Idempotency, Error Strings, Dedup Gate, Poller Drainage |
+| `references/advanced_pipeline_patterns_10_to_17.md` | Chi tiết Patterns 10–17: Dual-Scope Context, Conditional Diagrams, Map-Reduce `> 200k`, Conditional Memory, pHash Filter, Thinking Starvation & Tier Fallback |

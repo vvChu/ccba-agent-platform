@@ -206,10 +206,10 @@ def test_classify_trigger_matching_and_specificity():
         == "ccba-mermaid-diagram"
     )
 
-    # 2. Canonical skill name in text
+    # 2. Canonical skill name in text (alias redirected to owning master skill ccba-ai-gateway-sdk)
     assert (
         classify_target_skill("Cần dùng ccba-api-circuit-breaker bảo vệ rate limit")
-        == "ccba-api-circuit-breaker"
+        == "ccba-ai-gateway-sdk"
     )
 
     # 3. Word boundary: 'ai' shouldn't trigger ccba-ai-gateway-sdk inside words
@@ -452,7 +452,7 @@ def test_classify_spaced_canonical_skill_names():
     assert classify_target_skill("Thực hiện code review cho pull request này") == "ccba-code-review"
     assert (
         classify_target_skill("Thiết lập api circuit breaker để chống nghẽn")
-        == "ccba-api-circuit-breaker"
+        == "ccba-ai-gateway-sdk"
     )
     assert classify_target_skill("Thiết lập git guardrails bảo vệ commit") == "ccba-git-guardrails"
     assert (

@@ -85,8 +85,8 @@ topics:
     required_skills:
       - "ccba-code-review"
       - "ccba-web-testing"
-      - "ccba-api-circuit-breaker"
-      - "ccba-append-only-logger"
+      - "ccba-ai-gateway-sdk"
+      - "ccba-implement"
       - "ccba-research"
       - "ccba-grilling"
       - "ccba-xia"

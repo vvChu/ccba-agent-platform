@@ -1,6 +1,6 @@
 # CCBA Agent Platform — Danh Mục Kỹ Năng (Skills Catalog Index)
 
-> **Tổng hợp**: 77 Kỹ năng Hoạt động được phân loại vào 5 Cổng Điều Hướng theo chuẩn ADR-0047, ADR-0057 và ADR-0058.
+> **Tổng hợp**: 73 Kỹ năng Hoạt động được phân loại vào 5 Cổng Điều Hướng theo chuẩn ADR-0047, ADR-0057 và ADR-0058.
 
 Trang tài liệu này phục vụ tra cứu nhanh cho kỹ sư và AI Coding Agents trong Terminal hoặc IDE.
 Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm tắt chuẩn máy đọc tại [docs/llms.txt](../llms.txt).
@@ -10,10 +10,10 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 ## Mục Lục Các Cổng Điều Hướng
 
 - [🚀 Khởi tạo, Điều hướng & Đồng bộ](#init_navigation) (8 skills)
-- [⚙️ Kỹ nghệ Phần mềm & Đa Tác nhân](#core_engineering) (22 skills)
+- [⚙️ Kỹ nghệ Phần mềm & Đa Tác nhân](#core_engineering) (20 skills)
 - [📐 BIGBIM & Thẩm tra AI-QC](#bim_aiqc) (7 skills)
 - [⚖️ Pháp lý Xây dựng & Tự động hóa Văn phòng](#legal_compliance) (10 skills)
-- [🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu](#governance_upkeep) (30 skills)
+- [🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu](#governance_upkeep) (28 skills)
 
 ---
 
@@ -36,14 +36,12 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 ---
 
 <a id="core_engineering"></a>
-## ⚙️ Kỹ nghệ Phần mềm & Đa Tác nhân (22 Kỹ Năng)
+## ⚙️ Kỹ nghệ Phần mềm & Đa Tác nhân (20 Kỹ Năng)
 
 *Kỹ nghệ phần mềm chuẩn mực từ mài giũa ý tưởng, đặc tả kỹ thuật, phát triển dẫn dắt bởi kiểm thử (TDD), review mã nguồn, gỡ lỗi đa tác nhân đến xuất xưởng.*
 
 | Kỹ Năng | Slash Command | Phân Tầng | Triệu Hồi | Tóm Tắt Nhiệm Vụ |
 | :--- | :--- | :--- | :--- | :--- |
-| [ccba-api-circuit-breaker](ccba-api-circuit-breaker.md) | `/ccba-api-circuit-breaker` | `kernel` | `Model` | Rate limiter + Circuit Breaker pattern cho LLM API calls trong batch pipeline... |
-| [ccba-append-only-logger](ccba-append-only-logger.md) | `/ccba-append-only-logger` | `kernel` | `Model` | Thread-safe, append-only logging pattern cho Python pipeline multi-daemon. Tr... |
 | [ccba-chrome-debug](ccba-chrome-debug.md) | `/ccba-chrome-debug` | `kernel` | `User` | Quản trị vòng đời Chrome CDP (Port 9222), Chrome DevTools MCP, Persistent Pro... |
 | [ccba-code-review](ccba-code-review.md) | `/ccba-code-review` | `kernel` | `User` | Rà soát chất lượng code song song trên hai trục Standards (Coding style/Smell... |
 | [ccba-codebase-design](ccba-codebase-design.md) | `/ccba-codebase-design` | `kernel` | `User` | Shared vocabulary for designing deep modules (locality, depth, leverage, seam... |
@@ -105,7 +103,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 ---
 
 <a id="governance_upkeep"></a>
-## 🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu (30 Kỹ Năng)
+## 🛡️ Quản trị Nền tảng, AI Gateway & Nghiên cứu (28 Kỹ Năng)
 
 *Quản trị vòng đời quyết định kiến trúc ADR, cổng đánh giá chất lượng kỹ năng (GPI), AI Gateway SDK, tìm kiếm kết hợp Hybrid RAG và chu trình tự nghiên cứu học tập.*
 
@@ -113,7 +111,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 | :--- | :--- | :--- | :--- | :--- |
 | [ccba-academic-writing](ccba-academic-writing.md) | `/ccba-academic-writing` | `kernel` | `User` | Hướng dẫn, cấu trúc, và kiểm duyệt vi mô các bài báo nghiên cứu khoa học theo... |
 | [ccba-adr-lifecycle](ccba-adr-lifecycle.md) | `/ccba-adr-lifecycle` | `kernel` | `Both` | Autonomous lifecycle governance for Architecture Decision Records (ADRs) - Sc... |
-| [ccba-ai-gateway-sdk](ccba-ai-gateway-sdk.md) | `/ccba-ai-gateway-sdk` | `kernel` | `Model` | Kết nối AI Gateway trên Server Spark — Đa mô hình (local GPU + cloud) qua Pyt... |
+| [ccba-ai-gateway-sdk](ccba-ai-gateway-sdk.md) | `/ccba-ai-gateway-sdk` | `kernel` | `Model` | Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing, circuit b... |
 | [ccba-ai-pdf-preprocessor](ccba-ai-pdf-preprocessor.md) | `/ccba-ai-pdf-preprocessor` | `kernel` | `Model` | Tiền xử lý PDF phức tạp/bản vẽ lớn: Phân đoạn (Segmenting), Chunking và Tilin... |
 | [ccba-autoresearch](ccba-autoresearch.md) | `/ccba-autoresearch` | `orchestrator` | `User` | Khởi chạy vòng lặp tối ưu hóa kỹ năng AI tự động qua đêm (Git-Ratchet Auto-Tu... |
 | [ccba-book-compiler](ccba-book-compiler.md) | `/ccba-book-compiler` | `kernel` | `User` | Tự động hóa chuyển hóa sách/ebook (EPUB/PDF) thành tri thức Zettelkasten Cano... |
@@ -122,12 +120,10 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 | [ccba-create-verification-skill](ccba-create-verification-skill.md) | `/ccba-create-verification-skill` | `kernel` | `User` | Khởi tạo và bảo trì kỹ năng kiểm định tự động verify-<app> cho dự án/spoke (A... |
 | [ccba-docs-manager](ccba-docs-manager.md) | `/ccba-docs-manager` | `kernel` | `User` | Tác nhân Quản lý Tài liệu Kỹ thuật và API của CCBA Platform. |
 | [ccba-eval-gate](ccba-eval-gate.md) | `/ccba-eval-gate` | `kernel` | `User` | Thực hiện kiểm chứng mã nguồn thông qua CI Gates tự động và tự động sửa lỗi (... |
-| [ccba-file-stability-guard](ccba-file-stability-guard.md) | `/ccba-file-stability-guard` | `kernel` | `Model` | Phát hiện file đã sync hoàn toàn trước khi xử lý. Kiểm tra kích thước thực tế... |
 | [ccba-graduate-rd](ccba-graduate-rd.md) | `/ccba-graduate-rd` | `orchestrator` | `User` | Quy trình cưỡng chế chuyển hóa mã nguồn R&D thành Deep Seam Production, tích ... |
 | [ccba-hybrid-rag-search](ccba-hybrid-rag-search.md) | `/ccba-hybrid-rag-search` | `kernel` | `Model` | Tìm kiếm ngữ nghĩa kết hợp BM25 (keyword) + Embedding (semantic) + RRF Fusion... |
 | [ccba-issue-to-hub](ccba-issue-to-hub.md) | `/ccba-issue-to-hub` | `kernel` | `User` | Soạn thảo và gửi đề xuất ý tưởng/tính năng/báo lỗi (RFC Proposal) từ Spoke lê... |
 | [ccba-knowledge-loop](ccba-knowledge-loop.md) | `/ccba-knowledge-loop` | `orchestrator` | `User` | Quy trình Vòng lặp Tri thức & Định hướng toàn trình (Recon → Brainstorm → Way... |
-| [ccba-llm-pipeline-patterns](ccba-llm-pipeline-patterns.md) | `/ccba-llm-pipeline-patterns` | `kernel` | `Model` | Anti-patterns và best practices thiết kế LLM processing pipelines (VvC LLM OS... |
 | [ccba-maskara](ccba-maskara.md) | `/ccba-maskara` | `kernel` | `Model` | Phát hiện, che giấu (redact) thông tin nhạy cảm (API keys, passwords, private... |
 | [ccba-notebooklm-connector](ccba-notebooklm-connector.md) | `/ccba-notebooklm-connector` | `kernel` | `Both` | Interact with Google NotebookLM to import YouTube, URLs, PDFs, and Drive docs... |
 | [ccba-platform](ccba-platform.md) | `/ccba-platform` | `orchestrator` | `User` | Cổng điều phối toàn cục (Global Router) và kiểm tra môi trường cho CCBA Agent... |

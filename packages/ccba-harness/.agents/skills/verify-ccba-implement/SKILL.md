@@ -19,11 +19,11 @@ metadata:
   version: 1.0.5
 sync_commit: "583299c4241367202a62140a0640a5103b075b3d"
 covered_sha256:
-  .agents/skills/ccba-implement/SKILL.md: "0e07a3e9815d90ccdf23affcc06199fd12cc02c4d097bc733b9933675a4a738a"
+  .agents/skills/ccba-implement/SKILL.md: "622111fe2ac9c44ff59908b228f554a8bce7ca82188e121ff85d9b29026f54bc"
   .agents/skills/ccba-implement/references/implement-spec.md: "9270269b622313826e15d9b9563d9dc649a467a1a1290b59292b87b9ac26c601"
   .agents/skills/ccba-implement/references/prototype_logic.md: "3f0ca646b4f1a686af637f65de0ee41b3b5a45b58559c5d070c3cefa7af20ca6"
   .agents/skills/ccba-implement/references/prototyping_patterns.md: "03bba3ace4cf31fb90130f40199689fbf02d55e41c9f21cc815b939c21eede49"
-  scripts/spoke/sync/coordinator.py: "ed83238f7f73667d23fa0ae7e1bf8300d1fbb52b2e2792be2798efaa6795882b"
+  scripts/spoke/sync/coordinator.py: "3a78770a4f372586b09505dd4975671c742e959ac1d777bd8c3cc2f467945e33"
 verification_mode:
   - scaffold
   - sync
