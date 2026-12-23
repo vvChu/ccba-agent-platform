@@ -105,6 +105,7 @@ ccba-agent-platform/                    ← Hub Repository
 │   ├── ccba-qc-core/                  ←   Multi-disciplinary design audit engine (PCCC, MEP, Architectural compliance)
 │   └── mdconverter/                   ←   Document-to-Markdown converter (PDF/DOCX/HTML)
 ├── scripts/                           ← CLI Tooling & Governance Engines
+│   ├── platform_cli/                  ←   Modular subcommand package cho `ccba-platform` (Wave 3C)
 │   ├── spoke/                         ←   Spoke governance, adoption & synchronization engines
 │   ├── governance/                    ←   Unified Governance & Cross-Reference validation
 │   │   └── compile_skills_docs.py     ←   Skills Documentation & Static Portal Compiler
@@ -112,6 +113,7 @@ ccba-agent-platform/                    ← Hub Repository
 │   ├── shell/                         ←   Developer PowerShell & Bash productivity aliases
 │   ├── tests/                         ←   Unit test suites cho Hub tools
 │   ├── validation/                    ←   Release cleanliness & hermetic verification CLI
+│   ├── ccba_platform_cli.py           ←   Unified `ccba-platform` CLI Thin Compatibility Facade
 │   ├── adopt_spoke.py                 ←   Brownfield Spoke Adoption CLI Delegate
 │   ├── init_spoke.py                  ←   Deterministic Greenfield Spoke Initialization CLI Delegate
 │   ├── validate_cross_references.py   ←   Constitution Cross-Reference Matrix Validator
@@ -277,6 +279,28 @@ python scripts/sync_spoke.py --spoke "D:/GitHubProjects/my-bim-audit-spoke" --sy
 Hệ thống chuẩn hóa chu trình đóng góp 2 chiều:
 - **Đề xuất Ý tưởng / RFC:** Kích hoạt `/ccba-issue-to-hub` để tự động tổng hợp bối cảnh, soạn RFC và tạo GitHub Issue lên Hub repo.
 - **Đóng góp Mã nguồn & Tests:** Kích hoạt `/ccba-contribute-to-hub` để đóng gói code, package, tests và mở Pull Request lên Hub kèm Self-Healing CI Gate.
+
+---
+
+### 5. CLI Điều Phối Hợp Nhất (`ccba-platform`)
+
+Entrypoint `ccba-platform` (module `scripts/ccba_platform_cli.py`, triển khai tại `scripts/platform_cli/`) hợp nhất toàn bộ thao tác vận hành Hub–Spoke và quản trị; các thin shims `scripts/{sync_spoke,validate_docs,validate_skills}.py` vẫn được giữ nguyên để tương thích CI và Spokes:
+
+| Subcommand | Chức năng chính | Tương đương Script Shim |
+| :--- | :--- | :--- |
+| `ccba-platform init-spoke` | Khởi tạo dự án Spoke greenfield chuẩn | `scripts/init_spoke.py` |
+| `ccba-platform adopt-spoke` | Tiếp nhận dự án brownfield thành Spoke | `scripts/adopt_spoke.py` |
+| `ccba-platform sync-spoke` | Đồng bộ kỹ năng Hub $\to$ Spoke (`--spoke`, `--rollback`, `--list-backups`, `--prune-unscoped`) | `scripts/sync_spoke.py` |
+| `ccba-platform bootstrap-spoke` | Liên kết editable Hub packages vào `.venv` Spoke | — |
+| `ccba-platform spoke-status` | Bảng sức khỏe & trạng thái đồng bộ Spokes | — |
+| `ccba-platform ingest-legal` | Nạp văn bản pháp luật TVPL VIP vào Spoke (`ADR-0039` / `ADR-0059`) | — |
+| `ccba-platform validate-docs` | Kiểm định tài liệu, liên kết & ngân sách `AGENTS.md` | `scripts/validate_docs.py` |
+| `ccba-platform doc-audit` | Alias tương thích ngược của `validate-docs` | `scripts/validate_docs.py` |
+| `ccba-platform validate-skills` | Kiểm định 4 cổng Skill, Catalog, Docs & Hygiene (`--enforce-gpi`) | `scripts/validate_skills.py` |
+| `ccba-platform compile-catalog` | Biên dịch / kiểm tra đồng bộ `catalog.yaml` & seam contracts | `scripts/governance/compile_catalog.py` |
+| `ccba-platform validate-cross-ref` | Kiểm định ma trận tham chiếu chéo Hiến pháp | `scripts/validate_cross_references.py` |
+| `ccba-platform protect-repo` | Thiết lập GitHub rulesets, Dependabot & secret scanning | `scripts/governance/protect_repo.py` |
+| `ccba-platform find-seam` | Tra cứu Public Deep Seams & biên lai hợp đồng (`ADR-0061`) | `scripts/governance/compile_catalog.py` |
 
 ---
 

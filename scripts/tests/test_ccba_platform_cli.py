@@ -6,6 +6,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from scripts.ccba_platform_cli import (
     _COMMAND_HANDLERS,
     build_parser,
@@ -16,7 +18,7 @@ from scripts.ccba_platform_cli import (
 
 
 def test_cli_parser_help_and_subcommands() -> None:
-    """Verify all 10 CLI subcommands are registered and mapped 1-to-1 in _COMMAND_HANDLERS."""
+    """Verify all 13 CLI subcommands are registered and mapped 1-to-1 in _COMMAND_HANDLERS."""
     parser = build_parser()
     subparsers_actions = [action for action in parser._actions if action.dest == "command"]
     assert len(subparsers_actions) == 1
@@ -28,7 +30,10 @@ def test_cli_parser_help_and_subcommands() -> None:
         "bootstrap-spoke",
         "spoke-status",
         "ingest-legal",
+        "validate-docs",
         "doc-audit",
+        "validate-skills",
+        "compile-catalog",
         "validate-cross-ref",
         "protect-repo",
         "find-seam",
@@ -440,3 +445,162 @@ def test_execute_ingest_legal_strips_transient_sandbox_keys() -> None:
             att_dir = spoke_dir / "legal_docs/01_vbpl/quyet_dinh_1812_qd_bxd/sources/attachments"
             assert (att_dir / "phu_luc_01.xlsx").is_file()
             assert not (att_dir / "temp.docx").exists()
+
+
+def test_sync_spoke_delegates_all_flags_and_rejects_conflict(tmp_path: Path) -> None:
+    """Verify `sync-spoke` forwards `--spoke`, `--rollback`, `--prune-unscoped` to `run_spoke_sync_cli`."""
+    spoke_a = tmp_path / "spoke_a"
+    spoke_b = tmp_path / "spoke_b"
+    spoke_a.mkdir()
+    spoke_b.mkdir()
+
+    with patch("scripts.spoke.sync.cli.run_spoke_sync_cli", return_value=0) as mock_sync:
+        rc = main(
+            [
+                "sync-spoke",
+                str(spoke_a),
+                "--rollback",
+                "--list-backups",
+                "--prune-unscoped",
+                "--allow-stale-catalog",
+                "--no-backup",
+                "--verify-timeout",
+                "45",
+            ]
+        )
+        assert rc == 0
+        mock_sync.assert_called_once_with(
+            [
+                "--spoke",
+                str(spoke_a),
+                "--verify-timeout",
+                "45",
+                "--no-backup",
+                "--rollback",
+                "--list-backups",
+                "--allow-stale-catalog",
+                "--prune-unscoped",
+            ]
+        )
+
+    with patch("scripts.spoke.sync.cli.run_spoke_sync_cli", return_value=0) as mock_sync:
+        rc_conflict = main(["sync-spoke", str(spoke_a), "--spoke", str(spoke_b)])
+        assert rc_conflict == 1
+        mock_sync.assert_not_called()
+
+
+def test_validate_docs_skills_and_compile_catalog_dispatch(tmp_path: Path) -> None:
+    """Verify new governance subcommands delegate cleanly to SSOT engines."""
+    with patch(
+        "scripts.doc_auditor.DocumentAuditor.run_docs_validation_cli", return_value=0
+    ) as mock_docs:
+        assert (
+            main(
+                [
+                    "validate-docs",
+                    "docs",
+                    "--src",
+                    "scripts,packages",
+                    "--changed",
+                    "--include-archive",
+                    "--root",
+                    str(tmp_path),
+                ]
+            )
+            == 0
+        )
+        mock_docs.assert_called_once_with(
+            [
+                "docs",
+                "--src",
+                "scripts,packages",
+                "--changed",
+                "--include-archive",
+                "--root",
+                str(tmp_path),
+            ]
+        )
+
+    with (
+        patch(
+            "scripts.doc_auditor.DocumentAuditor.run_skills_validation_cli", return_value=0
+        ) as mock_skills,
+        patch("scripts.governance.compile_catalog.check_catalog_in_sync", return_value=(True, "")),
+        patch(
+            "scripts.governance.compile_skills_docs.check_skills_docs_in_sync",
+            return_value=(True, ""),
+        ),
+        patch(
+            "scripts.governance.audit_skills_hygiene.check_skills_hygiene",
+            return_value=(True, ""),
+        ),
+    ):
+        assert (
+            main(
+                [
+                    "validate-skills",
+                    "--file",
+                    ".agents/skills/platform-loader/SKILL.md",
+                    "--enforce-gpi",
+                    "--strict",
+                    "--check",
+                ]
+            )
+            == 0
+        )
+        mock_skills.assert_called_once_with(
+            [
+                "--file",
+                ".agents/skills/platform-loader/SKILL.md",
+                "--strict",
+                "--enforce-gpi",
+                "--check",
+            ]
+        )
+
+    with patch("scripts.governance.compile_catalog.main", return_value=0) as mock_cat:
+        assert main(["compile-catalog", "--check", "--json"]) == 0
+        mock_cat.assert_called_once_with(["--check", "--json"])
+
+
+def test_validate_docs_and_doc_audit_forward_hub_root_from_other_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify omitted `--root` still forwards Hub `_ROOT_DIR` even from a non-Hub cwd (VD-01)."""
+    from scripts import ccba_platform_cli
+
+    monkeypatch.chdir(tmp_path)
+    expected_root = str(ccba_platform_cli._ROOT_DIR)
+    for subcmd in ("validate-docs", "doc-audit"):
+        with patch(
+            "scripts.doc_auditor.DocumentAuditor.run_docs_validation_cli", return_value=0
+        ) as mock_docs:
+            assert main([subcmd]) == 0
+            mock_docs.assert_called_once_with(["--root", expected_root])
+
+
+def test_validate_skills_gate_failure_emits_remediation_info(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify 4-gate stderr output preserves `[INFO]` remediation hints (VD-03)."""
+    cases = [
+        ((False, "drift"), (True, ""), (True, ""), "compile_catalog.py"),
+        ((True, ""), (False, "stale"), (True, ""), "compile_skills_docs.py --write"),
+        ((True, ""), (True, ""), (False, "bad"), "audit_skills_hygiene.py"),
+    ]
+    for cat_res, docs_res, hyg_res, expected_hint in cases:
+        with (
+            patch("scripts.doc_auditor.DocumentAuditor.run_skills_validation_cli", return_value=0),
+            patch("scripts.governance.compile_catalog.check_catalog_in_sync", return_value=cat_res),
+            patch(
+                "scripts.governance.compile_skills_docs.check_skills_docs_in_sync",
+                return_value=docs_res,
+            ),
+            patch(
+                "scripts.governance.audit_skills_hygiene.check_skills_hygiene",
+                return_value=hyg_res,
+            ),
+        ):
+            assert main(["validate-skills"]) == 1
+        err = capsys.readouterr().err
+        assert "[INFO]" in err and expected_hint in err

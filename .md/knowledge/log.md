@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`), Pre-Impl `audit_plan` (`ae0e3b7c`, `0` blk) & Khởi Chạy Wave 3 (`#1121`, PR-1 `#1125`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer`)
+- **Affected Files**: [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Double-Pass Adversarial Research trên `main @ 44cccdc8` cho toàn bộ Wave 3 (`#1121`, `#1123`–`#1126`), đính chính số liệu & Chỉ số 2 lên `#1121`/`#1126`, chốt `Q1`–`Q5` và Pre-Impl Peer Plan Audit (`grok-4.7-build`, `601fa805` $\to$ `ae0e3b7c`, `APPROVE_WITH_CONDITIONS`, `Risk: 2`, `0` blocking, `12/12` điều kiện đã đối soát `file:line`), bắt đầu triển khai PR-1 (`Wave 3C` — `#1125`) trên worktree cô lập `refactor/wave3c-modularize-platform-cli`.
+
 ## [2026-12-23] [synthesize] | Session Retrospective Wave 2 (#1120) — Static/GPI Demotion & Targeted Blinded A/B Ablation
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
