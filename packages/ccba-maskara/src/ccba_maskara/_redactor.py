@@ -22,7 +22,7 @@ def _harden_mode(target: Path, mode: int) -> None:
 
 
 def _write_secure_bytes(target: Path, data: bytes, mode: int) -> None:
-    """Write bytes rejecting symlinks/non-regular files and enforcing `mode` at creation."""
+    """Write bytes rejecting symlinks/non-regular files and binding `mode` via fchmod."""
     if target.is_symlink() or (target.exists() and not target.is_file()):
         raise OSError(f"Refusing to write symlink or non-regular file: {target}")
     if sys.platform == "win32":
@@ -34,18 +34,29 @@ def _write_secure_bytes(target: Path, data: bytes, mode: int) -> None:
     fd = os.open(target, flags, mode)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data)
-    os.chmod(target, mode)
+        os.fchmod(fh.fileno(), mode)
+
+
+def _atomic_write_secure_bytes(target: Path, data: bytes, mode: int) -> None:
+    """Atomically replace `target` via sibling temp written securely without O_TRUNC risk."""
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise OSError(f"Refusing to replace symlink or non-regular file: {target}")
+    temp_path = target.with_name(f"{target.name}.maskara-temp")
+    _write_secure_bytes(temp_path, data, mode)
+    if sys.platform == "win32" and target.exists():
+        os.chmod(target, stat.S_IWRITE)
+    temp_path.replace(target)
 
 
 def _load_or_quarantine_registry(registry_file: Path) -> dict[str, str]:
-    """Load backup registry dict, quarantining corrupt or non-object JSON files."""
+    """Load backup registry dict, quarantining corrupt, non-UTF-8, or non-object files."""
     if not registry_file.exists():
         return {}
     if registry_file.is_symlink():
         raise OSError(f"Refusing to read symlink registry: {registry_file}")
     try:
         loaded = json.loads(registry_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         quarantined = registry_file.with_name(f"{registry_file.name}.corrupt.{time.time_ns()}")
         registry_file.replace(quarantined)
         return {}
@@ -94,9 +105,11 @@ def apply_raw_redactions(original: bytes, findings: list[dict[str, Any]]) -> tup
 def backup_and_write(
     path: Path, original: bytes, rewritten: bytes, backup_dir: Path = BACKUP_DIR
 ) -> str:
-    """Save backup with creation-time 0700/0600 modes and atomically replace target."""
+    """Save backup atomically with 0700/0600 modes, refusing symlinks at target or backup_dir."""
     if path.is_symlink():
         raise OSError(f"Refusing to rewrite symlink target: {path}")
+    if backup_dir.is_symlink() or (backup_dir.exists() and not backup_dir.is_dir()):
+        raise OSError(f"Refusing to use symlink or non-directory backup_dir: {backup_dir}")
     backup_dir.mkdir(parents=True, exist_ok=True)
     _harden_mode(backup_dir, 0o700)
     abs_path_str = str(path.resolve())
@@ -110,15 +123,11 @@ def backup_and_write(
     registry = _load_or_quarantine_registry(registry_file)
     registry[backup_filename] = abs_path_str
     registry_bytes = json.dumps(registry, indent=2).encode("utf-8", errors="surrogateescape")
-    _write_secure_bytes(registry_file, registry_bytes, 0o600)
-    _write_secure_bytes(backup_path, original, 0o600)
+    _atomic_write_secure_bytes(registry_file, registry_bytes, 0o600)
+    _atomic_write_secure_bytes(backup_path, original, 0o600)
 
     orig_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
-    temp_path = path.with_name(f"{path.name}.maskara-temp")
-    _write_secure_bytes(temp_path, rewritten, orig_mode)
-    if sys.platform == "win32" and path.exists():
-        os.chmod(path, stat.S_IWRITE)
-    temp_path.replace(path)
+    _atomic_write_secure_bytes(path, rewritten, orig_mode)
     return str(backup_path)
 
 

@@ -153,16 +153,29 @@ def test_backup_and_write_quarantines_bad_registry_and_rejects_symlinks(tmp_path
     backup_dir.mkdir(mode=0o700)
     reg = backup_dir / "registry.json"
 
-    for bad_payload in (b"{corrupt", b'["not-a-dict"]'):
+    seen_quarantined = 0
+    for bad_payload in (b"{corrupt", b'["not-a-dict"]', b"\xff\xfe\x00"):
         reg.write_bytes(bad_payload)
         target = tmp_path / "cfg.env"
         target.write_bytes(b"old\n")
         backup_and_write(target, b"old\n", b"new\n", backup_dir=backup_dir)
         quarantined = list(backup_dir.glob("registry.json.corrupt.*"))
-        assert quarantined
+        assert len(quarantined) == seen_quarantined + 1
+        seen_quarantined = len(quarantined)
         assert isinstance(json.loads(reg.read_text(encoding="utf-8")), dict)
 
     if sys.platform != "win32":
+        real_bak_dir = tmp_path / "victim_dir"
+        real_bak_dir.mkdir(mode=0o755)
+        symlink_bak_dir = tmp_path / "symlink_backups"
+        symlink_bak_dir.symlink_to(real_bak_dir)
+        cfg_dir = tmp_path / "cfg_dir.env"
+        cfg_dir.write_bytes(b"old\n")
+        with pytest.raises(OSError, match="symlink"):
+            backup_and_write(cfg_dir, b"old\n", b"new\n", backup_dir=symlink_bak_dir)
+        assert stat.S_IMODE(real_bak_dir.stat().st_mode) == 0o755
+        assert list(real_bak_dir.iterdir()) == []
+
         real_dst = tmp_path / "victim.txt"
         real_dst.write_bytes(b"untouched")
         symlink_tmp = tmp_path / "cfg2.env.maskara-temp"
