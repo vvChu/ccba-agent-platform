@@ -388,3 +388,73 @@ def test_raw_bypass_violation_fallback_without_card_map_or_colon() -> None:
     malformed_visitor.visit(tree)
     assert len(malformed_visitor.violations) == 1
     assert "Tra cứu Seam:" not in malformed_visitor.violations[0].message
+
+
+def test_deprecated_shims_runtime_probe_suppresses_warning_and_flags_unbound(
+    tmp_path: Path,
+) -> None:
+    """Verify `_DEPRECATED_SHIMS` probes suppress DeprecationWarning and flag unbound targets."""
+    import types
+    import warnings
+
+    from scripts.governance._dependency_exports import _probe_single_package_exports
+    from scripts.governance.check_dependency_contracts import ImportViolation
+
+    class _DemoPkg(types.ModuleType):
+        __all__ = ["LiveSym"]
+        _DEPRECATED_SHIMS = {"OldGood": ("demo.sub", "OldGood"), "OldBroken": ("demo.sub", "Bad")}
+
+        def __getattr__(self, name: str) -> object:
+            if name == "LiveSym":
+                return object()
+            if name == "OldGood":
+                warnings.warn("deprecated", DeprecationWarning, stacklevel=2)
+                return object()
+            raise AttributeError(name)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        violations = _probe_single_package_exports(
+            _DemoPkg("demo_pkg"),
+            "demo_pkg",
+            tmp_path / "__init__.py",
+            monorepo_root_modules={"demo_pkg"},
+            make_violation=ImportViolation,
+        )
+    assert caught == []
+    assert [v.rule_name for v in violations] == ["UnboundDeprecatedShimViolation"]
+    assert "OldBroken" in violations[0].message
+
+
+def test_dynamic_import_relative_resolution_and_unpack_fail_closed(tmp_path: Path) -> None:
+    """Verify `importlib.util as util` isolation, `..` relative resolution, and `**unpack` error."""
+    code_aliased_util = "import importlib.util as util\nimportlib.import_module('fitz')\n"
+    v_util = DependencyASTVisitor(
+        current_package="ccba_qc_core",
+        current_file=Path("a.py"),
+        raw_lines=code_aliased_util.splitlines(),
+    )
+    v_util.visit(ast.parse(code_aliased_util))
+    assert not v_util.violations
+
+    code_rel = (
+        "import importlib\n"
+        "importlib.import_module('.._private', 'ccba_ooxml.docx')\n"
+        "importlib.import_module('..docx', 'ccba_ooxml.xlsx')\n"
+    )
+    v_rel = DependencyASTVisitor(
+        current_package="ccba_qc_core", current_file=Path("b.py"), raw_lines=code_rel.splitlines()
+    )
+    v_rel.visit(ast.parse(code_rel))
+    assert [v.imported_module for v in v_rel.violations] == ["ccba_ooxml._private"]
+
+    init_py = tmp_path / "__init__.py"
+    init_py.write_text(
+        "__all__ = []\n_LAZY_EXPORTS = {**extra}\n_DEPRECATED_SHIMS = {**old}\n",
+        encoding="utf-8",
+    )
+    unpack_violations = check_init_lazy_exports_parity(init_py, "demo_pkg")
+    assert [v.rule_name for v in unpack_violations] == [
+        "DynamicExportsUnpackViolation",
+        "DynamicExportsUnpackViolation",
+    ]
