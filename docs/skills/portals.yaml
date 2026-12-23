@@ -1,5 +1,5 @@
 # CCBA Agent Platform — Skills Navigation Portals Taxonomy
-# Source of Truth for Portal categorization across 76 active skills (ADR-0047, ADR-0057)
+# Source of Truth for Portal categorization across 73 active skills (ADR-0047, ADR-0057)
 
 portals:
 - id: init_navigation
@@ -60,8 +60,6 @@ portals:
   - ccba-release-feature
   - ccba-session-retrospective
   - ccba-git-guardrails
-  - ccba-api-circuit-breaker
-  - ccba-append-only-logger
   - ccba-issue-tree
   step: '02'
   question: Làm sao để biến ý tưởng thành mã nguồn sạch, có TDD và vượt qua cổng CI?
@@ -162,8 +160,6 @@ portals:
   - ccba-vllm-manager
   - ccba-ai-pdf-preprocessor
   - ccba-hybrid-rag-search
-  - ccba-llm-pipeline-patterns
-  - ccba-file-stability-guard
   - ccba-notebooklm-connector
   - ccba-academic-writing
   - ccba-research
@@ -305,14 +301,6 @@ pipeline_trail:
     upstream: Chuẩn bị commit hoặc tạo nhánh mới
     downstream: Git push / Pull Request
     role: Bảo vệ lịch sử Git, định dạng commit và ngăn ngừa xung đột nhánh.
-  ccba-api-circuit-breaker:
-    upstream: Tác vụ gọi LLM hoặc API bên ngoài quy mô lớn
-    downstream: Pipeline xử lý dữ liệu hàng loạt
-    role: Kiểm soát tốc độ gọi API, ngắt mạch khi lỗi và tránh cạn kiệt hạn mức.
-  ccba-append-only-logger:
-    upstream: Hệ thống đa tiến trình / Daemons chạy song song
-    downstream: Phân tích nhật ký / Giám sát lỗi
-    role: Ghi log an toàn luồng (Thread-safe), chống hỏng mã hóa và race condition.
   ccba-issue-tree:
     upstream: Vấn đề phức tạp / Sự cố chưa rõ nguyên nhân / Yêu cầu đa chiều
     downstream: ccba-grilling / ccba-to-spec / Kỹ năng chuyên biệt các bộ môn
@@ -437,14 +425,6 @@ pipeline_trail:
     upstream: Truy vấn tìm kiếm tri thức dự án
     downstream: Danh sách đoạn văn bản phù hợp nhất
     role: Tìm kiếm kết hợp BM25 + Vector Embedding và xếp hạng lại bằng RRF Fusion.
-  ccba-llm-pipeline-patterns:
-    upstream: Thiết kế hệ thống xử lý ngôn ngữ quy mô lớn
-    downstream: Kiến trúc pipeline bền vững, tối ưu chi phí
-    role: Cẩm nang quy chuẩn thiết kế và phòng tránh lỗi cho LLM Pipelines.
-  ccba-file-stability-guard:
-    upstream: Xử lý file đồng bộ từ đám mây (OneDrive/GDrive)
-    downstream: Pipeline xử lý file an toàn
-    role: Kiểm tra kích thước thực tế đảm bảo file đã tải xong hoàn toàn.
   ccba-notebooklm-connector:
     upstream: Nguồn tài liệu video, PDF, URL hoặc Drive
     downstream: Hỏi đáp RAG / Audio Overview

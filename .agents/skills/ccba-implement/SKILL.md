@@ -91,6 +91,8 @@ Khi thực thi các tác vụ chuyên sâu, Agent sử dụng công cụ `view_f
 | `references/prototyping_patterns.md` | Mẫu hình tạo spike / prototype nhanh để kiểm chứng giải pháp kỹ thuật |
 | `references/prototype_logic.md` | Hướng dẫn tạo prototype logic dòng lệnh và thuật toán kiểm chứng nhanh |
 | `references/prototype_ui.md` | Hướng dẫn tạo prototype giao diện người dùng tương tác trực quan |
+| `references/append_only_logger_pattern.md` | Mẫu ghi log thread-safe append-only (`threading.Lock`), JSON self-healing và tương thích PowerShell |
+| `references/file_stability_guard_pattern.md` | Mẫu `is_file_stable()` chống Cloud Sync Race Condition cho `watchdog` / OneDrive / Google Drive / SharePoint |
 
 ## Kỷ Luật Rà Soát Hai Vòng (Double-Pass Adversarial Review)
 * **Vòng 1 (Code-First Research):** Luôn đọc implementation thực tế và kiểm tra data flow end-to-end trước khi sửa đổi. Không suy đoán hành vi từ tên hàm hay docstring.

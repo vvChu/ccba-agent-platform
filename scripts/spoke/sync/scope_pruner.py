@@ -64,6 +64,33 @@ def reconcile_existing_skills(
     return actions
 
 
+def cleanup_deprecated_single_item_aliases(
+    spoke_root: Path,
+    hub_root: Path,
+    spoke_skills_dir: Path,
+    canonical_item: str,
+    deprecation_aliases: dict[str, str],
+    dry_run: bool = False,
+) -> list[str]:
+    """Remove retired alias directories mapping to canonical_item on non-Hub Spokes."""
+    removed: list[str] = []
+    if dry_run or not spoke_skills_dir.is_dir():
+        return removed
+    try:
+        if spoke_root.resolve() == hub_root.resolve():
+            return removed
+    except OSError:
+        return removed
+    for child in sorted(spoke_skills_dir.iterdir(), key=lambda p: p.name):
+        if not child.is_dir() or child.name == canonical_item:
+            continue
+        if deprecation_aliases.get(child.name) == canonical_item:
+            safe_remove(child)
+            removed.append(child.name)
+            print(f"  [Alias Cleanup] Removed deprecated '{child.name}' -> '{canonical_item}'")
+    return removed
+
+
 def _load_guardrail_manifest_seam(hub_root: Path, spoke_root: Path) -> Any:
     """Dynamically load pure-stdlib _guardrail_manifest.py via importlib without static import."""
     rel = Path("packages/ccba-harness/src/ccba_harness/_guardrail_manifest.py")

@@ -24,7 +24,7 @@ covered_sha256:
   packages/ccba-ai/src/ccba_ai/fallback.py: "95ab0f0d9352e5f4e656bc20afcacd8ca45d9f07458c4966a0f21270fe08d568"
   packages/ccba-ai/src/ccba_ai/routing.py: "7be886faf1c71b27fae3db0ffed9f18efd41462a1d0e0b850e44b41671d3daa6"
   packages/ccba-ai/src/ccba_ai/client.py: "8ac15adfd55b9f2e17d8b04462a593006ab78fe210a15afe5c7711fb8018dc20"
-  .agents/skills/ccba-ai-gateway-sdk/SKILL.md: "4e9255a810f6815f81fca021b6b8db4fefce9d716cca9a426dfa44c338e31b8e"
+  .agents/skills/ccba-ai-gateway-sdk/SKILL.md: "eb86a3c1cb8dd9c4907cf27e43819db2f89daaf11a5edeb21fdbe82dc294800e"
 verification_mode:
   - scaffold
   - sync

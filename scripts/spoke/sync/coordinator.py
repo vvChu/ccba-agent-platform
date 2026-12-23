@@ -36,21 +36,25 @@ from .graduation import (
     sync_layer2_rules,
 )
 from .registry import SpokeRegistrar
-from .scope_pruner import reconcile_existing_skills, should_sync_skill_to_spoke
+from .scope_pruner import (
+    cleanup_deprecated_single_item_aliases,
+    reconcile_existing_skills,
+    should_sync_skill_to_spoke,
+)
 from .sdk_inspector import (
     LegalKnowledgeSyncOrchestrator,
     SharedSdkInspector,
     TestGuardrailCopier,
 )
 
-# =============================================================================
 # SKILL DEPRECATION & NAMESPACE ALIASES (ADR-0040 & ADR-0051)
-# =============================================================================
 SKILL_DEPRECATION_ALIASES: dict[str, str] = {
     "academic_writing": "ccba-academic-writing",
     "ai-gateway-sdk": "ccba-ai-gateway-sdk",
-    "api-circuit-breaker": "ccba-api-circuit-breaker",
-    "append-only-logger": "ccba-append-only-logger",
+    "api-circuit-breaker": "ccba-ai-gateway-sdk",
+    "ccba-api-circuit-breaker": "ccba-ai-gateway-sdk",
+    "append-only-logger": "ccba-implement",
+    "ccba-append-only-logger": "ccba-implement",
     "ask": "ccba-ask",
     "code-review": "ccba-code-review",
     "codebase-design": "ccba-codebase-design",
@@ -62,7 +66,8 @@ SKILL_DEPRECATION_ALIASES: dict[str, str] = {
     "domain-modeling": "ccba-domain-modeling",
     "eval-gate": "ccba-eval-gate",
     "excalidraw-diagram": "ccba-excalidraw-diagram",
-    "file-stability-guard": "ccba-file-stability-guard",
+    "file-stability-guard": "ccba-implement",
+    "ccba-file-stability-guard": "ccba-implement",
     "git-guardrails": "ccba-git-guardrails",
     "grilling": "ccba-grilling",
     "handoff": "ccba-handoff",
@@ -70,7 +75,8 @@ SKILL_DEPRECATION_ALIASES: dict[str, str] = {
     "implement": "ccba-implement",
     "legal-advisor": "ccba-legal-advisor",
     "legal-document-tracker": "ccba-legal-document-tracker",
-    "llm-pipeline-patterns": "ccba-llm-pipeline-patterns",
+    "llm-pipeline-patterns": "ccba-ai-gateway-sdk",
+    "ccba-llm-pipeline-patterns": "ccba-ai-gateway-sdk",
     "markdown-processing": "ccba-markdown-document-processing",
     "maskara": "ccba-maskara",
     "notebooklm-connector": "ccba-notebooklm-connector",
@@ -196,9 +202,7 @@ SKILL_DEPRECATION_ALIASES: dict[str, str] = {
     "build-skill": "ccba-build-skill",
 }
 
-# =============================================================================
 # PROJECT TYPE SYNONYMS & ALIAS MAPPING
-# =============================================================================
 PROJECT_TYPE_ALIASES: dict[str, str] = {
     # Pháp điển
     "kho tri thức pháp lý": "Pháp điển",
@@ -659,6 +663,14 @@ class SpokeSynchronizer:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 safe_remove(dest)
                 shutil.copytree(src, dest, ignore=SKILL_SYNC_IGNORE_PATTERNS)
+            cleanup_deprecated_single_item_aliases(
+                spoke_root,
+                hub_root,
+                spoke_skills_dir,
+                sync_item,
+                SKILL_DEPRECATION_ALIASES,
+                dry_run,
+            )
             return True, 0
         return False, 0
 
@@ -761,12 +773,8 @@ class SpokeSynchronizer:
 
         self._sync_single_item_constitution(spoke_root, hub_root, spoke_agents_dir, dry_run)
         mgr.finalize_if_mutated(snap)
-        msg = (
-            "\n=== [DRY-RUN] On-Demand Sync Simulation Completed ==="
-            if dry_run
-            else "\n=== Sync Completed Successfully ==="
-        )
-        print(msg)
+        tag = "[DRY-RUN] On-Demand Sync Simulation" if dry_run else "Sync"
+        print(f"\n=== {tag} Completed{' Successfully' if not dry_run else ''} ===")
         return 0
 
     def _expand_additional_bundles(

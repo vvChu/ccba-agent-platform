@@ -55,7 +55,7 @@ Không đóng gói script xử lý dữ liệu dài hoặc client API cồng k�
 - **Định tuyến Tầng 1 (`Tier 1: Package Function / Deep Seam`) & Chống Script Bloat:**
   - Toàn bộ logic gọi API, parse dữ liệu, tính toán hoặc xử lý tệp tất định phải triển khai trong `packages/*/src/` và bảo vệ bằng unit test; tuyệt đối không giữ script vượt quá `100 LOC` trong `.agents/skills/<tên-skill>/scripts/`.
   - Nếu cần điểm vào CLI nội bộ trong kỹ năng, chỉ tạo Thin Adapter ($\le 30$ LOC) gọi vào Deep Seam.
-  - Với API ngoài chưa có Seam, tái sử dụng mẫu rate limiting đa tiến trình chuẩn của Platform tại [ccba-api-circuit-breaker](../../ccba-api-circuit-breaker/SKILL.md); không sử dụng biến đếm trạng thái trong bộ nhớ như `last_request_time = 0.0` (vốn bị reset ở mỗi lần gọi subprocess CLI mới).
+  - Với API ngoài chưa có Seam, tái sử dụng mẫu rate limiting đa tiến trình chuẩn của Platform tại [api_circuit_breaker.md](../../ccba-ai-gateway-sdk/references/api_circuit_breaker.md); không sử dụng biến đếm trạng thái trong bộ nhớ như `last_request_time = 0.0` (vốn bị reset ở mỗi lần gọi subprocess CLI mới).
 - **File-First Output (`--output`):**
   - Mọi lệnh con (subcommand) hoặc Thin Adapter xuất dữ liệu cấu trúc phải nhận tham số `--output` để ghi JSON (`indent=2`) ra tệp và chỉ in thông báo trạng thái ngắn ra `stdout`, bảo vệ cửa sổ ngữ cảnh khỏi bị tràn bởi payload lớn.
 - **Chống cắt ngầm kết quả (`--limit` bắt buộc):**

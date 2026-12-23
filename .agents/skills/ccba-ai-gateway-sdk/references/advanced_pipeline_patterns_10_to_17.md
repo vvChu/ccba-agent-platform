@@ -1,6 +1,6 @@
 # LLM Pipeline Patterns (Part 2: Multimodal, Memory, Map-Reduce & Routing, Patterns 10–17)
 
-Tài liệu tham chiếu Level 3 cho `ccba-llm-pipeline-patterns`, lưu trữ đầy đủ kiến trúc, invariants và code mẫu Python cho Patterns 10–17 cùng bảng định tuyến mô hình.
+Tài liệu tham chiếu Level 3 cho `ccba-ai-gateway-sdk` (xem chỉ mục tổng quan tại [`llm_pipeline_patterns.md`](llm_pipeline_patterns.md)), lưu trữ đầy đủ kiến trúc, invariants và code mẫu Python cho Patterns 10–17 cùng bảng định tuyến mô hình.
 
 ## Pattern 10: Dual-Scope Context for Visual Workers
 
@@ -47,17 +47,25 @@ safe_name = re.sub(r'[<>:"/\\|?*]', "_", raw_filename)
 ## Pattern 13: Heading-Aware 2-Phase Map-Reduce (>200,000 chars)
 
 ```python
-def map_reduce_summarize(text: str, target_model: str = "gemini-4-hydrogen-high", max_chars: int = 200_000) -> str:
+from ccba_ai import choose_model
+
+
+def map_reduce_summarize(
+    text: str,
+    target_model: str | None = None,
+    max_chars: int = 200_000,
+) -> str:
     """Tóm tắt Map-Reduce cho tài liệu vượt ngưỡng an toàn."""
     if len(text) <= max_chars:
         return text
 
+    resolved_model = target_model or choose_model("reasoning")
     chunks = split_into_chunks(text, chunk_size=40_000, overlap=1_000)
     summaries = []
     for idx, chunk in enumerate(chunks):
         chunk_sum = call_fast_llm(
             f"Trích xuất luận điểm cốt lõi, số liệu, thực thể phần {idx+1}/{len(chunks)}:\n\n{chunk}",
-            model=target_model,
+            model=resolved_model,
         )
         summaries.append(f"### Phân đoạn {idx+1}/{len(chunks)}\n{chunk_sum}")
 
@@ -103,11 +111,13 @@ def extract_last_exchange(file_content: str, max_chars: int = 4_000) -> dict[str
 
 ## Pattern 16: Thinking Token Starvation Defense (RULE-5.8)
 
-Với prompt ngắn có cấu trúc (`max_tokens <= 512`, `extract_json()`, HyDE), tắt thinking từ chat template hoặc dùng alias `local-instruct` / `rag-core` để tránh đốt hết budget vào `<think>` dẫn tới `content: None` (`finish_reason: length`):
+Với prompt ngắn có cấu trúc (`max_tokens <= 512`, `extract_json()`, HyDE), tắt thinking từ chat template hoặc dùng `choose_model("local")` (`local-instruct` / `rag-core`) để tránh đốt hết budget vào `<think>` dẫn tới `content: None` (`finish_reason: length`):
 
 ```python
+from ccba_ai import choose_model
+
 response = await client.chat.completions.create(
-    model="local-instruct",
+    model=choose_model("local"),
     messages=[{"role": "user", "content": prompt}],
     max_tokens=300,
     extra_body={"chat_template_kwargs": {"enable_thinking": False}},
@@ -122,15 +132,4 @@ if response.choices[0].finish_reason == "length" and not response.choices[0].mes
 
 ## Pattern 17: Tier-Aware Fallback Translation & CLI Suffix Guard
 
-Khi mô hình thế hệ mới chỉ có trên Tier 1 CLI (`agy`), luôn ánh xạ qua `resolve_tier_fallback(model, tier, default)` thay vì truyền nguyên `explicit_model` xuống các tier thấp (gây `404` dây chuyền), và chuẩn hóa hậu tố (`-high`, `-medium`, `-low`) trước khi chạy `subprocess.run` (tránh treo binary `agy` 15s):
-
-```python
-_BARE_GEMINI_CLI_PATTERN = re.compile(r"^gemini-\d+(?:\.\d+)*-(?:flash|hydrogen|neon|carbon)$", re.IGNORECASE)
-
-TIER_FALLBACK_MATRIX: dict[str, dict[str, str]] = {
-    "gemini-4-neon-high": {"gateway": "gemini-4-hydrogen-high", "copilot": "gpt-5.4", "gemini": "gemini-3.5-flash-lite"},
-    "gemini-4-neon-medium": {"gateway": "gemini-4-hydrogen-medium", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
-    "gemini-4-neon-low": {"gateway": "gemini-4-hydrogen-low", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
-    "gemini-4-hydrogen-medium": {"gateway": "gemini-3.5-flash-lite", "copilot": "gpt-5.4-mini", "gemini": "gemini-3.5-flash-lite"},
-}
-```
+Khi mô hình thế hệ mới chỉ có trên Tier 1 CLI (`agy`), luôn ánh xạ qua `ccba_ai.fallback.map_model_for_tier(model, tier)` (Seam `packages/ccba-ai/src/ccba_ai/fallback.py`) thay vì truyền nguyên `explicit_model` xuống các tier thấp (gây `404` dây chuyền), và chuẩn hóa hậu tố (`-high`, `-medium`, `-low`) trước khi gọi `subprocess.run` (tránh treo binary `agy` 15s).

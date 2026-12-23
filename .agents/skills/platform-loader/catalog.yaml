@@ -195,8 +195,8 @@ skills:
   posture: seam-exempt
 - name: ccba-ai-gateway-sdk
   bundle: _software
-  description: Kết nối AI Gateway trên Server Spark — Đa mô hình (local GPU + cloud)
-    qua Python package ccba-ai. Không dùng để quản trị máy chủ vLLM/Inductor.
+  description: Kết nối AI Gateway Server Spark qua package ccba-ai (chat, routing,
+    circuit breaker, pipeline). Không dùng cho quản trị vLLM hoặc tìm kiếm BM25/RRF.
   triggers:
   - ccba-ai
   - ai gateway
@@ -206,6 +206,10 @@ skills:
   - ai.chat
   - litellm spark
   - modelarchetype
+  - circuit breaker
+  - api circuit breaker
+  - rate limit
+  - ccba-api-circuit-breaker
   skill_path: .agents/skills/ccba-ai-gateway-sdk/SKILL.md
   command: /ccba-ai-gateway-sdk
   tier: kernel
@@ -284,45 +288,6 @@ skills:
   tier: kernel
   scope: universal
   posture: compose-existing
-- name: ccba-api-circuit-breaker
-  bundle: _software
-  description: Rate limiter + Circuit Breaker pattern cho LLM API calls trong batch
-    pipelines. Tránh quota exhaustion, cascade failures, và infinite retry loops khi
-    gọi AI Gateway hàng loạt.
-  triggers:
-  - circuit breaker
-  - rate limit
-  - rpm
-  - throttle
-  - batch api
-  - api protection
-  - quota
-  - retry
-  - auto downgrade
-  - soft cooldown
-  skill_path: .agents/skills/ccba-api-circuit-breaker/SKILL.md
-  command: /ccba-api-circuit-breaker
-  tier: kernel
-  scope: universal
-  posture: package-bound
-- name: ccba-append-only-logger
-  bundle: _core
-  description: Thread-safe, append-only logging pattern cho Python pipeline multi-daemon.
-    Tránh race condition và encoding corruption khi nhiều process ghi cùng lúc vào
-    shared log file.
-  triggers:
-  - logging
-  - logger
-  - log file
-  - thread safe
-  - daemon log
-  - pipeline log
-  - append log
-  skill_path: .agents/skills/ccba-append-only-logger/SKILL.md
-  command: /ccba-append-only-logger
-  tier: kernel
-  scope: universal
-  posture: seam-exempt
 - name: ccba-ask
   bundle: _core
   description: Tư vấn định hướng kỹ năng theo trạng thái phiên, điều phối động não
@@ -680,23 +645,6 @@ skills:
   posture: package-bound
   seam_ids:
   - diagram_layout.v1
-- name: ccba-file-stability-guard
-  bundle: _core
-  description: Phát hiện file đã sync hoàn toàn trước khi xử lý. Kiểm tra kích thước
-    thực tế thay vì time.sleep() — dành cho Google Drive, OneDrive, SharePoint.
-  triggers:
-  - file stability
-  - cloud sync
-  - watchdog
-  - race condition
-  - google drive sync
-  - onedrive sync
-  - file incomplete
-  skill_path: .agents/skills/ccba-file-stability-guard/SKILL.md
-  command: /ccba-file-stability-guard
-  tier: kernel
-  scope: universal
-  posture: seam-exempt
 - name: ccba-git-guardrails
   bundle: _software
   description: Guardrails to block or request explicit user permission before executing
@@ -970,22 +918,6 @@ skills:
   - legal_ingest.v1
   - legal_rag.v1
   package_path: packages/ccba-legal-intel
-- name: ccba-llm-pipeline-patterns
-  bundle: _software
-  description: Anti-patterns và best practices thiết kế LLM processing pipelines (VvC
-    LLM OS). Không dùng để chạy tìm kiếm ngữ nghĩa BM25/Embedding.
-  triggers:
-  - llm pipeline
-  - pipeline patterns
-  - 2-pass
-  - synthesis pipeline
-  - self-correction
-  - multi turn memory
-  skill_path: .agents/skills/ccba-llm-pipeline-patterns/SKILL.md
-  command: /ccba-llm-pipeline-patterns
-  tier: kernel
-  scope: universal
-  posture: seam-exempt
 - name: ccba-markdown-document-processing
   bundle: _core
   description: Chuyển đổi và chuẩn hóa tài liệu thông thường từ Word/PDF sang Markdown

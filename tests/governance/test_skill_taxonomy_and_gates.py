@@ -123,7 +123,6 @@ def test_collision_cluster_descriptions_and_exclusions() -> None:
         "ccba-legal-ingest",
         "bigbim-vbpl-digest",
         "ccba-ai-gateway-sdk",
-        "ccba-llm-pipeline-patterns",
     ]
     for name in collision_skills:
         fm, _ = _load_skill_frontmatter(name)
@@ -187,7 +186,6 @@ COLLISION_CLUSTERS: dict[str, list[str]] = {
         "bigbim-vbpl-digest",
     ],
     "spark_ai": ["ccba-ai-gateway-sdk", "ccba-vllm-manager"],
-    "rag_pipeline": ["ccba-llm-pipeline-patterns", "ccba-hybrid-rag-search"],
 }
 
 STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
@@ -321,19 +319,6 @@ STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
             "Cấu hình phân tách reasoning parser và Inductor cache cho máy chủ vLLM",
         ],
     ),
-    (
-        "ccba-llm-pipeline-patterns",
-        "rag_pipeline",
-        [
-            "Áp dụng anti-patterns và best practices thiết kế LLM processing pipelines (pipeline patterns)",
-            "Thiết kế synthesis pipeline và 2-pass self-correction theo VvC LLM OS",
-            "Kiểm tra best practices cho llm pipeline và multi turn memory",
-        ],
-        [
-            "Chạy tìm kiếm ngữ nghĩa kết hợp BM25 và Embedding với RRF Fusion (hybrid rag)",
-            "Thực hiện tìm kiếm ngữ nghĩa BM25 và Embedding search với độ chính xác 20x",
-        ],
-    ),
 ]
 
 
@@ -359,9 +344,9 @@ def _score_description(query: str, description: str) -> int:
 
 
 def test_collision_cluster_stay_off_routing() -> None:
-    """Verify COND-02 & COND-02R: 11 skills x (3 positive + 2 near-miss) = 55 cases on description & triggers."""
+    """Verify COND-02 & COND-02R: 10 skills x (3 positive + 2 near-miss) = 50 cases on description & triggers."""
     fms = {s: _load_skill_frontmatter(s)[0] for c in COLLISION_CLUSTERS.values() for s in c}
-    assert len(STAY_OFF_ROUTING_MATRIX) == 11
+    assert len(STAY_OFF_ROUTING_MATRIX) == 10
     total_cases = 0
 
     for skill_name, cluster_id, positives, near_misses in STAY_OFF_ROUTING_MATRIX:
@@ -385,7 +370,143 @@ def test_collision_cluster_stay_off_routing() -> None:
             assert self_score <= 0 and max(sib_scores.values()) > self_score
             assert all(t not in nm.lower() for t in triggers)
 
-    assert total_cases == 55
+    assert total_cases == 50
+
+
+def test_gateway_sdk_vs_hybrid_rag_stay_off_routing() -> None:
+    """Verify stay-off routing between ccba-ai-gateway-sdk and ccba-hybrid-rag-search (BM25/Embedding/RRF probes)."""
+    gw_fm, _ = _load_skill_frontmatter("ccba-ai-gateway-sdk")
+    rag_fm, _ = _load_skill_frontmatter("ccba-hybrid-rag-search")
+    gw_desc, rag_desc = str(gw_fm["description"]), str(rag_fm["description"])
+    gw_triggers = [str(t).lower() for t in gw_fm.get("triggers", [])]
+    rag_triggers = [str(t).lower() for t in rag_fm.get("triggers", [])]
+
+    rag_probes = [
+        "Chạy tìm kiếm ngữ nghĩa kết hợp BM25 và Embedding với RRF Fusion (hybrid rag)",
+        "Thực hiện embedding search kết hợp BM25 và RRF cho tài liệu kỹ thuật",
+        "Xây dựng hybrid rag dùng BM25 và RRF Fusion để tìm kiếm ngữ nghĩa",
+    ]
+    for q in rag_probes:
+        rag_sc = _score_description(q, rag_desc)
+        gw_sc = _score_description(q, gw_desc)
+        assert rag_sc > 0 and rag_sc > gw_sc and gw_sc <= 0, (
+            f"Hybrid RAG probe collided with gateway-sdk: {q!r} (rag={rag_sc}, gw={gw_sc})"
+        )
+        assert any(t in q.lower() for t in rag_triggers)
+        assert all(t not in q.lower() for t in gw_triggers)
+
+    gw_probes = [
+        "Kết nối AI Gateway Server Spark qua package ccba-ai và bật circuit breaker",
+        "Cấu hình api circuit breaker với routing choose_model qua AI Gateway",
+    ]
+    for q in gw_probes:
+        gw_sc = _score_description(q, gw_desc)
+        rag_sc = _score_description(q, rag_desc)
+        assert gw_sc > 0 and gw_sc > rag_sc, (
+            f"Gateway probe lost to hybrid-rag: {q!r} (gw={gw_sc}, rag={rag_sc})"
+        )
+        assert any(t in q.lower() for t in gw_triggers)
+        assert all(t not in q.lower() for t in rag_triggers)
+
+
+def test_wave2a_tier2a_demotion_aliases_and_spoke_cleanup(tmp_path: Path) -> None:
+    """Verify Wave 2A demotion of 4 code-pattern skills, 1-hop aliases, bundle matrix, and --sync-item cleanup."""
+    from scripts.spoke.sync.coordinator import SKILL_DEPRECATION_ALIASES
+    from scripts.spoke.sync.scope_pruner import (
+        cleanup_deprecated_single_item_aliases,
+        reconcile_existing_skills,
+    )
+
+    demoted_map = {
+        "ccba-append-only-logger": ("ccba-implement", ["append_only_logger_pattern.md"]),
+        "ccba-file-stability-guard": ("ccba-implement", ["file_stability_guard_pattern.md"]),
+        "ccba-api-circuit-breaker": ("ccba-ai-gateway-sdk", ["api_circuit_breaker.md"]),
+        "ccba-llm-pipeline-patterns": (
+            "ccba-ai-gateway-sdk",
+            [
+                "llm_pipeline_patterns.md",
+                "core_pipeline_patterns_1_to_9.md",
+                "advanced_pipeline_patterns_10_to_17.md",
+            ],
+        ),
+    }
+    alias_keys: set[str] = set()
+    for old_skill, (master, ref_files) in demoted_map.items():
+        assert not (PROJECT_ROOT / ".agents" / "skills" / old_skill).exists()
+        master_dir = PROJECT_ROOT / ".agents" / "skills" / master
+        master_text = (master_dir / "SKILL.md").read_text(encoding="utf-8")
+        for rf in ref_files:
+            assert (master_dir / "references" / rf).is_file()
+            assert rf in master_text
+        short_name = old_skill.removeprefix("ccba-")
+        for k in (old_skill, short_name):
+            assert SKILL_DEPRECATION_ALIASES.get(k) == master
+            alias_keys.add(k)
+
+    # Single-hop invariant: no target master for these 8 aliases is itself a deprecated alias key
+    target_masters = {SKILL_DEPRECATION_ALIASES[k] for k in alias_keys}
+    assert target_masters.isdisjoint(alias_keys)
+
+    # Per-bundle reconcile matrix (COND-ALIAS-CUTOVER)
+    sw_spoke = tmp_path / "software_spoke"
+    sw_skills = sw_spoke / ".agents" / "skills"
+    for k in alias_keys:
+        (sw_skills / k).mkdir(parents=True, exist_ok=True)
+    sw_actions = reconcile_existing_skills(
+        sw_spoke,
+        sw_skills,
+        synced_skill_folders={"ccba-implement", "ccba-ai-gateway-sdk"},
+        deprecation_aliases=SKILL_DEPRECATION_ALIASES,
+        dry_run=False,
+    )
+    sw_status = {a["name"]: a["status"] for a in sw_actions}
+    assert all(sw_status[k] == "DEPRECATED_REPLACED" for k in alias_keys)
+    assert all(not (sw_skills / k).exists() for k in alias_keys)
+
+    non_sw_spoke = tmp_path / "bim_spoke"
+    non_sw_skills = non_sw_spoke / ".agents" / "skills"
+    for k in alias_keys:
+        (non_sw_skills / k).mkdir(parents=True, exist_ok=True)
+    non_sw_actions = reconcile_existing_skills(
+        non_sw_spoke,
+        non_sw_skills,
+        synced_skill_folders={"ccba-implement"},
+        deprecation_aliases=SKILL_DEPRECATION_ALIASES,
+        dry_run=False,
+    )
+    non_sw_status = {a["name"]: a["status"] for a in non_sw_actions}
+    core_aliases = {
+        "ccba-append-only-logger",
+        "append-only-logger",
+        "ccba-file-stability-guard",
+        "file-stability-guard",
+    }
+    sw_aliases = alias_keys - core_aliases
+    assert all(non_sw_status[k] == "DEPRECATED_REPLACED" for k in core_aliases)
+    assert all(non_sw_status[k] == "PRESERVED" for k in sw_aliases)
+
+    # --sync-item cleanup removes both short-name & ccba-* pair on non-Hub Spoke (COND-SYNC-ITEM-PAIR)
+    sync_spoke = tmp_path / "single_item_spoke"
+    si_skills = sync_spoke / ".agents" / "skills"
+    for old_dir in ("ccba-api-circuit-breaker", "api-circuit-breaker"):
+        (si_skills / old_dir).mkdir(parents=True, exist_ok=True)
+    removed_dry = cleanup_deprecated_single_item_aliases(
+        sync_spoke, PROJECT_ROOT, si_skills, "ccba-ai-gateway-sdk", SKILL_DEPRECATION_ALIASES, True
+    )
+    assert removed_dry == []
+    assert (si_skills / "ccba-api-circuit-breaker").is_dir()
+    assert (si_skills / "api-circuit-breaker").is_dir()
+    removed_hub = cleanup_deprecated_single_item_aliases(
+        sync_spoke, sync_spoke, si_skills, "ccba-ai-gateway-sdk", SKILL_DEPRECATION_ALIASES, False
+    )
+    assert removed_hub == []
+    assert (si_skills / "ccba-api-circuit-breaker").is_dir()
+    removed_live = cleanup_deprecated_single_item_aliases(
+        sync_spoke, PROJECT_ROOT, si_skills, "ccba-ai-gateway-sdk", SKILL_DEPRECATION_ALIASES, False
+    )
+    assert removed_live == ["api-circuit-breaker", "ccba-api-circuit-breaker"]
+    assert not (si_skills / "ccba-api-circuit-breaker").exists()
+    assert not (si_skills / "api-circuit-breaker").exists()
 
 
 def test_external_source_skills_have_prompt_injection_guard_and_learn_routing() -> None:

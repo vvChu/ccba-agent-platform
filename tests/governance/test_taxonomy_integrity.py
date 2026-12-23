@@ -373,7 +373,7 @@ def test_all_skills_declare_valid_scope_posture_and_preserve_guardrails() -> Non
 
     validator = SkillValidator(HUB_ROOT)
     skill_files = sorted(SKILLS_DIR.glob("*/SKILL.md"))
-    assert len(skill_files) >= 75
+    assert len(skill_files) >= 73
 
     errors: list[str] = []
     for sf in skill_files:

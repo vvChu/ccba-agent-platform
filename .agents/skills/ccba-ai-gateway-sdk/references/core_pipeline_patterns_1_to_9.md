@@ -1,6 +1,6 @@
 # LLM Pipeline Patterns (Part 1: Core Architecture & Anti-Starvation, Patterns 1–9)
 
-Tài liệu tham chiếu Level 3 cho `ccba-llm-pipeline-patterns`, lưu trữ đầy đủ mô tả incident, kiến trúc, bảng ngưỡng và code mẫu Python cho Patterns 1–9.
+Tài liệu tham chiếu Level 3 cho `ccba-ai-gateway-sdk` (xem chỉ mục tổng quan tại [`llm_pipeline_patterns.md`](llm_pipeline_patterns.md)), lưu trữ đầy đủ mô tả incident, kiến trúc, bảng ngưỡng và code mẫu Python cho Patterns 1–9.
 
 ## Pattern 1: 2-Pass Architecture (Quality vs Speed)
 
@@ -8,11 +8,11 @@ Tài liệu tham chiếu Level 3 cho `ccba-llm-pipeline-patterns`, lưu trữ đ
 Single-pass synthesis (dù với Ground Truth) vẫn sinh ra lỗi OCR, hallucination, hay sai format trong một số trường hợp.
 
 ### Giải pháp
-```
-Pass 1: Fast model (local GPU / claude-haiku)
+```text
+Pass 1: Fast model (`choose_model("general")` / `choose_model("local")`)
         -> Generate toàn bộ draft (~30-90 giây)
 
-Pass 2: Reasoning model (claude-sonnet-thinking / gemma-reasoning)
+Pass 2: Reasoning model (`choose_model("reasoning")`)
         -> Verify/correct MỘT SECTION CỤ THỂ duy nhất (~15-30 giây)
         -> KHÔNG audit toàn bộ output (quá chậm, overkill)
 ```
@@ -95,7 +95,7 @@ def is_llm_error(text: str) -> bool:
 
 ## Pattern 6: Semantic Duplicate Detection (Pre-Save Gate)
 
-```
+```text
 Tier 1 — Hook Count Gate: existing note >= 4 Evidence Hooks -> force SEPARATE + cross-link
 Tier 2 — Dynamic Size Limit: existing note > P95 size * 1.3 (~7,700 bytes) -> force SEPARATE
 Tier 3 — LLM Arbitrator: cosine similarity >= 0.88 -> MERGE / SEPARATE / SUBSUME (bias SEPARATE)
