@@ -24,16 +24,14 @@ import yaml
 from docx import Document
 
 import ccba_ooxml
-from ccba_ooxml import (
-    OOXMLWorkspace,
+from ccba_ooxml import OOXMLWorkspace, pack_document, unpack_document
+from ccba_ooxml.pack import condense_xml
+from ccba_ooxml.tables import (
     StructuredTable,
     TableReconstructor,
     make_descriptive_table_slug,
-    pack_document,
-    unpack_document,
     vietnamese_to_ascii,
 )
-from ccba_ooxml.pack import condense_xml
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 
@@ -70,29 +68,34 @@ def _write_minimal_docx_zip(target: Path, doc_xml: str) -> None:
 
 
 def test_feat_oox_001_lazy_exports_and_dir_parity() -> None:
-    """Verify FEAT-OOX-001: PEP 562 _LAZY_EXPORTS (81 symbols), __all__ & __dir__ parity."""
-    assert len(ccba_ooxml.__all__) == 81
+    """Verify FEAT-OOX-001: PEP 562 22 Core Kernel exports, 59 deprecated shims & __dir__ parity."""
+    assert len(ccba_ooxml.__all__) == 22
     assert set(ccba_ooxml.__all__) == set(ccba_ooxml._LAZY_EXPORTS.keys())
+    assert len(ccba_ooxml._DEPRECATED_SHIMS) == 59
+    assert set(ccba_ooxml.__all__).isdisjoint(ccba_ooxml._DEPRECATED_SHIMS.keys())
 
     dir_names = set(dir(ccba_ooxml))
     assert set(ccba_ooxml.__all__).issubset(dir_names)
+    assert set(ccba_ooxml._DEPRECATED_SHIMS.keys()).issubset(dir_names)
 
     for sym in (
         "OOXMLWorkspace",
         "pack_document",
         "unpack_document",
-        "TableReconstructor",
-        "StructuredTable",
-        "make_descriptive_table_slug",
-        "vietnamese_to_ascii",
+        "DocxDocument",
+        "DeckBuilder",
+        "WordFormFiller",
         "XlsxTemplateFiller",
         "XlsxWorkbookWriter",
         "XlsxReader",
-        "CCBADocxTheme",
+        "XlsxMediaLimitError",
         "TechnicalReportBuilder",
         "build_tech_report_from_yaml",
     ):
         assert getattr(ccba_ooxml, sym) is not None
+
+    with pytest.deprecated_call(match="ccba_ooxml.tables"):
+        assert ccba_ooxml.TableReconstructor is TableReconstructor
 
     missing_attr = "non_existent_ooxml_symbol_xyz"
     with pytest.raises(AttributeError, match="no attribute"):

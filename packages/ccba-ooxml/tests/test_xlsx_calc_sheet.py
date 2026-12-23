@@ -13,13 +13,9 @@ import yaml
 from openpyxl.utils.units import pixels_to_EMU
 from PIL import Image as PILImage
 
-from ccba_ooxml import (
-    CalculationSheetBuilder,
-    CCBAExcelTheme,
-    build_calc_sheet_from_yaml,
-    resolve_formula,
-)
+from ccba_ooxml import CalculationSheetBuilder, build_calc_sheet_from_yaml
 from ccba_ooxml.cli import main as ooxml_cli_main
+from ccba_ooxml.xlsx import CCBAExcelTheme, resolve_formula
 from ccba_ooxml.xlsx._calc_sheet import extract_item_no, load_calc_spec
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]

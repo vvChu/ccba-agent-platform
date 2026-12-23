@@ -9,14 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ccba_ooxml.docx.cleanup import (
-    _can_merge_tracked,
-    _find_elements,
-    _get_author,
-    _get_authors_from_docx,
-    _is_element,
-    _merge_tracked_changes_in,
-    _merge_tracked_content,
+from ccba_ooxml.docx import (
     get_authors_from_docx,
     get_tracked_change_authors,
     infer_author,
@@ -28,13 +21,6 @@ __all__ = [
     "get_tracked_change_authors",
     "get_authors_from_docx",
     "infer_author",
-    "_merge_tracked_changes_in",
-    "_is_element",
-    "_get_author",
-    "_can_merge_tracked",
-    "_merge_tracked_content",
-    "_find_elements",
-    "_get_authors_from_docx",
 ]
 
 

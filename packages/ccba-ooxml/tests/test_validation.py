@@ -346,7 +346,7 @@ def test_redlining_validator_claude_tracked_changes_and_clone_isolation(
 
 def _build_unpacked_pptx(base_dir: Path, name: str = "deck.pptx") -> tuple[Path, Path]:
     """Create a 2-slide PPTX via DeckBuilder and unpack it into ``base_dir``."""
-    from ccba_ooxml import build_presentation_from_markdown
+    from ccba_ooxml.pptx import build_presentation_from_markdown
 
     md_content = (
         '---\ntitle: "Kiem Dinh PPTX"\nauthor: "CCBA"\n---\n\n'

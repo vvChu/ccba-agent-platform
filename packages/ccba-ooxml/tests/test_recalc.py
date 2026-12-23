@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 import openpyxl
 import pytest
 
-from ccba_ooxml import (
-    OOXMLWorkspace,
+from ccba_ooxml import OOXMLWorkspace
+from ccba_ooxml.calc import (
     audit_xlsx_formula_errors,
     recalc_xlsx,
     setup_libreoffice_macro,
