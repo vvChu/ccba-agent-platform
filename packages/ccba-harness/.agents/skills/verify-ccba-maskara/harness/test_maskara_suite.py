@@ -134,12 +134,36 @@ def test_feat_msk_004_redaction_backup_and_overlap_guard(tmp_path: Path) -> None
     findings = detect_secrets_in_text(raw_bytes.decode("utf-8"), filepath=str(tmp_path / "app.env"))
     assert len(findings) == 1
 
-    # bug_path_3: overlapping and out-of-bounds spans are safely skipped
+    # bug_path_3: duplicate & out-of-bounds spans skipped; unequal overlap merges to covering span
     overlapping = dict(findings[0])
     out_of_bounds = {"start": 0, "end": len(raw_bytes) + 50, "redaction": "X"}
     rewritten, replaced = apply_raw_redactions(raw_bytes, [findings[0], overlapping, out_of_bounds])
     assert replaced == 1
     assert b"[MASKARA_REDACTED:anthropic-api-key]" in rewritten
+
+    # COND-MSK4-TEST-TAIL: unequal overlap (short_early + longer_later) must cover tail bytes
+    unequal_raw = b"API_" + b"KEY=0123456789abcdefghijTAILMARK99\n"
+    short_early = {
+        "start": 8,
+        "end": 18,
+        "byte_start": 8,
+        "byte_end": 18,
+        "severity": "medium",
+        "redaction": "[MASKARA_REDACTED:env-secret]",
+    }
+    longer_later = {
+        "start": 12,
+        "end": 38,
+        "byte_start": 12,
+        "byte_end": 38,
+        "severity": "critical",
+        "redaction": "[MASKARA_REDACTED:private-key]",
+    }
+    unequal_out, unequal_replaced = apply_raw_redactions(unequal_raw, [short_early, longer_later])
+    assert unequal_replaced == 1
+    assert b"0123" not in unequal_out
+    assert b"TAILMARK99" not in unequal_out
+    assert b"[MASKARA_REDACTED:private-key]" in unequal_out
 
     target = tmp_path / "app.env"
     target.write_bytes(raw_bytes)

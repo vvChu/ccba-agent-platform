@@ -134,7 +134,6 @@ _KNOWN_TOKEN_METRICS: frozenset[str] = frozenset(
 
 
 _COLLECTION_PREFIXES: tuple[str, ...] = (
-    "[",
     "set[",
     "set(",
     "frozenset[",
@@ -145,6 +144,8 @@ _COLLECTION_PREFIXES: tuple[str, ...] = (
     "dict(",
     "tuple[",
 )
+
+_SEVERITY_RANK: dict[str, int] = {"critical": 4, "high": 3, "medium": 2, "low": 1}
 
 _NON_SECRET_CONFIG_KEY_SUFFIXES: tuple[str, ...] = (
     "_type",
@@ -368,8 +369,8 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
     ) -> dict[str, Any]:
         """Construct a structured finding dictionary for a matched secret."""
         line, col = self.line_and_column(content, start)
-        byte_start = len(content[:start].encode("utf-8"))
-        byte_end = byte_start + len(val.encode("utf-8"))
+        byte_start = len(content[:start].encode("utf-8", errors="surrogateescape"))
+        byte_end = byte_start + len(val.encode("utf-8", errors="surrogateescape"))
         return {
             "rule_id": rule_id,
             "rule_name": rule_spec["name"],
@@ -383,7 +384,7 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
             "byte_start": byte_start,
             "byte_end": byte_end,
             "preview": self.mask_value(val),
-            "sha256": hashlib.sha256(val.encode("utf-8")).hexdigest(),
+            "sha256": hashlib.sha256(val.encode("utf-8", errors="surrogateescape")).hexdigest(),
             "redaction": redaction or f"[MASKARA_REDACTED:{rule_id}]",
         }
 
@@ -429,6 +430,46 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
                 collected.append(finding)
         return collected
 
+    def _merge_overlapping_findings(
+        self, content: str, findings: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Union overlapping findings into covering spans with `(greatest_end, severity)` priority."""
+        findings.sort(
+            key=lambda x: (
+                x["file"],
+                x["start"],
+                -x["end"],
+                -_SEVERITY_RANK.get(str(x.get("severity", "")), 0),
+            )
+        )
+        merged: list[dict[str, Any]] = []
+        for f in findings:
+            if (
+                merged
+                and f["file"] == merged[-1]["file"]
+                and f["start"] < merged[-1]["end"]
+                and merged[-1]["start"] < f["end"]
+            ):
+                cur = merged[-1]
+                cur_key = (cur["end"], _SEVERITY_RANK.get(str(cur.get("severity", "")), 0))
+                f_key = (f["end"], _SEVERITY_RANK.get(str(f.get("severity", "")), 0))
+                winner = dict(f if f_key > cur_key else cur)
+                if cur["start"] <= f["start"]:
+                    winner["line"], winner["column"] = cur["line"], cur["column"]
+                winner["start"] = min(cur["start"], f["start"])
+                winner["end"] = max(cur["end"], f["end"])
+                winner["byte_start"] = min(cur["byte_start"], f["byte_start"])
+                winner["byte_end"] = max(cur["byte_end"], f["byte_end"])
+                union_val = content[winner["start"] : winner["end"]]
+                winner["preview"] = self.mask_value(union_val)
+                winner["sha256"] = hashlib.sha256(
+                    union_val.encode("utf-8", errors="surrogateescape")
+                ).hexdigest()
+                merged[-1] = winner
+            else:
+                merged.append(f)
+        return merged
+
     def scan_text(
         self,
         content: str,
@@ -446,15 +487,7 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
         findings = self._collect_rule_findings(
             content, active_rules, filepath, agent, use_llm, dialect
         )
-        findings.sort(key=lambda x: (x["file"], x["start"]))
-        filtered: list[dict[str, Any]] = []
-        for f in findings:
-            if not any(
-                f["file"] == k["file"] and f["start"] < k["end"] and k["start"] < f["end"]
-                for k in filtered
-            ):
-                filtered.append(f)
-        return filtered
+        return self._merge_overlapping_findings(content, findings)
 
     def redact_text(
         self,
@@ -507,7 +540,7 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
             if self.is_binary(path):
                 return [], 0, 1
 
-            content = path.read_text(encoding="utf-8", errors="ignore")
+            content = path.read_bytes().decode("utf-8", errors="surrogateescape")
             findings = self.scan_text(content, str(path), agent, use_llm)
             return findings, 1, 0
         except OSError:
@@ -699,8 +732,11 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
                 if not dry_run:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     if action == "append" and path.exists():
-                        orig = path.read_text(encoding="utf-8", errors="ignore")
-                        if "MASKARA-GUARDRAILS" not in orig:
+                        orig = path.read_bytes().decode("utf-8", errors="surrogateescape")
+                        if (
+                            "MASKARA-GUARDRAILS" not in orig
+                            and "# Maskara Privacy Guardrails" not in orig
+                        ):
                             bp = path.with_suffix(f"{path.suffix}.maskara.bak")
                             shutil.copy2(path, bp)
                             backup_path = str(bp)
