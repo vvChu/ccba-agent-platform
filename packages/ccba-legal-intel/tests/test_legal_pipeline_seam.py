@@ -1,6 +1,9 @@
 """Unit tests for LegalIntelPipeline deep seam."""
 
+import time
 from pathlib import Path
+
+import pytest
 
 from ccba_legal.coordinator import LegalIntelPipeline, LegalProcessResult
 from ccba_legal.crawler import MockChromeCDP
@@ -14,8 +17,11 @@ def test_legal_intel_pipeline_initialization() -> None:
     assert pipeline.cdp == mock_cdp
 
 
-def test_legal_intel_pipeline_process_document_mock(tmp_path: Path) -> None:
+def test_legal_intel_pipeline_process_document_mock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify process_document executes end-to-end via LegalIntelPipeline using MockChromeCDP."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")
 
@@ -44,8 +50,11 @@ def test_ensure_chrome_cdp_port_helper() -> None:
     assert isinstance(res, bool)
 
 
-def test_legal_intel_pipeline_process_document_full_mock(tmp_path: Path) -> None:
+def test_legal_intel_pipeline_process_document_full_mock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify process_document with MockChromeCDP processes metadata and creates OKF bundle."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")
     mock_cdp.set_mock_metadata(
@@ -103,8 +112,11 @@ def test_legal_intel_pipeline_error_handling(tmp_path: Path) -> None:
     assert "Simulated network navigation failure" in result.error
 
 
-def test_legal_intel_pipeline_sha256_delta_caching(tmp_path: Path) -> None:
+def test_legal_intel_pipeline_sha256_delta_caching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify process_document returns cached result on subsequent calls when force_refresh is False."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")
 
@@ -149,8 +161,9 @@ def test_legal_intel_pipeline_large_doc_async_offloading(tmp_path: Path) -> None
     assert "ccba-research" in (result.error or "") or "ccba-research" in str(result.metadata)
 
 
-def test_legal_intel_pipeline_run_cli(tmp_path: Path) -> None:
+def test_legal_intel_pipeline_run_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify run_cli parses positional and optional flags correctly."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")
 

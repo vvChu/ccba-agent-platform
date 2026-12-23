@@ -26,8 +26,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def test_real_codebase_dependency_contracts() -> None:
-    """Verify that all monorepo source files satisfy 100% of dependency contracts."""
-    passed, violations, files_scanned = check_all_contracts(PROJECT_ROOT)
+    """Verify all monorepo source files satisfy strict dependency, quarantine, and facade contracts."""
+    audit_report: dict[str, object] = {}
+    passed, violations, files_scanned = check_all_contracts(
+        PROJECT_ROOT,
+        strict_quarantine=True,
+        enforce_quarantine_path=True,
+        include_skill_scripts=True,
+        audit_report=audit_report,
+    )
 
     violation_details = [
         f"[{v.rule_name}] {v.file_path}:{v.line_number} -> {v.message}" for v in violations
@@ -35,6 +42,14 @@ def test_real_codebase_dependency_contracts() -> None:
     assert passed is True, f"Found {len(violations)} architectural violations:\n" + "\n".join(
         violation_details
     )
+    assert audit_report.get("legacy_bypasses") == [], (
+        f"Expected 0 legacy bypasses, found: {audit_report.get('legacy_bypasses')}"
+    )
+    gov_facade = (
+        PROJECT_ROOT / "packages" / "ccba-harness" / "src" / "ccba_harness" / "governance.py"
+    )
+    gov_violations = check_init_lazy_exports_parity(gov_facade, "ccba_harness.governance")
+    assert gov_violations == [], f"Facade export parity violations: {gov_violations}"
     assert files_scanned > 50, f"Expected >50 files scanned, but got {files_scanned}"
 
 

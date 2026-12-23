@@ -10,6 +10,7 @@ from ccba_pdf_prep import TitleBlockDetector, TitleBlockRegion, VisionOptimizer
 class TestTilePageSmart:
     """Tests for ink-ratio based smart tiling."""
 
+    @pytest.mark.slow
     def test_smart_returns_fewer_tiles_than_plain(
         self, tmp_pdf_drawing: Path, tmp_path: Path
     ) -> None:

@@ -47,20 +47,23 @@ def test_sleep_with_jitter_bounds() -> None:
     assert elapsed >= 0.05
 
 
-def test_rate_limiter_throttling_interval() -> None:
-    """Verify TVPLRateLimiter throttles requests when called too quickly."""
+def test_rate_limiter_throttling_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify TVPLRateLimiter throttles requests when called too quickly (deterministic)."""
+    from ccba_legal import session as legal_session
+
+    slept: list[float] = []
+    monkeypatch.setattr(legal_session.random, "uniform", lambda a, _b: a)
+    monkeypatch.setattr(legal_session.time, "sleep", lambda s: slept.append(s))
+
     limiter = TVPLRateLimiter(max_requests_per_session=5, min_request_interval_sec=0.1)
 
     limiter.check_and_throttle()
     assert limiter.session_request_count == 1
+    assert slept == []
 
-    start = time.time()
     limiter.check_and_throttle()
-    elapsed = time.time() - start
-
     assert limiter.session_request_count == 2
-    # Second request should have been throttled to respect min_request_interval_sec
-    assert elapsed >= 0.08
+    assert len(slept) == 1 and slept[0] >= 0.5
 
 
 def test_rate_limiter_session_cap_reached() -> None:

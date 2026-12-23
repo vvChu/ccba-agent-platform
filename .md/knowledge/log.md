@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Hoàn Tất PR-1..PR-5 Wave 3 (`#1140`–`#1144`) & Mở PR-6 Wave 3D (`#1126`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất và squash-merge `PR #1140` (`3C`, đóng `#1125`), `PR #1141`/`#1142` (`3B-1`/`3B-2`, đóng `#1124`), `PR #1143`/`#1144` (`3A-1`/`3A-2`, đóng `#1123`). Chốt PR-6 (`Wave 3D`, `#1126`): khóa 4 CI Health Metrics (`AGENTS.md` symmetry, `Q4` ratchet `<= 72 / <= 21 / <= 13 / mi_ceiling 3500`, `strict_quarantine=True` + `GOV-EXPORT-PARITY-GATE`, `test_speed_guard.py --all-fast --strict` trên `nightly-slow-tests.yml`), tối ưu 13 test chậm + `7` `CodeGroundingEngine` class fixture, và cô lập `3` test non-hermetic.
+
 ## [2026-12-23] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`), Pre-Impl `audit_plan` (`ae0e3b7c`, `0` blk) & Khởi Chạy Wave 3 (`#1121`, PR-1 `#1125`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer`)
 - **Affected Files**: [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

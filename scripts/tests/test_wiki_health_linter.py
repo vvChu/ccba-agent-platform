@@ -17,10 +17,31 @@ pytestmark = [pytest.mark.fast, pytest.mark.unit]
 
 
 def test_wiki_health_linter_real_workspace():
-    """Verify that current repository LLM-Wiki passes 100% with zero hard issues."""
+    """Verify tracked repository LLM-Wiki passes 100% while ignoring untracked local notes."""
+    import subprocess
+
     linter = WikiHealthLinter()
     issues = linter.audit()
-    assert len(issues) == 0
+    untracked: set[str] = set()
+    res = subprocess.run(
+        ["git", "-c", "core.quotepath=false", "status", "--porcelain", "--", ".md/knowledge"],
+        cwd=linter.project_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode == 0:
+        for line in res.stdout.splitlines():
+            if line.startswith("?? "):
+                untracked.add(Path(line[3:].strip().strip('"')).as_posix())
+    tracked_issues = [
+        issue
+        for issue in issues
+        if not (
+            issue.category == "orphan_knowledge" and Path(issue.file_path).as_posix() in untracked
+        )
+    ]
+    assert len(tracked_issues) == 0, f"Tracked LLM-Wiki issues: {tracked_issues}"
 
 
 def test_wiki_health_linter_missing_index(tmp_path: Path):

@@ -62,4 +62,7 @@ jobs:
 
 
       - name: Run Test Speed Guard Compliance Audit
-        run: python scripts/hooks/test_speed_guard.py
+        env:
+          PYTHONPATH: .
+          CCBA_AI_MOCK: "1"
+        run: python scripts/hooks/test_speed_guard.py --all-fast --strict

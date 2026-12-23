@@ -1,6 +1,6 @@
 # Biên Bản Phỏng Vấn Grilling & Bản Đồ Triển Khai Chi Tiết: Wave 3 (`#1121`, `#1123`–`#1126`)
 
-> **Trạng thái:** `[IN_PROGRESS — PR-1 Wave 3C (#1125) đang triển khai trên worktree refactor/wave3c-modularize-platform-cli]`
+> **Trạng thái:** `[IN_PR — PR-1..PR-5 MERGED; PR-6 Wave 3D (#1126) hoàn tất local, chờ Review/Merge]`
 > **Ngày chốt Grilling:** `2026-12-23`
 > **Nhánh Grilling:** Nhánh A — Standard Stress-Test (`Q1`–`Q5`)
 > **Base Commit:** `main @ 44cccdc8`
@@ -45,3 +45,16 @@
 - **Pass 1 (`601fa805`, `8` blocking + `1` advisory — toàn bộ `[ADOPT_AS_IS]` / `[ADOPT_ADAPTED]`):** `COND-MSK1-SURROGATE-ENCODE`, `COND-MSK4-COVERAGE`, `COND-MSK2-MODE-WIN32`, `COND-SHIM-PARITY-MYPY`, `COND-CDC3-FLAG-OFF`, `COND-SYNC-ROLLBACK` (xác nhận `--spoke`, `--rollback`, `--list-backups`, `--prune-unscoped` đã có sẵn tại `scripts/spoke/sync/cli.py`), `COND-FAST-SLA-WALLCLOCK`, `COND-CLI-SUBPROCESS-PATCH`, `COND-SKILL-PRIVATE-UNSCANNED`.
 - **Pass 2 (`ae0e3b7c`, `0` blocking + `3` advisory — toàn bộ `[ADOPT_AS_IS]`):** `COND-MSK4-TEST-TAIL`, `COND-PEER-SUBMODULE`, `COND-SLA-PHASE-SUM`.
 - **Biên bản chi tiết (gitignored, ghi bằng backticks theo `RULE-3.5`):** `.md/peer_exchange/grok_review_wave3_master_map_plan.md`, `.md/peer_exchange/grok_review_wave3_master_map_plan_signoff_p2.md`.
+
+---
+
+## 4. Kết Quả Thực Thi 6 Atomic Micro-PRs (Cập Nhật Đến `PR-6`)
+
+| PR | Sub-issue | Nội dung & Merge Commit | Trạng thái |
+| :--- | :--- | :--- | :--- |
+| **PR-1 (`3C`)** | `#1125` | `PR #1140 @ 466069c0` — Tách `scripts/ccba_platform_cli.py` (`796 -> 173L`) sang `scripts/platform_cli/`, `test_platform_cli_doc_parity.py`. | `MERGED` / `#1125 CLOSED` |
+| **PR-2 (`3B-1`)** | `#1124` | `PR #1141 @ 3f8f8932` — `check_dependency_contracts.py` (`_dependency_quarantine.py`, `_dependency_exports.py`), dynamic imports, `6` PBT `hypothesis`. | `MERGED` |
+| **PR-3 (`3B-2`)** | `#1124` | `PR #1142 @ 4eaf7ab1` — Hardening `ccba-maskara` (`surrogateescape`, `O_NOFOLLOW`/`fchmod`/`win32`, bỏ `"["`, covering-span union), `6` PBT + `1` regression. | `MERGED` / `#1124 CLOSED` |
+| **PR-4 (`3A-1`)** | `#1123` | `PR #1143 @ afae9eac` — Thu gọn `ccba_ooxml.__all__` `81 -> 22` + `59` uncached `_DEPRECATED_SHIMS` (sunset `2027-06-30`), `include_skill_scripts=True`. | `MERGED` |
+| **PR-5 (`3A-2`)** | `#1123` | `PR #1144 @ b2de99e1` — Facade `ccba_harness.governance` (`47` seams), thu gọn `ccba_harness.__all__` `250 -> 32` + `218` uncached `_DEPRECATED_SHIMS`. | `MERGED` / `#1123 CLOSED` |
+| **PR-6 (`3D`)** | `#1126` | Khóa 4 CI Health Metrics (`AGENTS.md` symmetry, `Q4` ratchet `<= 72 / <= 21 / <= 13 / mi_ceiling 3500`, `strict_quarantine=True` + `GOV-EXPORT-PARITY-GATE`, `test_speed_guard.py --all-fast --strict` + `nightly-slow-tests.yml`), tối ưu 12+1 test chậm + `7` `CodeGroundingEngine` class fixture, cô lập `3` test non-hermetic. | `IN_PR` |

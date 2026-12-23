@@ -38,9 +38,13 @@ def test_mock_cdp_unconnected_raises_error() -> None:
         mock_cdp.evaluate_js("document.title")
 
 
-def test_mock_cdp_get_tvpl_metadata() -> None:
+def test_mock_cdp_get_tvpl_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify MockChromeCDP supports offline metadata & relations extraction."""
+    import time
+
     from ccba_legal.crawler import get_tvpl_metadata
+
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
 
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")
@@ -116,9 +120,13 @@ def test_mock_cdp_handling_login_and_popups() -> None:
     assert mock_cdp.close_popup() is True
 
 
-def test_tvpl_parser_expiration_date_extraction() -> None:
+def test_tvpl_parser_expiration_date_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify get_tvpl_metadata extracts and parses expiration_date from aliases."""
+    import time
+
     from ccba_legal.tvpl_parser import get_tvpl_metadata
+
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
 
     mock_cdp = MockChromeCDP()
     mock_cdp.connect_tab("ws://127.0.0.1:9222/mock")

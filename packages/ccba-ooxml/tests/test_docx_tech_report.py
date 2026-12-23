@@ -389,44 +389,91 @@ def test_build_tech_report_from_yaml_and_cli_with_pdf(tmp_path: Path) -> None:
     assert "no soffice" in err_res["error"]
 
 
-def test_core_properties_optional_signoff_title_and_header_revision(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    (
+        "case_id",
+        "show_title",
+        "title_val",
+        "doc_no",
+        "consultant",
+        "expected_title",
+        "expected_hdr",
+    ),
+    [
+        (
+            "hidden_signoff",
+            False,
+            None,
+            "CCBA-RPT-SAMPLE-01",
+            "IBST/CCBA",
+            None,
+            "CCBA-RPT-SAMPLE-01 (Rev. 01) | IBST - CCBA",
+        ),
+        (
+            "title_none",
+            True,
+            None,
+            "CCBA-RPT-01-Rev. 01",
+            "IBST - CCBA",
+            None,
+            "CCBA-RPT-01-Rev. 01  |  IBST - CCBA",
+        ),
+        (
+            "title_empty",
+            True,
+            "",
+            "CCBA-RPT-01-Rev. 01",
+            "IBST - CCBA",
+            None,
+            "CCBA-RPT-01-Rev. 01  |  IBST - CCBA",
+        ),
+        (
+            "title_custom",
+            True,
+            "PHÊ DUYỆT / APPROVAL",
+            "CCBA-RPT-01-Rev. 01",
+            "IBST - CCBA",
+            "PHÊ DUYỆT / APPROVAL",
+            "CCBA-RPT-01-Rev. 01  |  IBST - CCBA",
+        ),
+    ],
+)
+def test_core_properties_optional_signoff_title_and_header_revision(
+    tmp_path: Path,
+    case_id: str,
+    show_title: bool,
+    title_val: str | None,
+    doc_no: str,
+    consultant: str,
+    expected_title: str | None,
+    expected_hdr: str,
+) -> None:
     """Verify optional signoff heading, header revision flag, and IBST/CCBA normalization."""
     spec = _sample_report_spec(num_sections=1, signoff_cols=2)
-    spec["show_signoff_title"] = False
-    spec["document"]["consultant"] = "IBST/CCBA"
+    spec["show_signoff_title"] = show_title
+    if title_val is not None or show_title:
+        spec["signoff_title"] = title_val
+    spec["document"]["doc_no"] = doc_no
+    spec["document"]["consultant"] = consultant
     spec["document"]["header_include_revision"] = True
-    out_hidden = tmp_path / "hidden_signoff_hdr_rev.docx"
-    TechnicalReportBuilder().build(spec, out_hidden)
-    assert validate_document(out_hidden) is True
+    out_docx = tmp_path / f"{case_id}.docx"
+    TechnicalReportBuilder().build(spec, out_docx)
+    assert validate_document(out_docx) is True
 
-    doc = Document(str(out_hidden))
-    assert "XÁC NHẬN & PHÊ DUYỆT / APPROVAL SIGN-OFF" not in [p.text for p in doc.paragraphs]
+    doc = Document(str(out_docx))
+    p_texts = [p.text for p in doc.paragraphs]
+    assert "XÁC NHẬN & PHÊ DUYỆT / APPROVAL SIGN-OFF" not in p_texts
+    if expected_title:
+        assert expected_title in p_texts
     sign_tbl = doc.tables[-1]
     sign_cols = [int(gc.get(f"{_W}w")) for gc in sign_tbl._tbl.findall(f"{_W}tblGrid/{_W}gridCol")]
     assert sign_cols == [4535, 4536]
     assert sign_tbl.rows[0]._tr.find(f"{_W}trPr/{_W}cantSplit") is not None
     assert "IBST/CCBA" not in "\n".join(c.text for r in doc.tables[1].rows for c in r.cells)
-    with zipfile.ZipFile(out_hidden) as zf:
+    with zipfile.ZipFile(out_docx) as zf:
         core_xml = zf.read("docProps/core.xml").decode("utf-8")
         hdr_text = "".join(etree.fromstring(zf.read("word/header1.xml")).itertext())
         ftr_text = "".join(etree.fromstring(zf.read("word/footer1.xml")).itertext())
     assert "python-docx" not in core_xml.lower() and "IBST - CCBA" in core_xml
-    assert "CCBA-RPT-SAMPLE-01 (Rev. 01) | IBST - CCBA" in hdr_text
+    assert expected_hdr in hdr_text
     assert "IBST - CCBA" in ftr_text and "IBST/CCBA" not in ftr_text
-
-    cases = ((None, None), ("", None), ("PHÊ DUYỆT / APPROVAL", "PHÊ DUYỆT / APPROVAL"))
-    for idx, (title_val, expected) in enumerate(cases):
-        custom = _sample_report_spec(num_sections=1, signoff_cols=2)
-        custom["signoff_title"] = title_val
-        custom["document"]["doc_no"] = "CCBA-RPT-01-Rev. 01"
-        custom["document"]["header_include_revision"] = True
-        out_p = tmp_path / f"signoff_case_{idx}.docx"
-        TechnicalReportBuilder().build(custom, out_p)
-        assert validate_document(out_p) is True
-        p_texts = [p.text for p in Document(str(out_p)).paragraphs]
-        assert "XÁC NHẬN & PHÊ DUYỆT / APPROVAL SIGN-OFF" not in p_texts
-        if expected:
-            assert expected in p_texts
-        with zipfile.ZipFile(out_p) as zf:
-            hdr_dup = "".join(etree.fromstring(zf.read("word/header1.xml")).itertext())
-        assert "CCBA-RPT-01-Rev. 01  |  IBST - CCBA" in hdr_dup

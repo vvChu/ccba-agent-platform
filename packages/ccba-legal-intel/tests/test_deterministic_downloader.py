@@ -98,8 +98,11 @@ def test_wait_for_download_delegates_to_cdp(tmp_path: Path) -> None:
     mock_cdp.wait_for_download_completion.assert_called_once()
 
 
-def test_trigger_download_enforces_rate_limiter(tmp_path: Path) -> None:
+def test_trigger_download_enforces_rate_limiter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify trigger_download invokes TVPLRateLimiter.check_and_throttle before requests."""
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     cdp = MockChromeCDP()
     cdp.connected = True
     download_dir = tmp_path / "downloads"

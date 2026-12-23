@@ -99,9 +99,29 @@ def test_all_active_skills_in_portals_yaml_exactly_match(
 
     assert not missing_in_portals, f"Active skills missing from portals.yaml: {missing_in_portals}"
     assert not orphans_in_portals, f"Skills in portals.yaml not found on disk: {orphans_in_portals}"
-    assert len(active_skill_names) == 72, (
-        f"Expected exactly 72 active skills, found {len(active_skill_names)}"
+    assert len(active_skill_names) <= 72, (
+        f"Active skills ratchet exceeded: {len(active_skill_names)} > 72"
     )
+
+
+def test_wave3d_skills_one_way_downward_ratchet(active_skill_names: set[str]) -> None:
+    """Wave 3D (#1126, Q4): Lock Active <= 72, Autonomous (dmi!=True) <= 21, Model-only <= 13."""
+    autonomous: list[str] = []
+    model_only: list[str] = []
+    for sf in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+        content = sf.read_text(encoding="utf-8")
+        fm = yaml.safe_load(content.split("---", 2)[1]) if content.startswith("---") else {}
+        if not isinstance(fm, dict):
+            fm = {}
+        if fm.get("disable-model-invocation") is True:
+            continue
+        autonomous.append(sf.parent.name)
+        if fm.get("user-invocable") is not True:
+            model_only.append(sf.parent.name)
+
+    assert len(active_skill_names) <= 72, f"Active skills {len(active_skill_names)} > 72"
+    assert len(autonomous) <= 21, f"Autonomous skills {len(autonomous)} > 21: {autonomous}"
+    assert len(model_only) <= 13, f"Model-only skills {len(model_only)} > 13: {model_only}"
 
 
 def test_zero_duplicate_skills_across_portals(
@@ -263,7 +283,7 @@ def test_portal_guide_paths_resolve_inside_docs(
             assert target.is_file(), f"Missing guide file for {pid}: {target}"
 
 
-def test_index_html_embedded_json_parity() -> None:
+def test_index_html_embedded_json_parity(active_skill_names: set[str]) -> None:
     """Verify embedded JSON payloads in docs/index.html match YAML sources (COND-CARD-SHAPE)."""
     html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
     payloads: dict[str, Any] = {}
@@ -272,7 +292,8 @@ def test_index_html_embedded_json_parity() -> None:
         assert m is not None, f"Embedded const {var_name} not found in docs/index.html"
         payloads[var_name] = json.loads(m.group(1))
 
-    assert len(payloads["SKILLS"]) == 72
+    assert len(payloads["SKILLS"]) == len(active_skill_names)
+    assert len(payloads["SKILLS"]) <= 72
     assert len(payloads["PORTALS"]) == 5
     assert len(payloads["PACKAGE_SEAMS"]) == 10
     expected_cards = load_seam_contract_cards(HUB_ROOT)

@@ -26,6 +26,7 @@ class TestVisionOptimizer:
         assert all(t.suffix == ".png" for t in tiles)
         assert output_dir.exists()
 
+    @pytest.mark.slow
     def test_tile_page_with_overlap(self, tmp_pdf_drawing: Path, tmp_path: Path) -> None:
         """Tiles with overlap should produce more tiles than without."""
         output_no_overlap = tmp_path / "no_overlap"
