@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Wave 2A Static/GPI Demotion (`PR #1135`, `Refs #1120`)
+## `refactor(skills)`: Hạ Cấp `4` Code-Pattern `model`-Only Skills Về Tier 2A Reference (`77 → 73`, `-22.2%` `model`-Only)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-23`):**
+> - [#1135](https://github.com/vvChu/ccba-agent-platform/pull/1135) (`185e835a`, `--squash` từ `a1ad1199`, `46` files, `+808 / -1811`, `ONE_WAY_DOOR` `CROSS_SPOKE_CONTRACT` + `HUB_CONSTITUTION`, kèm `Tradeoff Card` ADR-0067; `Refs #1120`; branch `refactor/wave2a-demote-code-pattern-skills` & worktree `.worktrees/wave2a-1120` đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081`; Pre-Impl Peer Plan Audit (`grok-4.7-build`, `764a72c1` `REVISE_PLAN` `3B/1A` $\to$ `signoff_diff` `4bdf052b`, **`APPROVE_PLAN`**, Risk `2`, `0` blocking, `2` advisory `[ADOPT_AS_IS]`); Post-Impl `code_review` phiên gốc mới (`grok-4.7-build`, `585b29ba-182d-4999-a70a-30c19d44dc4d`, **`APPROVE_WITH_CONDITIONS`**, Risk `2`, `0` blocking, `4` advisory đối soát `§20.3`, `same_family: false`, `local_only_review: false`); `door-triage` (`tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1135` MERGED (`185e835a`), `validate_skills.py --enforce-gpi` (`73/73 PASS`), `audit_skills_hygiene.py --check` (`73 GREEN / 0 YELLOW / 0 RED`), `verify-patch --preset skill` (`4/4 PASS`), `verify-patch --preset ci` (`8/8 PASS`), governance/sync/miner/tuner `pytest` (`577 passed`), `9` touched `verify-ccba-*` suites (`63 passed`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` targets PASS: `root-tests` `714 passed`), Cổng 0.3 `PASS` (`100% Hermetic`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), Base-Ancestor `test_verification_harness_dogfood.py` (`20 passed` trên `main`).**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Hạ cấp `4` Code-Pattern Skills $\to$ Tier 2A** | [`ccba-implement/SKILL.md`](../../../.agents/skills/ccba-implement/SKILL.md), [`ccba-ai-gateway-sdk/SKILL.md`](../../../.agents/skills/ccba-ai-gateway-sdk/SKILL.md) | Chuyển `ccba-append-only-logger` & `ccba-file-stability-guard` (`GPI=11.5`, `_core`) về `ccba-implement/references/` (gỡ dead path `scripts/daemon.py`); chuyển `ccba-api-circuit-breaker` & `ccba-llm-pipeline-patterns` (`_software`) về `ccba-ai-gateway-sdk/references/` (viết lại bảng routing model qua `choose_model()`). Active skills `77 → 73`, `model`-only `18 → 14` (`-22.2%`), `catalog.yaml` `-2,058 B`, `llms-full.txt` `-20,271 B`. |
+| **Spoke Sync 1-Hop Aliases & `--sync-item`** | [`coordinator.py`](../../../scripts/spoke/sync/coordinator.py), [`scope_pruner.py`](../../../scripts/spoke/sync/scope_pruner.py) | Ghi đè tại chỗ `4` short-names + thêm `4` khóa `ccba-*` trỏ 1-hop đồng bundle (`1,835 <= 1,837` LOC); bổ sung `cleanup_deprecated_single_item_aliases()` dọn cả cặp short-name + `ccba-*` khi chạy `--sync-item` trên non-Hub Spoke. |
+| **SSOT Compilers, Harnesses & Non-Weakening Tests** | [`portals.yaml`](../../../docs/skills/portals.yaml), [`test_skill_taxonomy_and_gates.py`](../../../tests/governance/test_skill_taxonomy_and_gates.py), `9` `verify-ccba-*/SKILL.md` | Tái biên dịch đủ `4` SSOT compilers, xóa `4` tệp mồ côi `docs/skills/<name>.md`, làm mới LF `covered_sha256` trên `9` harnesses (giữ nguyên `sync_commit` tổ tiên), thêm kiểm thử stay-off `ccba-ai-gateway-sdk` vs `ccba-hybrid-rag-search` và ma trận dọn alias Software (`8/8`) vs Non-Software (`4/4`). |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — PyMuPDF Reader Deep Seams & Zero Active Quarantines (`PR #1133`, `Issue #1096`)
 ## `refactor(pdf-prep)`: Bổ Sung 3 PyMuPDF-Backed Deep Seams (`reader.py`) & Thay Thế Sạch `4` Điểm Quarantine + `analyze_pdfs.py`
 
