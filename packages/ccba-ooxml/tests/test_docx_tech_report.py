@@ -16,12 +16,12 @@ from lxml import etree
 from PIL import Image as PILImage
 
 from ccba_ooxml import (
-    CCBADocxTheme,
     TechnicalReportBuilder,
     build_tech_report_from_yaml,
     validate_document,
 )
 from ccba_ooxml.cli import main as ooxml_cli_main
+from ccba_ooxml.docx import CCBADocxTheme
 from ccba_ooxml.docx._report_theme import (
     CONTENT_WIDTH_DXA,
     HEADER_COL_WIDTHS_DXA,

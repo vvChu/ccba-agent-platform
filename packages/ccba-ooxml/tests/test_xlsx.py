@@ -16,18 +16,16 @@ import pytest
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from ccba_ooxml import (
-    MergedCellWriteError,
-    TemplateNotFoundError,
-    TemplateProtectionError,
-    XlsxFillConfig,
     XlsxHeaderStyle,
     XlsxMediaLimitError,
     XlsxReader,
     XlsxTemplateFiller,
     XlsxWorkbookWriter,
-    recalc_xlsx,
     sanitize_xlsx_value,
 )
+from ccba_ooxml.calc import recalc_xlsx
+from ccba_ooxml.form_filler import TemplateNotFoundError, TemplateProtectionError
+from ccba_ooxml.xlsx import MergedCellWriteError, XlsxFillConfig
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 

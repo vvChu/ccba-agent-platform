@@ -17,9 +17,9 @@ gpi:
 metadata:
   author: CCBA
   version: 1.0.0
-sync_commit: "7259350d8020834c52ab88e4c5681e165612cc8b"
+sync_commit: "4eaf7ab12cbcfc6a3d2b6a0107034f49d667a8bb"
 covered_sha256:
-  packages/ccba-ooxml/src/ccba_ooxml/__init__.py: "ca1c57e897895a8de9ee8f7cf419a877871546f7992465ae911e019bcec40a49"
+  packages/ccba-ooxml/src/ccba_ooxml/__init__.py: "4ad8224ad39f800137b28c840e3333ebf9404c072b3be855a3e23c72464fe01a"
   packages/ccba-ooxml/src/ccba_ooxml/pack.py: "46cd1ece159049aaad1f9b2c15cfeec1392a989c36adfbfce5b57704ff55d388"
   packages/ccba-ooxml/src/ccba_ooxml/tables.py: "14d4bf8ce6856adc6415531b49808a8079198b5ebe9d5394d1e324d850b97ed9"
   packages/ccba-ooxml/src/ccba_ooxml/unpack.py: "f1b83adc3f345927f0c837ca06264b22689267452b5d50f2b9b043b06680414f"
@@ -46,8 +46,8 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-oox
 
 ## 🏛️ Platform-Aware Architecture Posture
 
-- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `81` lazy-loaded Public Deep Seams trong `ccba_ooxml.__all__` / `_LAZY_EXPORTS` tương ứng với kỹ năng `ccba-xu-ly-van-phong`.
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit PR-3b `7259350d8020834c52ab88e4c5681e165612cc8b` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ `5` tệp lõi sạch `mypy --strict` (`__init__.py`, `pack.py`, `tables.py`, `unpack.py`, `workspace.py`).
+- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `22` Core Kernel lazy-loaded Public Deep Seams trong `ccba_ooxml.__all__` / `_LAZY_EXPORTS` cùng `59` `_DEPRECATED_SHIMS` (sunset `2027-06-30`) tương ứng với kỹ năng `ccba-xu-ly-van-phong`.
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit cơ sở `4eaf7ab12cbcfc6a3d2b6a0107034f49d667a8bb` (tổ tiên gần nhất của Wave 3A-1 `#1123`) kèm mã băm SHA-256 chuẩn hóa LF bảo vệ `5` tệp lõi sạch `mypy --strict` (`__init__.py`, `pack.py`, `tables.py`, `unpack.py`, `workspace.py`).
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
   - Toàn bộ ca kiểm thử chạy 100% in-process trên fixture `.docx`/ZIP tạo trong `tmp_path` (`< 0.2s`), dùng `monkeypatch` cô lập `validate_document` và `calc.recalc_xlsx` để tuyệt đối không gọi tiến trình LibreOffice (`soffice`).
   - **Symmetric Malformed-XML Handling (`bug_path_4`)**: Cả `unpack_document()` (`unpack.py:31-37`) lẫn `condense_xml()` (`pack.py:62-68`) đều bắt ngoại lệ XML hỏng, in cảnh báo (`Warning: Could not pretty print` / `Warning: Could not condense`) ra `stderr` và bảo toàn nguyên vẹn XML thô trên đĩa để `OOXMLWorkspace` đóng gói an toàn không ném `ExpatError`.
@@ -71,7 +71,7 @@ flowchart TD
 - Khởi tạo vùng làm việc tạm `TemporaryDirectory(prefix="verify_ccba_ooxml_")`, thiết lập `PYTHONPATH` và biến `CCBA_OOXML_SANDBOX` trong process thuần **không mở cổng TCP hay khởi chạy tiến trình LibreOffice (`soffice`)**.
 
 ### 3. Deterministic Seam Readiness Barrier
-- Kiểm tra nạp thẳng `81` Public Deep Seams trong `ccba_ooxml.__all__` khớp 1:1 với `_LAZY_EXPORTS`, cùng khả năng phân giải `OOXMLWorkspace`, `pack_document`, `unpack_document`, `TableReconstructor`, `StructuredTable` bằng lệnh con Python sạch; cấm dùng `time.sleep(N)`.
+- Kiểm tra nạp thẳng `22` Core Kernel Public Deep Seams trong `ccba_ooxml.__all__` khớp 1:1 với `_LAZY_EXPORTS`, `59` `_DEPRECATED_SHIMS` rời rạc khỏi `__all__`, cùng khả năng phân giải `OOXMLWorkspace`, `pack_document`, `unpack_document`, `DocxDocument`, `DeckBuilder`, `XlsxReader`, `XlsxMediaLimitError` bằng lệnh con Python sạch; cấm dùng `time.sleep(N)`.
 
 ### 4. Evidence-Capture Pytest & Statechart `v0.15.42` (`Bug-Path Replay`)
 - Thực thi `test_ooxml_suite.py` đối chiếu toàn bộ `6` tính năng trong `features/INDEX.md` và mô hình hóa luồng chuyển trạng thái bằng `stateDiagram-v2` ($15 \le 20$ cạnh, đủ 4 lớp kiểm định):

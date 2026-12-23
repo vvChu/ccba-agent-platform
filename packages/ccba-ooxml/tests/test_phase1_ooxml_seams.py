@@ -14,16 +14,18 @@ from docx import Document
 from pptx import Presentation
 
 from ccba_ooxml import (
-    FormattingProfile,
     convert_md_to_docx,
     find_soffice_bin,
     format_docx,
-    generate_thumbnails,
     get_soffice_env,
+    run_soffice,
+)
+from ccba_ooxml.format import FormattingProfile
+from ccba_ooxml.pptx import (
+    generate_thumbnails,
     pptx_inventory,
     pptx_replace_text,
     rearrange_slides,
-    run_soffice,
 )
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
@@ -261,7 +263,7 @@ def test_format_docx_chapter_cover_page():
 
 
 def test_ccba_ooxml_lazy_exports_ast_and_runtime_parity() -> None:
-    """Verify PEP 562 _LAZY_EXPORTS AST, TYPE_CHECKING, and runtime parity for all 81 exports."""
+    """Verify PEP 562 22 Core Kernel exports, 59 deprecated shims, TYPE_CHECKING, and runtime parity."""
     import ccba_ooxml
 
     init_path = Path(ccba_ooxml.__file__)
@@ -272,11 +274,15 @@ def test_ccba_ooxml_lazy_exports_ast_and_runtime_parity() -> None:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
     }
     assert "_LAZY_EXPORTS" in assigns, "_LAZY_EXPORTS must be an unannotated ast.Assign"
+    assert "_DEPRECATED_SHIMS" in assigns, "_DEPRECATED_SHIMS must be an unannotated ast.Assign"
     lazy_map: dict[str, str] = ast.literal_eval(assigns["_LAZY_EXPORTS"])
-    assert len(ccba_ooxml.__all__) == 81
-    assert len(lazy_map) == 81
+    shim_map: dict[str, str] = ast.literal_eval(assigns["_DEPRECATED_SHIMS"])
+    assert len(ccba_ooxml.__all__) == 22
+    assert len(lazy_map) == 22
+    assert len(shim_map) == 59
     assert set(ccba_ooxml.__all__) == set(lazy_map)
-    assert all(mod.startswith("ccba_ooxml.") for mod in lazy_map.values())
+    assert set(ccba_ooxml.__all__).isdisjoint(shim_map)
+    assert all(mod.startswith("ccba_ooxml.") for mod in (*lazy_map.values(), *shim_map.values()))
 
     type_checking_names = {
         alias.asname or alias.name
@@ -288,11 +294,16 @@ def test_ccba_ooxml_lazy_exports_ast_and_runtime_parity() -> None:
         if isinstance(sub, ast.ImportFrom)
         for alias in sub.names
     }
-    assert type_checking_names == set(ccba_ooxml.__all__)
+    assert type_checking_names == set(ccba_ooxml.__all__) | set(shim_map)
 
     for sym in ccba_ooxml.__all__:
         assert getattr(ccba_ooxml, sym) is not None
         assert sym in dir(ccba_ooxml)
+
+    with pytest.deprecated_call(match="ccba_ooxml.pptx"):
+        assert ccba_ooxml.rearrange_slides is not None
+    assert "rearrange_slides" in dir(ccba_ooxml)
+
     with pytest.raises(AttributeError):
         _ = ccba_ooxml.non_existent_ccba_ooxml_symbol
 

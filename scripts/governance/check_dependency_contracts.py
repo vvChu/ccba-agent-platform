@@ -506,8 +506,9 @@ def check_all_contracts(
     strict_quarantine: bool = False,
     enforce_quarantine_path: bool = True,
     audit_report: dict[str, Any] | None = None,
+    include_skill_scripts: bool = True,
 ) -> tuple[bool, list[ImportViolation], int]:
-    """Scan all Python source files in `packages/` and `scripts/` for dependency violations."""
+    """Scan Python source files in `packages/`, `scripts/`, and `.agents/skills/**/scripts/`."""
     packages_dir = project_root / "packages"
     violations: list[ImportViolation] = []
     bypass_restrictions, card_map = load_seam_bypass_restrictions(project_root)
@@ -524,6 +525,13 @@ def check_all_contracts(
         candidates.extend(
             p
             for p in sorted((project_root / "scripts").glob("**/*.py"), key=lambda p: p.as_posix())
+            if not any(part in p.parts for part in ("__pycache__", "tests", "archive"))
+        )
+    skills_dir = project_root / ".agents" / "skills"
+    if include_skill_scripts and skills_dir.is_dir():
+        candidates.extend(
+            p
+            for p in sorted(skills_dir.glob("**/scripts/**/*.py"), key=lambda p: p.as_posix())
             if not any(part in p.parts for part in ("__pycache__", "tests", "archive"))
         )
 

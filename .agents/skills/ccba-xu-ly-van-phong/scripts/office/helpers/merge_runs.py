@@ -9,41 +9,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ccba_ooxml.docx.cleanup import (
-    _can_merge,
-    _consolidate_text,
-    _find_elements,
-    _first_child_run,
-    _get_child,
-    _get_children,
-    _is_adjacent,
-    _is_run,
-    _merge_run_content,
-    _merge_runs_in,
-    _next_element_sibling,
-    _next_sibling_run,
-    _remove_elements,
-    _strip_run_rsid_attrs,
-    merge_runs,
-)
+from ccba_ooxml.docx import merge_runs
 
-__all__ = [
-    "merge_runs",
-    "_find_elements",
-    "_get_child",
-    "_get_children",
-    "_is_adjacent",
-    "_remove_elements",
-    "_strip_run_rsid_attrs",
-    "_merge_runs_in",
-    "_first_child_run",
-    "_next_element_sibling",
-    "_next_sibling_run",
-    "_is_run",
-    "_can_merge",
-    "_merge_run_content",
-    "_consolidate_text",
-]
+__all__ = ["merge_runs"]
 
 
 def main() -> int:

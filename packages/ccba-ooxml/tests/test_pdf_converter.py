@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import openpyxl
 import pytest
 
-from ccba_ooxml import convert_to_pdf, docx_to_pdf, xlsx_to_pdf
+from ccba_ooxml.converter import convert_to_pdf, docx_to_pdf, xlsx_to_pdf
 from ccba_ooxml.form_filler.exceptions import EngineUnavailableError, FormFillerError
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]

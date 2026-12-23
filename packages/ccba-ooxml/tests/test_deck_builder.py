@@ -10,15 +10,14 @@ from pathlib import Path
 import pytest
 from pptx import Presentation
 
-from ccba_ooxml import (
+from ccba_ooxml import DeckBuilder, unpack_document
+from ccba_ooxml.pptx import (
     CardItem,
     CCBAPresentationTheme,
-    DeckBuilder,
     MarkdownDeckParser,
     SlideSpec,
     SlideType,
     build_presentation_from_markdown,
-    unpack_document,
 )
 from ccba_ooxml.pptx.templates import (
     COLOR_CCBA_DARK_BLUE,
