@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import sys
 import tempfile
@@ -142,3 +143,37 @@ def test_explicit_three_dialect_pii_contract_matrix(dialect: str) -> None:
         assert "001090123456" in out and "123456789" in out and "100.64.1.2" not in out
     else:
         assert "001090123456" not in out and "123456789" not in out and "100.64.1.2" in out
+
+
+def test_backup_and_write_quarantines_bad_registry_and_rejects_symlinks(tmp_path: Path) -> None:
+    """COND-BAK-MODE / COND-REGISTRY / COND-PATH-ENCODE hardening regressions."""
+    import json
+
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir(mode=0o700)
+    reg = backup_dir / "registry.json"
+
+    for bad_payload in (b"{corrupt", b'["not-a-dict"]'):
+        reg.write_bytes(bad_payload)
+        target = tmp_path / "cfg.env"
+        target.write_bytes(b"old\n")
+        backup_and_write(target, b"old\n", b"new\n", backup_dir=backup_dir)
+        quarantined = list(backup_dir.glob("registry.json.corrupt.*"))
+        assert quarantined
+        assert isinstance(json.loads(reg.read_text(encoding="utf-8")), dict)
+
+    if sys.platform != "win32":
+        real_dst = tmp_path / "victim.txt"
+        real_dst.write_bytes(b"untouched")
+        symlink_tmp = tmp_path / "cfg2.env.maskara-temp"
+        symlink_tmp.symlink_to(real_dst)
+        cfg2 = tmp_path / "cfg2.env"
+        cfg2.write_bytes(b"old\n")
+        with pytest.raises(OSError, match="symlink"):
+            backup_and_write(cfg2, b"old\n", b"new\n", backup_dir=backup_dir)
+        assert real_dst.read_bytes() == b"untouched"
+
+        surrogate_file = tmp_path / os.fsdecode(b"bad_\xff_name.env")
+        surrogate_file.write_bytes(b"old\n")
+        bp = backup_and_write(surrogate_file, b"old\n", b"new\n", backup_dir=backup_dir)
+        assert Path(bp).is_file()

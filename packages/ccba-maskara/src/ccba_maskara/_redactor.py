@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,41 @@ def _harden_mode(target: Path, mode: int) -> None:
     """Apply strict POSIX permissions; no-op on win32 where ACLs govern access."""
     if sys.platform != "win32":
         os.chmod(target, mode)
+
+
+def _write_secure_bytes(target: Path, data: bytes, mode: int) -> None:
+    """Write bytes rejecting symlinks/non-regular files and enforcing `mode` at creation."""
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise OSError(f"Refusing to write symlink or non-regular file: {target}")
+    if sys.platform == "win32":
+        if target.exists():
+            os.chmod(target, stat.S_IWRITE)
+        target.write_bytes(data)
+        return
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(target, flags, mode)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    os.chmod(target, mode)
+
+
+def _load_or_quarantine_registry(registry_file: Path) -> dict[str, str]:
+    """Load backup registry dict, quarantining corrupt or non-object JSON files."""
+    if not registry_file.exists():
+        return {}
+    if registry_file.is_symlink():
+        raise OSError(f"Refusing to read symlink registry: {registry_file}")
+    try:
+        loaded = json.loads(registry_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        quarantined = registry_file.with_name(f"{registry_file.name}.corrupt.{time.time_ns()}")
+        registry_file.replace(quarantined)
+        return {}
+    if not isinstance(loaded, dict):
+        quarantined = registry_file.with_name(f"{registry_file.name}.corrupt.{time.time_ns()}")
+        registry_file.replace(quarantined)
+        return {}
+    return loaded
 
 
 def _merge_byte_spans(
@@ -58,34 +94,28 @@ def apply_raw_redactions(original: bytes, findings: list[dict[str, Any]]) -> tup
 def backup_and_write(
     path: Path, original: bytes, rewritten: bytes, backup_dir: Path = BACKUP_DIR
 ) -> str:
-    """Save backup with strict POSIX permissions (0700/0600) and atomically replace target."""
+    """Save backup with creation-time 0700/0600 modes and atomically replace target."""
+    if path.is_symlink():
+        raise OSError(f"Refusing to rewrite symlink target: {path}")
     backup_dir.mkdir(parents=True, exist_ok=True)
     _harden_mode(backup_dir, 0o700)
     abs_path_str = str(path.resolve())
-    hash_id = hashlib.sha256(abs_path_str.encode("utf-8")).hexdigest()[:12]
+    hash_id = hashlib.sha256(abs_path_str.encode("utf-8", errors="surrogateescape")).hexdigest()[
+        :12
+    ]
     backup_filename = f"{path.name}.{hash_id}.bak"
     backup_path = backup_dir / backup_filename
 
     registry_file = backup_dir / "registry.json"
-    registry: dict[str, str] = {}
-    if registry_file.exists():
-        try:
-            registry = json.loads(registry_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            pass
-
+    registry = _load_or_quarantine_registry(registry_file)
     registry[backup_filename] = abs_path_str
-    registry_file.write_text(json.dumps(registry, indent=2), encoding="utf-8")
-    _harden_mode(registry_file, 0o600)
+    registry_bytes = json.dumps(registry, indent=2).encode("utf-8", errors="surrogateescape")
+    _write_secure_bytes(registry_file, registry_bytes, 0o600)
+    _write_secure_bytes(backup_path, original, 0o600)
 
-    backup_path.write_bytes(original)
-    _harden_mode(backup_path, 0o600)
-
-    orig_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
+    orig_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
     temp_path = path.with_name(f"{path.name}.maskara-temp")
-    temp_path.write_bytes(rewritten)
-    if orig_mode is not None:
-        _harden_mode(temp_path, orig_mode)
+    _write_secure_bytes(temp_path, rewritten, orig_mode)
     if sys.platform == "win32" and path.exists():
         os.chmod(path, stat.S_IWRITE)
     temp_path.replace(path)

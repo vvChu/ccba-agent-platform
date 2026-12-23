@@ -430,23 +430,10 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
                 collected.append(finding)
         return collected
 
-    def scan_text(
-        self,
-        content: str,
-        filepath: str = "",
-        agent: str = "",
-        use_llm: bool = False,
-        *,
-        include_pii: bool = False,
-        dialect: RedactionDialect = "maskara",
+    def _merge_overlapping_findings(
+        self, content: str, findings: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Scan string content with secret and optional Vietnamese PII pattern suites."""
-        active_rules = dict(REGEX_PATTERNS)
-        if include_pii:
-            active_rules.update(PII_REGEX_PATTERNS)
-        findings = self._collect_rule_findings(
-            content, active_rules, filepath, agent, use_llm, dialect
-        )
+        """Union overlapping findings into covering spans with `(greatest_end, severity)` priority."""
         findings.sort(
             key=lambda x: (
                 x["file"],
@@ -473,10 +460,34 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
                 winner["end"] = max(cur["end"], f["end"])
                 winner["byte_start"] = min(cur["byte_start"], f["byte_start"])
                 winner["byte_end"] = max(cur["byte_end"], f["byte_end"])
+                union_val = content[winner["start"] : winner["end"]]
+                winner["preview"] = self.mask_value(union_val)
+                winner["sha256"] = hashlib.sha256(
+                    union_val.encode("utf-8", errors="surrogateescape")
+                ).hexdigest()
                 merged[-1] = winner
             else:
                 merged.append(f)
         return merged
+
+    def scan_text(
+        self,
+        content: str,
+        filepath: str = "",
+        agent: str = "",
+        use_llm: bool = False,
+        *,
+        include_pii: bool = False,
+        dialect: RedactionDialect = "maskara",
+    ) -> list[dict[str, Any]]:
+        """Scan string content with secret and optional Vietnamese PII pattern suites."""
+        active_rules = dict(REGEX_PATTERNS)
+        if include_pii:
+            active_rules.update(PII_REGEX_PATTERNS)
+        findings = self._collect_rule_findings(
+            content, active_rules, filepath, agent, use_llm, dialect
+        )
+        return self._merge_overlapping_findings(content, findings)
 
     def redact_text(
         self,
@@ -721,7 +732,7 @@ Is this a real sensitive credential that must be rotated? Reply with ONLY 'YES' 
                 if not dry_run:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     if action == "append" and path.exists():
-                        orig = path.read_text(encoding="utf-8", errors="ignore")
+                        orig = path.read_bytes().decode("utf-8", errors="surrogateescape")
                         if (
                             "MASKARA-GUARDRAILS" not in orig
                             and "# Maskara Privacy Guardrails" not in orig
