@@ -15,6 +15,7 @@
 - **RULE-1.24 [ADR46]**:15 ROLE_ID(IDOP-CCBA-WAY);Hub SSOT idop_bridge.py;no ROLE_ID in SystemPrompt.
 - **RULE-1.25 [24KB]**:docs/rules/*.md<=24KB(test_rule_invariants.py);sync_layer2_rules rm LEGACY_MONOLITHIC_RULES(is_symlink()|exists()).
 - **RULE-1.26 [Trig]**:Không dùng...(<=180c,ADR-0040);description/triggers:(score_skill_match,STAY_OFF_ROUTING_MATRIX);Layer07;5-dest /ccba-contribute-to-hub(TVPLCrawler+SHA-256);SKILL_DEPRECATION_ALIASES.
+- **RULE-1.27 [Wave2]**:Cross-bundle demote(`_core`->`_software`) preserves non-SW default sync(`DEPRECATED_REPLACED` if target synced,else `RETIRED_HUB_SKILLS` `REMOVED` only on `--prune-unscoped`,CI disjoint active Hub);`mi_ceiling=3500` LF tokens(`test_real_codebase_skill_token_budget_ratchet`);rm local gitignored `.skill_versions/` after deleting skills;keep `CANONICAL_ANCHORS`(30 rows) immutable.
 
 ## Miền 2. CI & Chất Lượng
 - **RULE-2.1 [Mypy]**:No ignore_errors=true on ccba_harness._* or new internal pkgs(test_rule_invariants.py);3P ignore_missing_imports=true(pyproject.toml);--preset ci->mypy packages/*/src --follow-imports=silent;opt yaml_mod:Any=None.
@@ -46,6 +47,7 @@
 - **RULE-4.19 [WD]**:90s/+45s,no GROK_BACKEND_SEARCH/MCPS;AutoSynth(max_turns=2);COND-DEGRADED-REASONING;_auto_discover_resume_session_id(!=Plan->Code,<=3P,blk==0);>400L/>20KB;dedup status.json;never overwrite grok_*.md.
 - **RULE-4.20 [Peer]**:Strict YAML envelopes+reviewed_files_sha256({}!=None,__DELETED__);L1 Gate(verify-patch+door-triage,Plan!=Code);signoff 4t+resume<=56k+CD[60..21600s];dedup 900s(--force);MODEL_REFUSAL global 1x/1800s;WARN-FUTURE-TS>60s;[TURN/SIGNOFF] ws-rel;MCP ccba-peer(bg,960s,_WorkspaceLocks,3ch progress);rag:8005->[FALLBACK].
 - **RULE-4.21 [WT]**:Dirty main->git worktree from origin/<def>(fetch --prune,rm pre-merge,REST PUT /pulls/N/merge,door-triage --enforce-tradeoff-card);CCBA_SKIP_GIT_PULL=1 sync_spoke --prune-unscoped;env -u DATABASE_URL pytest;<=2 sub,>=3 RO run_workflow;grep skips .md/scratch/backups/.
+- **RULE-4.22 [Ablation]**:Sandbox-safe A/B via `run_workflow`(research,`parallel<=3`,token-matched `<=5%` LF delta)+cross-family blinded `ccba-peer`(`audit_direct`,`no_tools=true`,shuffled X/Y)+0-regression per-probe cut rule;check `sanitize_review_diff` regex on docstrings(`TOKEN:`);`door-triage` card requires exact `Core Invariant`/`Invalidation Condition`/`Git Hunk Reference`(`<=30L`).
 
 ## Miền 5. Hạ Tầng
 - **RULE-5.1 [VIP]**:~/.gemini/antigravity/chrome_vip:9222;setDownloadBehavior /json/version.
