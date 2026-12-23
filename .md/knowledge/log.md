@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-23] [synthesize] | Session Retrospective Wave 2 (#1120) — Static/GPI Demotion & Targeted Blinded A/B Ablation
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên Wave 2 (`PR #1135`, `#1136`, `#1137`, `#1138`; đóng Issue `#1120`; active skills `77 -> 72`, autonomous `27 -> 21`, `-22.2%`). Bổ sung `RULE-1.27 [Wave2]` và `RULE-4.22 [Ablation]` vào `session_learnings.md` (`8.46 KB <= 10.0 KB`), lưu biên bản chi tiết vào `archive/session_learnings_history.md`, vượt qua bộ 4 Governance Gates & `verify-patch --preset skill`.
+
 ## [2026-12-23] [synthesize] | Phát Hành Wave 2A Static/GPI Demotion (`PR #1135 @ 185e835a`, `Refs #1120`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [log.md](log.md)
