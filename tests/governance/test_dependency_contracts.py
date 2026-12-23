@@ -424,3 +424,37 @@ def test_deprecated_shims_runtime_probe_suppresses_warning_and_flags_unbound(
     assert caught == []
     assert [v.rule_name for v in violations] == ["UnboundDeprecatedShimViolation"]
     assert "OldBroken" in violations[0].message
+
+
+def test_dynamic_import_relative_resolution_and_unpack_fail_closed(tmp_path: Path) -> None:
+    """Verify `importlib.util as util` isolation, `..` relative resolution, and `**unpack` error."""
+    code_aliased_util = "import importlib.util as util\nimportlib.import_module('fitz')\n"
+    v_util = DependencyASTVisitor(
+        current_package="ccba_qc_core",
+        current_file=Path("a.py"),
+        raw_lines=code_aliased_util.splitlines(),
+    )
+    v_util.visit(ast.parse(code_aliased_util))
+    assert not v_util.violations
+
+    code_rel = (
+        "import importlib\n"
+        "importlib.import_module('.._private', 'ccba_ooxml.docx')\n"
+        "importlib.import_module('..docx', 'ccba_ooxml.xlsx')\n"
+    )
+    v_rel = DependencyASTVisitor(
+        current_package="ccba_qc_core", current_file=Path("b.py"), raw_lines=code_rel.splitlines()
+    )
+    v_rel.visit(ast.parse(code_rel))
+    assert [v.imported_module for v in v_rel.violations] == ["ccba_ooxml._private"]
+
+    init_py = tmp_path / "__init__.py"
+    init_py.write_text(
+        "__all__ = []\n_LAZY_EXPORTS = {**extra}\n_DEPRECATED_SHIMS = {**old}\n",
+        encoding="utf-8",
+    )
+    unpack_violations = check_init_lazy_exports_parity(init_py, "demo_pkg")
+    assert [v.rule_name for v in unpack_violations] == [
+        "DynamicExportsUnpackViolation",
+        "DynamicExportsUnpackViolation",
+    ]

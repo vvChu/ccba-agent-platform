@@ -91,7 +91,17 @@ def test_empty_forbidden_list_card_never_exempts_quarantine(mod: str) -> None:
 @given(
     mod=st.one_of(_FORBIDDEN_MODS, _PRIVATE_MODS),
     alias=_VALID_IDENT.filter(lambda s: not keyword.iskeyword(s)),
-    style=st.sampled_from(["importlib_attr", "from_importlib", "dunder", "dunder_assign"]),
+    style=st.sampled_from(
+        [
+            "importlib_attr",
+            "importlib_submodule",
+            "from_importlib",
+            "pos_package",
+            "kw_package",
+            "dunder",
+            "dunder_assign",
+        ]
+    ),
 )
 def test_dynamic_import_matches_static_violation_detection(
     mod: str, alias: str, style: str
@@ -99,8 +109,18 @@ def test_dynamic_import_matches_static_violation_detection(
     """3B-CDC-2: Dynamic imports with arbitrary aliases raise the same violation as static imports."""
     if style == "importlib_attr":
         code = f"import importlib as {alias}\n{alias}.import_module('{mod}')\n"
+    elif style == "importlib_submodule":
+        code = f"import importlib.util\nimportlib.import_module('{mod}')\n"
     elif style == "from_importlib":
         code = f"from importlib import import_module as {alias}\n{alias}('{mod}')\n"
+    elif style == "pos_package":
+        parts = mod.split(".")
+        rel = f".{'.'.join(parts[1:])}" if len(parts) > 1 else "."
+        code = f"import importlib\nimportlib.import_module('{rel}', '{parts[0]}')\n"
+    elif style == "kw_package":
+        parts = mod.split(".")
+        rel = f".{'.'.join(parts[1:])}" if len(parts) > 1 else "."
+        code = f"import importlib\nimportlib.import_module('{rel}', package='{parts[0]}')\n"
     elif style == "dunder":
         code = f"__import__('{mod}')\n"
     else:

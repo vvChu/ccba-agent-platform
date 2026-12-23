@@ -13,32 +13,42 @@ from typing import Any
 ViolationFactory = Callable[[Path, int, str, str, str], Any]
 
 
-def _extract_string_keys(value: ast.expr) -> list[str]:
-    """Extract literal string keys from dict keys or sequence/set elements."""
+def _extract_string_keys(value: ast.expr) -> tuple[list[str], bool]:
+    """Extract literal string keys and whether a dict contains dynamic `**unpack` entries."""
     if isinstance(value, ast.Dict):
-        return [
+        has_unpack = any(k is None for k in value.keys)
+        keys = [
             k.value for k in value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)
         ]
+        return keys, has_unpack
     if isinstance(value, (ast.List, ast.Tuple, ast.Set)):
-        return [
+        keys = [
             elt.value
             for elt in value.elts
             if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
         ]
-    return [
+        return keys, False
+    keys = [
         elt.value
         for elt in ast.walk(value)
         if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
     ]
+    return keys, False
 
 
 def _parse_init_exports(
     tree: ast.Module,
-) -> tuple[list[str] | None, list[tuple[str, int, list[str]]], tuple[int, list[str]] | None]:
-    """Extract `__all__`, `*_EXPORTS`, and `_DEPRECATED_SHIMS` from module-level assignments."""
+) -> tuple[
+    list[str] | None,
+    list[tuple[str, int, list[str]]],
+    tuple[int, list[str]] | None,
+    list[tuple[str, int]],
+]:
+    """Extract `__all__`, `*_EXPORTS`, `_DEPRECATED_SHIMS`, and unpack-flagged dict names."""
     all_list: list[str] | None = None
     export_sets: list[tuple[str, int, list[str]]] = []
     deprecated_shims: tuple[int, list[str]] | None = None
+    unpacked_dicts: list[tuple[str, int]] = []
     for node in tree.body:
         pairs: list[tuple[ast.expr, ast.expr]] = []
         if isinstance(node, ast.Assign):
@@ -49,12 +59,18 @@ def _parse_init_exports(
             if not isinstance(target, ast.Name):
                 continue
             if target.id == "__all__" and isinstance(val, (ast.List, ast.Tuple)):
-                all_list = _extract_string_keys(val)
+                all_list, _ = _extract_string_keys(val)
             elif target.id.endswith("_EXPORTS"):
-                export_sets.append((target.id, node.lineno, _extract_string_keys(val)))
+                keys, has_unpack = _extract_string_keys(val)
+                export_sets.append((target.id, node.lineno, keys))
+                if has_unpack:
+                    unpacked_dicts.append((target.id, node.lineno))
             elif target.id == "_DEPRECATED_SHIMS":
-                deprecated_shims = (node.lineno, _extract_string_keys(val))
-    return all_list, export_sets, deprecated_shims
+                keys, has_unpack = _extract_string_keys(val)
+                deprecated_shims = (node.lineno, keys)
+                if has_unpack:
+                    unpacked_dicts.append((target.id, node.lineno))
+    return all_list, export_sets, deprecated_shims, unpacked_dicts
 
 
 def _check_lazy_export_sets(
@@ -98,13 +114,23 @@ def check_init_lazy_exports_parity(
     except Exception:
         return []
 
-    all_list, export_sets, deprecated_shims = _parse_init_exports(tree)
+    all_list, export_sets, deprecated_shims, unpacked_dicts = _parse_init_exports(tree)
     if all_list is None:
         return []
     all_set = set(all_list)
     shim_set = set(deprecated_shims[1]) if deprecated_shims is not None else set()
     violations = _check_lazy_export_sets(
         init_file, label, all_set, export_sets, shim_set, make_violation
+    )
+    violations.extend(
+        make_violation(
+            init_file,
+            lineno,
+            label,
+            "DynamicExportsUnpackViolation",
+            f"Dynamic `**unpack` in {label}.{name} prevents static parity verification.",
+        )
+        for name, lineno in unpacked_dicts
     )
     if deprecated_shims is not None:
         shim_line, shim_syms = deprecated_shims

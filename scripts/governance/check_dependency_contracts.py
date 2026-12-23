@@ -185,6 +185,32 @@ class DependencyASTVisitor(ast.NodeVisitor):
                     bucket.add(target.id)
         self.generic_visit(node)
 
+    def _extract_dynamic_package(self, node: ast.Call) -> str | None:
+        if (
+            len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        ):
+            return node.args[1].value
+        for kw in node.keywords:
+            if (
+                kw.arg == "package"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            ):
+                return kw.value.value
+        return None
+
+    def _resolve_relative_dynamic_name(self, raw_name: str, package: str) -> str:
+        level = len(raw_name) - len(raw_name.lstrip("."))
+        tail = raw_name[level:]
+        pkg_parts = package.split(".")
+        keep = len(pkg_parts) - (level - 1)
+        if keep <= 0:
+            return package.split(".")[0] if not tail else f"{package.split('.')[0]}.{tail}"
+        base = ".".join(pkg_parts[:keep])
+        return f"{base}.{tail}" if tail else base
+
     def _extract_dynamic_import_name(self, node: ast.Call) -> str | None:
         raw_name: str | None = None
         if (
@@ -205,13 +231,9 @@ class DependencyASTVisitor(ast.NodeVisitor):
         if not raw_name:
             return None
         if raw_name.startswith("."):
-            for kw in node.keywords:
-                if (
-                    kw.arg == "package"
-                    and isinstance(kw.value, ast.Constant)
-                    and isinstance(kw.value.value, str)
-                ):
-                    return f"{kw.value.value}.{raw_name.lstrip('.')}"
+            pkg = self._extract_dynamic_package(node)
+            if pkg:
+                return self._resolve_relative_dynamic_name(raw_name, pkg)
         return raw_name
 
     def visit_Call(self, node: ast.Call) -> None:
@@ -227,9 +249,13 @@ class DependencyASTVisitor(ast.NodeVisitor):
         end_lineno = getattr(node, "end_lineno", node.lineno)
         for alias in node.names:
             bound = alias.asname or alias.name.split(".")[0]
-            if alias.name == "importlib":
+            if alias.name == "importlib" or (
+                alias.name.startswith("importlib.") and alias.asname is None
+            ):
                 self._importlib_aliases.add(bound)
-            elif alias.name == "builtins":
+            elif alias.name == "builtins" or (
+                alias.name.startswith("builtins.") and alias.asname is None
+            ):
                 self._builtins_aliases.add(bound)
             self._check_module_import(alias.name, node.lineno, end_lineno)
         self.generic_visit(node)
