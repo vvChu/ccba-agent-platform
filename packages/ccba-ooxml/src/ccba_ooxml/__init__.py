@@ -340,10 +340,7 @@ def __getattr__(name: str) -> Any:
             DeprecationWarning,
             stacklevel=2,
         )
-        mod = importlib.import_module(shim_module)
-        value = getattr(mod, name)
-        globals()[name] = value
-        return value
+        return getattr(importlib.import_module(shim_module), name)
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 

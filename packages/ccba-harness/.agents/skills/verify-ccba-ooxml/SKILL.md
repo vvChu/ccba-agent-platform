@@ -19,7 +19,7 @@ metadata:
   version: 1.0.0
 sync_commit: "4eaf7ab12cbcfc6a3d2b6a0107034f49d667a8bb"
 covered_sha256:
-  packages/ccba-ooxml/src/ccba_ooxml/__init__.py: "4ad8224ad39f800137b28c840e3333ebf9404c072b3be855a3e23c72464fe01a"
+  packages/ccba-ooxml/src/ccba_ooxml/__init__.py: "4572f0f0b33b16d050d493b199aa87a20f42e9227cef4f81a0aa29899168b08d"
   packages/ccba-ooxml/src/ccba_ooxml/pack.py: "46cd1ece159049aaad1f9b2c15cfeec1392a989c36adfbfce5b57704ff55d388"
   packages/ccba-ooxml/src/ccba_ooxml/tables.py: "14d4bf8ce6856adc6415531b49808a8079198b5ebe9d5394d1e324d850b97ed9"
   packages/ccba-ooxml/src/ccba_ooxml/unpack.py: "f1b83adc3f345927f0c837ca06264b22689267452b5d50f2b9b043b06680414f"
