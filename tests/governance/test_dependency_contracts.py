@@ -388,3 +388,39 @@ def test_raw_bypass_violation_fallback_without_card_map_or_colon() -> None:
     malformed_visitor.visit(tree)
     assert len(malformed_visitor.violations) == 1
     assert "Tra cứu Seam:" not in malformed_visitor.violations[0].message
+
+
+def test_deprecated_shims_runtime_probe_suppresses_warning_and_flags_unbound(
+    tmp_path: Path,
+) -> None:
+    """Verify `_DEPRECATED_SHIMS` probes suppress DeprecationWarning and flag unbound targets."""
+    import types
+    import warnings
+
+    from scripts.governance._dependency_exports import _probe_single_package_exports
+    from scripts.governance.check_dependency_contracts import ImportViolation
+
+    class _DemoPkg(types.ModuleType):
+        __all__ = ["LiveSym"]
+        _DEPRECATED_SHIMS = {"OldGood": ("demo.sub", "OldGood"), "OldBroken": ("demo.sub", "Bad")}
+
+        def __getattr__(self, name: str) -> object:
+            if name == "LiveSym":
+                return object()
+            if name == "OldGood":
+                warnings.warn("deprecated", DeprecationWarning, stacklevel=2)
+                return object()
+            raise AttributeError(name)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        violations = _probe_single_package_exports(
+            _DemoPkg("demo_pkg"),
+            "demo_pkg",
+            tmp_path / "__init__.py",
+            monorepo_root_modules={"demo_pkg"},
+            make_violation=ImportViolation,
+        )
+    assert caught == []
+    assert [v.rule_name for v in violations] == ["UnboundDeprecatedShimViolation"]
+    assert "OldBroken" in violations[0].message

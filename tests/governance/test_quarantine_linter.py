@@ -275,6 +275,37 @@ import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_misma
     good_visitor.visit(tree)
     assert len(good_visitor.violations) == 0
 
+    # 3. Bare `quarantine/` or wrong filename under `adapters/quarantine/` must fail (3B-CDC-3)
+    for bad_path in (
+        Path("quarantine/pdf_preprocessor.v1.py"),
+        Path("adapters/quarantine/wrong_name.py"),
+    ):
+        wrong_visitor = DependencyASTVisitor(
+            current_package=None,
+            current_file=bad_path,
+            raw_lines=code.splitlines(),
+            bypass_restrictions=MOCK_RESTRICTIONS,
+            card_map=MOCK_CARD_MAP,
+            enforce_quarantine_path=True,
+        )
+        wrong_visitor.visit(tree)
+        assert any(v.rule_name == "QuarantinePathViolation" for v in wrong_visitor.violations)
+
+
+def test_quarantine_cli_enforces_path_by_default_and_allows_opt_out(tmp_path: Path) -> None:
+    """Verify CLI defaults to `enforce_quarantine_path=True` with `--no-enforce-quarantine-path` opt-out."""
+    from unittest.mock import patch
+
+    with patch(
+        "scripts.governance.check_dependency_contracts.check_all_contracts",
+        return_value=(True, [], 1),
+    ) as mock_check:
+        assert linter_main(["--root", str(tmp_path)]) == 0
+        assert mock_check.call_args.kwargs["enforce_quarantine_path"] is True
+
+        assert linter_main(["--root", str(tmp_path), "--no-enforce-quarantine-path"]) == 0
+        assert mock_check.call_args.kwargs["enforce_quarantine_path"] is False
+
 
 def test_dry_run_quarantine_cli(capsys: pytest.CaptureFixture[str]) -> None:
     """Verify that check_dependency_contracts --dry-run-quarantine outputs audit report."""
