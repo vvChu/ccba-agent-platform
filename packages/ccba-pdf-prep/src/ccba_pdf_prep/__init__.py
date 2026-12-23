@@ -114,6 +114,21 @@ from .pipeline import (
 from .pipeline import (
     ProcessingResult as ProcessingResult,
 )
+from .reader import (
+    PDFDocumentReader as PDFDocumentReader,
+)
+from .reader import (
+    PDFEmbeddedImage as PDFEmbeddedImage,
+)
+from .reader import (
+    PDFPageView as PDFPageView,
+)
+from .reader import (
+    extract_pdf_page_texts as extract_pdf_page_texts,
+)
+from .reader import (
+    iter_pdf_embedded_images as iter_pdf_embedded_images,
+)
 from .vision import TileResult as TileResult
 from .vision import VisionOptimizer as VisionOptimizer
 
@@ -144,6 +159,12 @@ __all__ = [
     "render_page_to_image",
     "render_page_to_image_stream",
     "extract_pdf_pages_stream",
+    # === PYMUPDF READER DEEP SEAMS (Issue #1096 / ADR-0061) ===
+    "extract_pdf_page_texts",
+    "iter_pdf_embedded_images",
+    "PDFEmbeddedImage",
+    "PDFDocumentReader",
+    "PDFPageView",
     # === MEDIA DEEP SEAMS (YouTube & Video extraction) ===
     "extract_youtube_video_id",
     "format_whisper_transcript",

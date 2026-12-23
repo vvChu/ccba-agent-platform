@@ -313,3 +313,29 @@ class TestPDFAnalyzerWithRealPDF:
         for detail in report.page_details:
             assert detail.width_mm > 0
             assert detail.height_mm > 0
+
+    def test_analyze_pdfs_script_uses_pdf_document_reader(self, tmp_path: Path) -> None:
+        """Issue #1096: Verify analyze_pdfs.py script classifies text & drawing PDFs via seam."""
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parents[1] / "scripts" / "analyze_pdfs.py"
+        spec = importlib.util.spec_from_file_location("analyze_pdfs_script", script_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        text_pdf = tmp_path / "text_script.pdf"
+        self._create_text_pdf(text_pdf, pages=2)
+        text_res = mod.analyze_pdf(text_pdf)
+        assert text_res["error"] is None
+        assert text_res["pages"] == 2
+        assert text_res["category"] == "text_rich"
+        assert text_res["has_text_layer"] is True
+        assert text_res["page_sizes"] == ["209.9x297.0mm"]
+
+        drawing_pdf = tmp_path / "drawing_script.pdf"
+        self._create_drawing_pdf(drawing_pdf, pages=2)
+        draw_res = mod.analyze_pdf(drawing_pdf)
+        assert draw_res["error"] is None
+        assert draw_res["category"] == "drawing"
+        assert draw_res["is_oversized"] is True

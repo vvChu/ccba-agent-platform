@@ -191,3 +191,18 @@ class TestProvenanceEngine(unittest.TestCase):
                 pdf_fb, docx_fb = find_bundle_assets(root_dir, bundle_dir)
                 self.assertEqual(pdf_fb, sources_dir / "a.pdf")
                 self.assertEqual(docx_fb, sources_dir / "a.docx")
+
+    def test_extract_pdf_data_uses_ccba_pdf_prep_seam_with_parity(self) -> None:
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ccba_legal.provenance import extract_pdf_data
+
+        with patch(
+            "ccba_legal.provenance.extract_pdf_page_texts",
+            return_value=["Trang 1", "Trang 2"],
+        ) as mock_extract:
+            pages, text = extract_pdf_data(Path("sample.pdf"))
+            mock_extract.assert_called_once_with(Path("sample.pdf"), suppress_errors=True)
+            self.assertEqual(pages, 2)
+            self.assertEqual(text, "Trang 1\nTrang 2\n")

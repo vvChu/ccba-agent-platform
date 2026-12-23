@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +12,13 @@ from typing import Any
 
 from ccba_ai import async_ai, parse_llm_json
 from ccba_ai.routing import ModelArchetype
-from ccba_pdf_prep import PDFAnalyzer, PDFCategory, TitleBlockDetector, get_pdf_page_count
+from ccba_pdf_prep import (
+    PDFAnalyzer,
+    PDFCategory,
+    TitleBlockDetector,
+    extract_pdf_page_texts,
+    get_pdf_page_count,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,24 +85,15 @@ class DiscoveryEngine:
 
     def find_index_pages(self, pdf_path: Path, search_limit: int = 15) -> list[int]:
         """Find pages containing a drawing index table."""
-        os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-        import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096  # noqa: TID251
-
-        if not pdf_path.exists():
-            raise FileNotFoundError(f"PDF not found: {pdf_path}")
-
-        doc = fitz.open(str(pdf_path))
+        pages_text = extract_pdf_page_texts(pdf_path, max_pages=search_limit)
         index_pages: list[int] = []
-        limit = min(len(doc), search_limit)
 
-        for i in range(limit):
-            text = doc[i].get_text().upper()
-            text_normalized = _normalize_vn(text)
+        for i, page_text in enumerate(pages_text):
+            text_normalized = _normalize_vn(page_text.upper())
             if any(kw in text_normalized for kw in self.INDEX_KEYWORDS):
                 index_pages.append(i)
                 logger.info("Index page found at page %d in %s", i + 1, pdf_path.name)
 
-        doc.close()
         return index_pages
 
     def extract_titleblocks(

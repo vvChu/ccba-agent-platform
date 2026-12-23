@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 import zipfile
@@ -707,47 +706,37 @@ def harvest_pdf_formula_images(
         List cac dict {page_num, xref, width_px, height_px, katex}.
     """
     try:
-        os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-        import pymupdf as fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=seam_capability_gap until=2027-03-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/1096
+        from ccba_pdf_prep import iter_pdf_embedded_images
+
+        results: list[dict[str, Any]] = []
+        for img in iter_pdf_embedded_images(pdf_path, max_width_px=600, max_height_px=80):
+            if img.extract_error is not None:
+                logger.warning("Extract image xref=%d failed: %s", img.xref, img.extract_error)
+                continue
+            if img.image_bytes is None:
+                results.append(
+                    {
+                        "page_num": img.page_num,
+                        "xref": img.xref,
+                        "width_px": img.width_px,
+                        "height_px": img.height_px,
+                        "katex": f"<!-- DIAGRAM_PDF: page={img.page_num} xref={img.xref} -->",
+                    }
+                )
+                continue
+            katex = extract_latex_from_image(
+                img.image_bytes, cache_dir=cache_dir, skip_vision=skip_vision
+            )
+            results.append(
+                {
+                    "page_num": img.page_num,
+                    "xref": img.xref,
+                    "width_px": img.width_px,
+                    "height_px": img.height_px,
+                    "katex": katex,
+                }
+            )
     except ImportError:
         logger.warning("PyMuPDF khong duoc cai dat. Bo qua PDF formula harvesting.")
         return []
-
-    results: list[dict[str, Any]] = []
-    doc = fitz.open(str(pdf_path))
-    try:
-        for pg_idx in range(doc.page_count):
-            page = doc[pg_idx]
-            for img_meta in page.get_images():
-                xref, w_px, h_px = img_meta[0], img_meta[2], img_meta[3]
-                if h_px > 80 or w_px > 600:
-                    results.append(
-                        {
-                            "page_num": pg_idx + 1,
-                            "xref": xref,
-                            "width_px": w_px,
-                            "height_px": h_px,
-                            "katex": f"<!-- DIAGRAM_PDF: page={pg_idx + 1} xref={xref} -->",
-                        }
-                    )
-                    continue
-                try:
-                    img_bytes = doc.extract_image(xref)["image"]
-                except Exception as exc:
-                    logger.warning("Extract image xref=%d failed: %s", xref, exc)
-                    continue
-                katex = extract_latex_from_image(
-                    img_bytes, cache_dir=cache_dir, skip_vision=skip_vision
-                )
-                results.append(
-                    {
-                        "page_num": pg_idx + 1,
-                        "xref": xref,
-                        "width_px": w_px,
-                        "height_px": h_px,
-                        "katex": katex,
-                    }
-                )
-    finally:
-        doc.close()
     return results

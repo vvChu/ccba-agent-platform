@@ -19,12 +19,12 @@ dependencies = [
     "ccba-harness",
     "ccba-ai",
     "ccba-maskara",
+    "ccba-pdf-prep",
     "pytest-timeout",
     "beautifulsoup4",
     "mammoth",
     "rank-bm25",
     "defusedxml",
-    "pymupdf>=1.23.0",
     "Pillow",
 ]
 
@@ -46,6 +46,7 @@ ccba-harness = { workspace = true }
 ccba-ai = { workspace = true }
 ccba-maskara = { workspace = true }
 ccba-notebooklm = { workspace = true }
+ccba-pdf-prep = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = [
@@ -72,7 +73,7 @@ markers = [
 ]
 
 [tool.mypy]
-mypy_path = ["src", "../ccba-maskara/src", "../ccba-harness/src", "../ccba-ai/src"]
+mypy_path = ["src", "../ccba-maskara/src", "../ccba-harness/src", "../ccba-ai/src", "../ccba-pdf-prep/src"]
 strict = true
 warn_return_any = true
 disallow_untyped_defs = true

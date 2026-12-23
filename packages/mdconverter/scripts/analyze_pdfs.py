@@ -11,18 +11,10 @@ Outputs a summary table with recommendations for converter selection.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
-from typing import Any
 
-
-def _get_fitz() -> Any:
-    """Configure PYMUPDF_MESSAGE=fd:2 and lazily load pymupdf."""
-    os.environ.setdefault("PYMUPDF_MESSAGE", "fd:2")
-    import pymupdf as fitz  # ccba:allow-raw-bypass (pdf analyzer CLI tool)
-
-    return fitz
+from ccba_pdf_prep import PDFDocumentReader
 
 
 def analyze_pdf(pdf_path: Path) -> dict:
@@ -47,53 +39,45 @@ def analyze_pdf(pdf_path: Path) -> dict:
     }
 
     try:
-        fitz = _get_fitz()
-        doc = fitz.open(str(pdf_path))
-        result["pages"] = len(doc)
+        with PDFDocumentReader(pdf_path) as doc:
+            result["pages"] = len(doc)
 
-        if len(doc) == 0:
-            result["category"] = "empty"
-            result["recommended_tool"] = "skip"
-            doc.close()
-            return result
+            if len(doc) == 0:
+                result["category"] = "empty"
+                result["recommended_tool"] = "skip"
+                return result
 
-        text_chars_per_page = []
-        image_count_per_page = []
+            text_chars_per_page = []
+            image_count_per_page = []
 
-        for page_num in range(len(doc)):
-            page = doc[page_num]
+            for page_num, page in enumerate(doc):
+                # Page size in mm
+                w_mm = page.width_mm
+                h_mm = page.height_mm
+                if page_num == 0:
+                    result["page_sizes"].append(f"{w_mm}x{h_mm}mm")
 
-            # Page size in mm
-            rect = page.rect
-            w_mm = round(rect.width * 25.4 / 72, 1)
-            h_mm = round(rect.height * 25.4 / 72, 1)
-            if page_num == 0:
-                result["page_sizes"].append(f"{w_mm}x{h_mm}mm")
+                # Check if oversized (A3+ = > 350mm in any dimension)
+                if w_mm > 350 or h_mm > 350:
+                    result["is_oversized"] = True
+                    result["drawing_pages"] += 1
 
-            # Check if oversized (A3+ = > 350mm in any dimension)
-            if w_mm > 350 or h_mm > 350:
-                result["is_oversized"] = True
-                result["drawing_pages"] += 1
+                # Extract text
+                text = page.get_text("text")
+                char_count = len(text.strip())
+                text_chars_per_page.append(char_count)
+                result["total_text_chars"] += char_count
 
-            # Extract text
-            text = page.get_text("text")
-            char_count = len(text.strip())
-            text_chars_per_page.append(char_count)
-            result["total_text_chars"] += char_count
+                # Count images
+                num_images = page.image_count()
+                image_count_per_page.append(num_images)
+                result["total_images"] += num_images
 
-            # Count images
-            image_list = page.get_images(full=True)
-            num_images = len(image_list)
-            image_count_per_page.append(num_images)
-            result["total_images"] += num_images
-
-            # Classify page
-            if char_count > 50:
-                result["text_pages"] += 1
-            elif num_images > 0:
-                result["image_pages"] += 1
-
-        doc.close()
+                # Classify page
+                if char_count > 50:
+                    result["text_pages"] += 1
+                elif num_images > 0:
+                    result["image_pages"] += 1
 
         # Compute averages
         if result["pages"] > 0:
