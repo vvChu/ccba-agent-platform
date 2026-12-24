@@ -1,10 +1,11 @@
 # Biên Bản Quyết Định `/ccba-grilling`: Chuẩn Hóa Living Docs & Kiến Trúc Chống Lạc Hậu 3 Tầng
 
 > **Ngày:** `2026-12-24`  
+> **Trạng thái:** **`COMPLETED`** (`PR #1153` @ `6eed2504`, `PR #1154` @ `f36ee08f`)  
 > **Conversation:** `c6033576-95ab-41a2-bfba-c90f1b11e414`  
-> **Phạm vi:** PR-A (`TWO_WAY_DOOR` — Living Docs Sync & Root Snapshot Cleanup) + PR-B (`ONE_WAY_DOOR` — `CONTEXT.md`, `docs/rules/code_quality_verification.md`, `arch_stats.py`, `test_live_docs_integrity.py`)  
+> **Phạm vi:** PR-A (`#1153`, Living Docs Sync & Root Snapshot Cleanup) + PR-B (`#1154`, `ONE_WAY_DOOR` — `CONTEXT.md`, `docs/rules/code_quality_verification.md`, `arch_stats.py`, `test_live_docs_integrity.py`)  
 > **ADR liên quan:** [ADR-0050](../../../docs/adr/0050-automated-legal-sync-and-mock-data-isolation.md), [ADR-0056](../../../docs/adr/0056-migrate-legacy-workflows-to-skills-and-standardize-ccba-namespace.md), [ADR-0058](../../../docs/adr/0058-live-collaboration-artifacts-workspace-mirroring-and-charter-alignment.md), [ADR-0061](../../../docs/adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md), [ADR-0067](../../../docs/adr/0067-one-way-door-manifest-and-backpressure-circuit-breaker.md)  
-> **Peer Plan Audit:** Pass 1 `432e8874` (`APPROVE_WITH_CONDITIONS`, `4` blk / `2` adv) → Pass 2 `9bc7d5f0` (**`APPROVE_PLAN`**, Risk `1`, `0` blk / `2` adv, `copilot-gpt-4-1 [FALLBACK]`)
+> **Peer Review:** Pre-Impl Pass 1 `432e8874` (`APPROVE_WITH_CONDITIONS`, `4` blk / `2` adv) → Pass 2 `9bc7d5f0` (**`APPROVE_PLAN`**, Risk `1`, `0` blk); Post-Impl `code_review` `325b0d70` (**`FINAL_ACCEPT`**, Risk `1`, `0` blk, `copilot-gpt-4-1 [FALLBACK]`)
 
 ---
 
@@ -30,3 +31,12 @@
   - `c3` `[ADOPT_AS_IS]`: Phát hiện bypass thực tế tại `packages/ccba-harness/src/ccba_harness/_skill_content_checks.py:217-225` (`audit_slash_commands_in_file()` bỏ qua code fences nên lọt `/workflow_pccc_cdt_tuthamdinh`, `/ccba-to-questionnaire` và `D:\GitHubProjects\...` trong khối mã). PR-B bổ sung quét toàn văn cả code fences và unit tests chống bypass.
   - `c4` `[ADOPT_AS_IS]`: PR-A chạy và ghi nhận đầy đủ log xanh `pymarkdown`, `compile_skills_docs.py --check`, `validate_skills.py --check`, `validate_docs.py`, `wiki_health_linter.py` và unit tests liên quan.
   - `c5` `[ADOPT_AS_IS]` & `COND-NON-REASONING-FALLBACK` `[ADOPT_ADAPTED]`: Đã đối chiếu thủ công `file:line` và khóa kiểm tra tự động ở PR-B.
+
+---
+
+## 3. Kết Quả Triển Khai & Bài Học Hậu Kiểm
+
+| PR | Commit (`origin/main`) | Cổng CI / Review | Ghi chú thực chứng |
+| :--- | :--- | :--- | :--- |
+| **PR-A `#1153`** | `6eed2504` (`+380 / -975`, `25` files) | `8/8` CI `SUCCESS` (gồm `Lint Markdown` / `pymarkdown`) | `door-triage` phân loại đường dẫn `docs/governance/*` & `packages/ccba-maskara/README.md` thành `ONE_WAY_DOOR` (`AUTHZ_SECURITY`, `HUB_CONSTITUTION`) → đã bổ sung Tradeoff Card (`PLATFORM.md#L1-L28`) qua `gh api PATCH` và re-verify xanh. |
+| **PR-B `#1154`** | `f36ee08f` (kèm fix `1a6d314e`, `6` files) | `8/8` CI `SUCCESS`, `verify-patch --preset ci` `8/8`, Post-Impl `325b0d70` **`FINAL_ACCEPT`** (`Risk 1`, `0` blk) | (1) `test_live_docs_integrity.py` bắt ngay 1 link gãy thật ở `.md/peer_exchange/PEER_HANDSHAKE.md:62` (`../docs/...` → `../../docs/...`) ngay lần chạy đầu; (2) CI **Python 3.10** bắt lỗi thiếu `tomllib` → sửa theo đúng chuẩn repo (`try: import tomllib except ModuleNotFoundError: import tomli as tomllib`) tại `1a6d314e`; (3) `update_arch_stats.py` idempotent 2 lượt (`SEAM_CARD_COUNT: 20`). |

@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [update] | Close-out Decision Log cho PR `#1153` (`6eed2504`) & PR `#1154` (`f36ee08f`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md](decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Chuyển trạng thái biên bản từ `IN_PROGRESS` → `COMPLETED` sau khi cả 2 PR đạt `8/8` CI `SUCCESS` và squash-merge vào `origin/main` (`6eed2504`, `f36ee08f`); ghi nhận bổ sung Tradeoff Card trên `#1153`, sửa link gãy `PEER_HANDSHAKE.md:62`, bản vá Python 3.10 `tomli` fallback (`1a6d314e`) và Post-Impl `FINAL_ACCEPT` (`325b0d70`, `copilot-gpt-4-1 [FALLBACK]`).
+
 ## [2026-12-24] [update] | Chuẩn Hóa Living Docs & Ghi Biên Bản `/ccba-grilling` (`PR-A` — `docs/living-docs-sync`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
 - **Affected Files**: [decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md](decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `README.md`, `PLATFORM.md`, `CONTRIBUTING.md`, `scripts/README.md`, `packages/*/README.md`, `docs/sop/*`, `docs/governance/*`, `docs/references/llm-api-guide.md`, `docs/playbooks/server_spark_agent_instructions.md`, `.md/peer_exchange/*`
