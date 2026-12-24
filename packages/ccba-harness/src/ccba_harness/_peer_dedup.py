@@ -128,8 +128,14 @@ def build_dispatch_dedup_key(
     no_tools: bool,
     worktree: bool,
     workspace_state_digest: str = "",
+    auto_context_enabled: bool | None = None,
 ) -> str:
     """Build deterministic SHA-256 key identifying an identical peer dispatch request."""
+    from ._peer_prompt_context import is_auto_context_enabled
+
+    eff_auto = (
+        is_auto_context_enabled() if auto_context_enabled is None else bool(auto_context_enabled)
+    )
     parts = [
         str(target_out.resolve()),
         request_id,
@@ -141,6 +147,7 @@ def build_dispatch_dedup_key(
         bool(no_tools),
         bool(worktree),
         workspace_state_digest,
+        eff_auto,
     ]
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 

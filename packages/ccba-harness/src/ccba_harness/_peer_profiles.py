@@ -211,15 +211,24 @@ def inject_turn_budget_guidance(
     tools_enabled: bool,
     profile: str | None = None,
     is_local: bool = False,
+    inline_context_mode: str | None = None,
 ) -> str:
     """Append an ephemeral [TURN BUDGET] or [SIGNOFF BUDGET] user-turn trailer."""
     if not tools_enabled or max_turns < 3:
         return prompt_text
     explore_cap = max_turns - VERDICT_RESERVE_TURNS
-    local_trailer = (
+    shared_trailer = (
         "- Anti-duplicate-read: NEVER call read_file twice on the same file or line range; "
         "for files > 300 lines with anchors, prefer grep and targeted read_file(offset, limit) "
         "over full-file reads.\n"
+    )
+    if inline_context_mode:
+        shared_trailer += (
+            "- Diff-First / Excerpt-First Verification: review the auto-injected inline diff or "
+            "anchor excerpts first; call read_file/grep ONLY for callers, omitted files, or "
+            "unshown context needed to verify a claim.\n"
+        )
+    local_trailer = (
         "- Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric "
         "constants/rates, and code expressions observed verbatim in the prompt or tool outputs "
         "(including non-blocking notes); mark anything unread as `unverified` instead of guessing.\n"
@@ -239,7 +248,7 @@ def inject_turn_budget_guidance(
             "strictly inside the active Workspace Path.\n"
             f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
             "emitting your complete YAML frontmatter verdict; do NOT re-audit unchanged files.\n"
-            f"{local_trailer}"
+            f"{shared_trailer}{local_trailer}"
         )
         return prompt_text.rstrip() + trailer
     tool_cap = min(15, explore_cap * 4) if max_turns <= 10 else explore_cap * 4
@@ -251,7 +260,7 @@ def inject_turn_budget_guidance(
         "(no bare $HOME, /tmp, /usr, venv, .venv, site-packages, or node_modules).\n"
         f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
         "emitting your complete YAML frontmatter verdict; do NOT rely on extra synthesis turns.\n"
-        f"{local_trailer}"
+        f"{shared_trailer}{local_trailer}"
     )
     return prompt_text.rstrip() + trailer
 

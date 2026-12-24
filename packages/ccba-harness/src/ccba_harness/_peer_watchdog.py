@@ -280,13 +280,9 @@ def prepare_effective_prompt_file(
         and prompt_path.exists()
     ):
         raw = prompt_path.read_text(encoding="utf-8", errors="replace")
-        rendered = inject_turn_budget_guidance(
-            raw,
-            max_turns,
-            tools_enabled=True,
-            profile=opts.get("effective_profile"),
-            is_local=is_local,
-        )
+        from ._peer_prompt_context import render_prompt_with_context_and_budget
+
+        rendered = render_prompt_with_context_and_budget(raw, prompt_path, opts, is_local=is_local)
         if rendered != raw:
             fd, tmp_name = tempfile.mkstemp(prefix="grok_budget_", suffix=".md")
             tmp_path = Path(tmp_name)
@@ -639,4 +635,7 @@ def _resolve_grok_profile_options(
         "disable_web_search": bool(spec.get("disable_web_search", False)),
         "output_format": str(spec.get("output_format") or "plain"),
         "effective_profile": "signoff_diff" if is_signoff else effective_profile,
+        "explicit_max_turns": (
+            max_turns is not None or (envelope is not None and envelope.max_turns is not None)
+        ),
     }

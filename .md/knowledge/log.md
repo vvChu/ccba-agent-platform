@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) — Giảm Chi Phí & Auto-Synthesis Peer Review Qua Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
+- **Affected Files**: [decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md](decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Khai phá lịch sử `209` phiên `grok-*` (`21` phiên `code_review` `2.85 MB` `tool_result`, `62` phiên `audit_plan`, `42` PR code gần nhất), hiệu chỉnh ngưỡng `16 KB → 24 KB` phân tầng Prod-first và chốt thiết kế `1` Atomic Micro-PR (`_peer_prompt_context.py` + `3` bậc `max_turns = 5/6/None` từ `merge-base` cho `code_review` + Auto-Anchor `12 KB` `9 → 7` cho `audit_plan` + hậu kiểm cứng `<= 40,960 B` cho `is_local` + `Anti-duplicate-read` toàn cục + `CCBA_PEER_AUTO_CONTEXT=0` trong dedup key & `--dry-run`). Hoàn tất Pre-Impl Peer Plan Audit 3 Pass trên `grok-4.7-build` (`94ea482c` $\to$ `3fcde7de` $\to$ `34d8a2ae` **`FINAL_ACCEPT`**, `Risk: 2`, `0` blocking, `0` advisory, đóng đủ `10/10` điều kiện), dừng ở `[AWAITING_PROCEED]` chờ lệnh `proceed` (chưa sửa mã sản xuất).
+
 ## [2026-12-23] [synthesize] | Session Retrospective Wave 3 (`#1121`, `#1123`–`#1126`, PR `#1140`–`#1145`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [decisions/2026-12-23_wave3_master_map_grilling_resolution.md](decisions/2026-12-23_wave3_master_map_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

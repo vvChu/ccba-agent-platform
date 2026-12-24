@@ -458,10 +458,19 @@ def _execute_candidate_once(
 ) -> bool:
     """Builds CLI command and executes one single attempt for a candidate model."""
     is_synth = bool(opts.get("is_synthesis_turn"))
-    eff_opts = apply_local_failover_turn_cap(opts, candidate, is_fallback=is_fallback)
-    eff_prompt, tmp_prompt = prepare_effective_prompt_file(
-        prompt_path, eff_opts, is_local=is_local_model(candidate)
-    )
+    eff_opts = {
+        **apply_local_failover_turn_cap(opts, candidate, is_fallback=is_fallback),
+        "workspace_root": cwd,
+    }
+    tmp_prompt: Path | None = None
+    try:
+        eff_prompt, tmp_prompt = prepare_effective_prompt_file(
+            prompt_path, eff_opts, is_local=is_local_model(candidate)
+        )
+    except Exception as exc:
+        if diag_out is not None:
+            diag_out["error"] = f"{type(exc).__name__}: {exc}"
+        return False
     cmd_kw = strip_internal_grok_opts(eff_opts)
     verdict_ctx = build_verdict_ctx(eff_opts, is_fallback)
     try:

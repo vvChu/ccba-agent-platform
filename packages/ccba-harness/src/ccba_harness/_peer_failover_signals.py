@@ -532,6 +532,9 @@ _INTERNAL_OPT_KEYS: frozenset[str] = frozenset(
         "explicit_model",
         "effective_profile",
         "pre_reviewed_files_sha256",
+        "explicit_max_turns",
+        "workspace_root",
+        "inline_context_mode",
     }
 )
 
