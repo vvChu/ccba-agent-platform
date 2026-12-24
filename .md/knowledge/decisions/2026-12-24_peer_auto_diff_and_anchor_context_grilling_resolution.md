@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q4`) — Tối Ưu Chi Phí & Giảm Auto-Synthesis Peer Review Qua Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`)
 
 > **Ngày chốt:** 2026-12-24  
-> **Trạng thái:** `[AWAITING_PROCEED — Peer Plan Audit Pass 3 FINAL_ACCEPT (34d8a2ae, Risk 2, 0 blocking)]`  
+> **Trạng thái:** `[COMPLETED — PR #1149 @ 7700d393 (Pre-Impl 34d8a2ae & Post-Impl fb6abb47 FINAL_ACCEPT, 0 blocking)]`  
 > **Cổng bàn giao:** `ONE_WAY_DOOR` (`1` Atomic Micro-PR `feat/peer-auto-diff-and-anchor-context` trên `packages/ccba-harness/src/ccba_harness/`: thêm module nội bộ `_peer_prompt_context.py`, cập nhật mỏng `_peer_profiles.py`, `_peer_watchdog.py`, `_peer_failover_signals.py`, `_peer_dedup.py`, `peer.py`, `cli/commands/peer.py` + unit & `hypothesis` PBT tests)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - Query (`--in text --out text`): `NO_MATCH` — Tái sử dụng các Seam sẵn có (`ccba_maskara.redact_secrets_and_pii`, `_door_evidence._normalize_safe_rel_path` / `resolve_git_base_ref` / `_is_non_production_review_path`, `_parameter_cleanliness._run_git_ro`), không tạo Public Seam trùng lặp (`__init__.py` giữ nguyên `32` exports).

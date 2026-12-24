@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [synthesize] | Phát Hành Peer Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`) (`PR #1149 @ 7700d393`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md](decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất PR #1149 (`7700d393`, `12` files, `+1,296/-28`, xóa worktree & branch local/remote): thêm `_peer_prompt_context.py` cùng các điểm nối mỏng trong `ccba-harness` (`_peer_profiles.py`, `_peer_watchdog.py`, `_peer_failover_signals.py` `640/650`, `_peer_dedup.py`, `peer.py` `643/650`, `cli/commands/peer.py` `796/800`) và `12` unit + Hypothesis PBT tests (`265 passed`). Pre-Impl `34d8a2ae` **`FINAL_ACCEPT`** (`Risk: 2`), Post-Impl `4a701fc6` $\to$ `fb6abb47` **`FINAL_ACCEPT`** (`Risk: 1`, `0` blk / `0` adv), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `20/20` PASS.
+
 ## [2026-12-24] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) — Giảm Chi Phí & Auto-Synthesis Peer Review Qua Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
 - **Affected Files**: [decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md](decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
