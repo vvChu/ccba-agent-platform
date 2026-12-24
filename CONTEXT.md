@@ -102,7 +102,7 @@ Mô thức thiết kế cốt lõi của CCBA Platform: một module công khai 
 _Avoid_: Facade (quá chung), Wrapper, Service layer
 
 **Polyglot Deep Module Enforcement (Cơ chế Cưỡng chế Module Sâu Đa Ngôn Ngữ)**:
-Chuẩn quản trị ranh giới module trong Monorepo: Đối với Python packages (`packages/*/`), bắt buộc chỉ xuất khẩu 2–3 Deep Seams qua `__all__` tại `__init__.py`, bảo vệ các submodule tiền tố gạch dưới bằng `check_dependency_contracts.py` (`PrivateSubmoduleSeamViolation`), và cưỡng chế cấm import trực tiếp thư viện thay thế thô qua `Ruff TID251` (`banned-api`) kết hợp `check_dependency_contracts.py`; đối với TypeScript packages, sử dụng `dependency-cruiser` cấm import sâu qua thư mục con `lib/`.
+Chuẩn quản trị ranh giới module trong Monorepo: Đối với Python packages (`packages/*/`), xuất khẩu Core Kernel gọn nhẹ qua `__all__` tại `__init__.py` kèm Domain Facades cho API chuyên sâu (sau Wave 3: `ccba_ooxml` `22` core + `59` shims, `ccba_harness` `32` core + `218` shims, `_DEPRECATED_SHIMS` sunset `2027-06-30`; các package nhỏ giữ 1–5 Deep Seams), bảo vệ các submodule tiền tố gạch dưới bằng `check_dependency_contracts.py` (`PrivateSubmoduleSeamViolation`), và cưỡng chế cấm import trực tiếp thư viện thay thế thô qua `Ruff TID251` (`banned-api`) kết hợp `check_dependency_contracts.py`; đối với TypeScript packages, sử dụng `dependency-cruiser` cấm import sâu qua thư mục con `lib/`.
 
 **Progressive Instruction Disclosure (Phân rã Chỉ dẫn Lũy tiến)**:
 Mô thức phân rã tập chỉ dẫn của Agent thành nhiều lớp độc lập: chỉ giữ mỏ neo định vị và bất biến cốt lõi tại `AGENTS.md` gốc, phân phối chi tiết nghiệp vụ và rào chắn kỹ thuật vào các tài liệu chuyên biệt (`docs/rules/*.md`) hoặc kỹ năng động để tối ưu hóa ngân sách chỉ dẫn.
@@ -170,7 +170,7 @@ Chu trình phản hồi 3 cấp độ (Micro: Rules, Meso: Skill Refactor, Macro
 Kiến trúc Meta-Skill (`/ccba-build-skill`) tự động hóa toàn trình việc quét an toàn (Maskara), chưng cất tri thức (NotebookLM RAG từ Canonical Artifacts & Code Seams), sinh cấu trúc Skill đạt chuẩn CCBA và phân định đăng ký Hub/Spoke.
 
 **Context Budget Ceiling (Trần Ngân Sách Ngữ Cảnh Kỹ Năng)**:
-Rào chắn cứng trong kiểm định CI (`skill_auditor.py`) giới hạn tổng số kỹ năng tự động kích hoạt (`model_invoked`) trong một Bundle tối đa là 10 skills, bảo vệ vùng nhớ thông minh (*Smart Zone* < 120k tokens) của AI Agent.
+Rào chắn cứng trong kiểm định CI (`test_skills_docs_integrity.py` & `skill_auditor.py`, Wave 3 ratchet) giới hạn toàn Hub `Active Skills <= 72`, `Autonomous (disable-model-invocation != True) <= 21`, `model-only <= 13`, và `mi_ceiling = 3500` LF tokens (0 skill `dmi=False` trong token baseline), bảo vệ vùng nhớ thông minh (*Smart Zone* < 120k tokens) của AI Agent.
 
 **Zero-Duplicate Skill Gate (Rào Chắn Không Trùng Lặp Kỹ Năng)**:
 Quy tắc linter tự động cấm tạo các file `SKILL.md` trùng tên hoặc trùng lặp cấu trúc thư mục giữa cấp root `.agents/skills/` và các thư mục con.

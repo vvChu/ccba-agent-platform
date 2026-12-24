@@ -30,8 +30,27 @@ class ArchStatsUpdater:
         self.workflows_dir = self.project_root / ".agents" / "workflows"
         self.packages_dir = self.project_root / "packages"
 
+    def _count_seam_cards(self) -> str | None:
+        """Count capability cards in seam-contracts.yaml; fail closed on invalid schema."""
+        seam_file = self.project_root / "seam-contracts.yaml"
+        if not seam_file.exists():
+            return None
+        try:
+            import yaml
+        except ImportError as exc:
+            raise ValueError("PyYAML is required to parse seam-contracts.yaml.") from exc
+        try:
+            data = yaml.safe_load(seam_file.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as exc:
+            raise ValueError(f"Failed to parse {seam_file}: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("cards"), list):
+            raise ValueError(
+                f"Invalid seam-contracts.yaml schema in {seam_file}: expected dict with list 'cards'."
+            )
+        return str(len(data["cards"]))
+
     def get_counts(self) -> dict[str, str]:
-        """Scans the repository and returns count strings for skills, workflows, and packages."""
+        """Scans the repository and returns count strings for skills, workflows, packages, and seam cards."""
         skill_count = 0
         if self.skills_dir.exists():
             skill_count = sum(
@@ -50,12 +69,16 @@ class ArchStatsUpdater:
                 1 for p in self.packages_dir.iterdir() if p.is_dir() and not p.name.startswith(".")
             )
 
-        return {
+        counts = {
             "SKILL_COUNT": str(skill_count),
             "WORKFLOW_COUNT": str(workflow_count),
             "ARCHIVED_WORKFLOW_COUNT": str(archived_workflow_count),
             "PACKAGE_COUNT": str(package_count),
         }
+        seam_card_count = self._count_seam_cards()
+        if seam_card_count is not None:
+            counts["SEAM_CARD_COUNT"] = seam_card_count
+        return counts
 
     def update_file(self, file_path: Path, counts: dict[str, str]) -> bool:
         """Updates markers in a single file. Returns True if file was modified."""
