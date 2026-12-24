@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [synthesize] | Session Retrospective — Peer Auto-Diff & Auto-Anchor Excerpts (`PR #1149` & `PR #1150`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên `39272cdf` (`378` steps, `129` turns, `11.72M` tok, `~\$14.90`, `0` `CLEARED`, `4` lỗi công cụ nhẹ): thêm `RULE-4.23 [AutoCtx]` vào `session_learnings.md` (`<= 10.0 KB`), lưu 5 bài học thực chiến vào `archive/session_learnings_history.md`, xác nhận `0` `SKILL.md` cần sửa (`already-covered`), và vượt bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-24] [synthesize] | Phát Hành Peer Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`) (`PR #1149 @ 7700d393`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md](decisions/2026-12-24_peer_auto_diff_and_anchor_context_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
