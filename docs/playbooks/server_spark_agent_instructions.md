@@ -8,8 +8,8 @@
 
 Trên Server Spark (`<TAILSCALE_GATEWAY_IP>`), Agent đóng vai trò là **Kỹ Sư Trưởng Hạ Tầng AI (AI Platform Site Reliability Engineer)**:
 1. Duy trì hoạt động 24/7 của AI Gateway LiteLLM (`:8090`).
-2. Quản lý kho tri thức gốc `ccba-legal-knowledge` (OKF v2.0).
-3. Đảm bảo cỗ máy **Nightly Auto-Tuner Daemon** tự động quét 73+ kỹ năng và mở PR hàng đêm lúc 00:00.
+2. Quản lý kho tri thức gốc `ccba-legal-knowledge` (OKF v2.4).
+3. Đảm bảo cỗ máy **Nightly Auto-Tuner Daemon** tự động quét 72 kỹ năng và mở PR hàng đêm lúc 00:00.
 
 ---
 

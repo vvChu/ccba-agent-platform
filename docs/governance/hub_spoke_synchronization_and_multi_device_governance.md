@@ -17,7 +17,7 @@ flowchart TD
     subgraph CentralHub["🏛️ Central Hub (ccba-agent-platform)"]
         direction TB
         HubRepo["Git Remote: origin/main"]
-        HubPackages["Deep Packages<br/>(ccba-harness, ccba-ai, ccba-legal...)"]
+        HubPackages["Deep Packages<br/>(ccba-harness, ccba-ai, ccba-legal-intel...)"]
         HubCatalog["Central Skills Catalog<br/>(catalog.yaml & SKILL.md)"]
         HubConst["Layer 1 Constitution<br/>(AGENTS.md & Core Invariants)"]
     end
@@ -136,10 +136,8 @@ INVARIANT_BULLET_PATTERN = re.compile(
   - Nếu Spoke sửa đổi nội dung một bullet có cùng khóa với Hub (ví dụ: `**Hub vs Spoke**:`): Bản sửa của Spoke sẽ bị ghi đè bởi bản Hub (Hub Invariant Clobbering).
   - *Khuyến nghị:* Mọi quy tắc và bất biến riêng của dự án Spoke **bắt buộc** nên được đặt trong một heading cấp 2 độc lập (ví dụ: `## Project Custom Invariants` hoặc `## Spoke Invariants`) để tránh bị can thiệp bởi bộ phân tích bullet của Hub.
 
-### 3.3. Đồng Bộ Đối Xứng 1:1 Giữa Workflow & Skill Bundle
-Để chấm dứt hoàn toàn hiện tượng **Ghost Workflows** (Workflow trỏ tới Skill không tồn tại do khác bundle):
-- Mọi tệp workflow (`.agents/workflows/*.md`) bắt buộc khai báo trường `bundle:` trong frontmatter khớp tuyệt đối với Skill liên kết (`.agents/skills/**/SKILL.md`).
-- Trình kiểm tra `python scripts/governance/compile_catalog.py --check` tự động thẩm tra sự đối xứng này trong CI pipeline.
+### 3.3. Hợp Nhất Workflows Vào Skills (ADR-0056)
+Toàn bộ legacy standalone workflows (`.agents/workflows/*.md`) đã được hợp nhất thành Agent Skills (`.agents/skills/**/SKILL.md` kèm `disable-model-invocation: true`) và dọn sạch bản lưu `*.md.bak` trong Wave 1 (`#1119`). Trình kiểm tra `python scripts/governance/compile_catalog.py --check` thẩm tra toàn vẹn `bundle:` và `catalog.yaml` trong CI pipeline.
 
 ---
 
@@ -271,7 +269,7 @@ Khi thực thi các lệnh làm biến đổi trạng thái từ xa (`gh issue c
 
 ---
 
-## 8. Kiến Trúc Vận Hành Đa Mặt Phẳng Trong Bối Cảnh CCBA WAY (IDOP)
+## 7. Kiến Trúc Vận Hành Đa Mặt Phẳng Trong Bối Cảnh CCBA WAY (IDOP)
 
 Tiếp thu kết quả từ [ADR-0060](../adr/0060-4hub-federated-spokes-architecture.md), [ADR-0061](../adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md) và phiên thẩm định đồng cấp đối kháng với Grok (2026-10-03), tương tác giữa Spoke dự án tại máy clients (Windows/Linux/laptop công trường) với Central Hubs, Server DGX Spark và Microsoft 365 được phân định thành **3 Mặt Phẳng Tách Biệt (Plane Separation)**:
 
@@ -313,7 +311,7 @@ flowchart TD
     Queue ==="idop_bridge --flush (Idempotent Replay)"===> SPLists
 ```
 
-### 8.1. Mặt Phẳng Quản Trị (Control Plane): Phân Phối Catalog & Seam Đa Tầng
+### 7.1. Mặt Phẳng Quản Trị (Control Plane): Phân Phối Catalog & Seam Đa Tầng
 - **Tier 1 (Zero-Latency Local Snapshot)**:
   - Con trỏ `snapshots/current` là một **file văn bản đơn lẻ (regular file)** chứa duy nhất chuỗi 64-hex hash định danh nội dung snapshot: `snapshot_id = sha256(seam_bytes + b"\n" + catalog_bytes)`.
   - Nghiêm cấm dùng symlink (tránh lỗi Windows `WinError 1314` đòi quyền Admin) hoặc alias thư mục (tránh `ENOTEMPTY` / `ERROR_ALREADY_EXISTS`).
@@ -328,7 +326,7 @@ flowchart TD
   - `remote_mcp`: Gọi công cụ qua FastMCP Server Spark; nếu mất mạng thì trả về `invoke: blocked (reason: health_timeout)` và kích hoạt cách ly Quarantine có hạn theo [ADR-0061](../adr/0061-platform-aware-kiss-v2-and-quarantine-governance.md).
   - `skill`: Kích hoạt workflow Agent sau khi sync skill.
 
-### 8.2. Mặt Phẳng Dữ Liệu & Suy Luận (Data Plane): Server Spark & Zero-Bloat RAG
+### 7.2. Mặt Phẳng Dữ Liệu & Suy Luận (Data Plane): Server Spark & Zero-Bloat RAG
 - **Kết nối an toàn qua Tailscale Mesh VPN (`<TAILSCALE_GATEWAY_IP>`)**: Mã hóa đầu cuối giữa client và server.
 - **Quản trị chi phí qua Virtual Keys**: Cấp Virtual Key độc lập cho từng Spoke/kỹ sư ($30-$50/tháng, 60-120 RPM, Token Bucket Limiter), ngăn ngừa cạn kiệt ngân sách toàn công ty.
 - **Zero-Bloat Legal RAG**: Client không cần tải kho dữ liệu pháp lý nặng về máy; gọi FastMCP `query_legal_ground_truth` với SLA < 1.2s từ mô hình BGE-M3 thường trực trên VRAM chip Blackwell GB10.
@@ -338,7 +336,7 @@ flowchart TD
   - Cấp quyền đọc/ghi và kế thừa tự động trên thư mục làm việc chung: `setfacl -R -m g:ccba-devs:rwX -d -m g:ccba-devs:rwX /home/vvc/ccba`.
   - Thắt chặt Mode 0700 trên `~/.gemini`, `~/.ssh`, `~/.claude`.
 
-### 8.3. Mặt Phẳng Vận Hành (Operations Plane): IDOP Microsoft 365 & Kháng Lỗi Ngoại Tuyến
+### 7.3. Mặt Phẳng Vận Hành (Operations Plane): IDOP Microsoft 365 & Kháng Lỗi Ngoại Tuyến
 - **Headless Python `IDOPBridge` SDK**: Sử dụng `msal` và `httpx` với Entra ID App-Only Certificate (`Sites.FullControl.All`), loại bỏ phụ thuộc PowerShell.
 - **Token Bucket Rate Limiter**: Giới hạn phẳng tốc độ đẩy tối đa **5.0 requests/giây**, tôn trọng header `Retry-After` kèm random jitter để không bao giờ chạm trần HTTP 429 Throttling của SharePoint Online.
 - **Cơ Chế Kháng Lỗi Ngoại Tuyến: Zero-Downtime & Idempotent Replay ([ADR-0043](../adr/0043-idop-active-dev-resilience-and-fallback.md))**:
@@ -353,7 +351,7 @@ flowchart TD
 
 ---
 
-## 9. Bảng Ma Trận Bất Biến & Quy Tắc Tuân Thủ (Compliance Matrix)
+## 8. Bảng Ma Trận Bất Biến & Quy Tắc Tuân Thủ (Compliance Matrix)
 
 | Mã Bất Biến | Tên Quy Tắc | Phạm Vi Áp Dụng | Cơ Chế Cưỡng Chế | Căn Cứ Pháp Chuẩn |
 | :--- | :--- | :--- | :--- | :--- |

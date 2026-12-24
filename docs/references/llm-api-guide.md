@@ -1,138 +1,46 @@
 # LLM API Integration Guide
 
-## AI Gateway (Recommended — 44 Models)
-
-All AI access should go through the **AI Gateway** for unified routing, fallbacks, and cloud model support.
-
-### Gateway Endpoint
-
-```
-http://localhost:8090/v1          (local)
-http://<TAILSCALE_GATEWAY_IP>:8090/v1     (remote via Tailscale)
-Authorization: Bearer $LITELLM_MASTER_KEY
-```
-
-### Quick Test
-
-```bash
-curl http://localhost:8090/v1/chat/completions \
-  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "claude-sonnet-4-6-thinking", "messages": [{"role": "user", "content": "Hello!"}]}'
-```
+Toàn bộ truy cập LLM trong hệ sinh thái CCBA đi qua **AI Gateway (LiteLLM `:8090`)** thông qua SDK chuẩn [`ccba-ai`](../../packages/ccba-ai/README.md) — **không ghi cứng bảng model tĩnh tại đây** để tránh lạc hậu khi backend cập nhật danh mục model.
 
 ---
 
-## Available Models
+## 1. Endpoints & Biến Môi Trường
 
-### 🖥️ Local GPU — Private / Offline
-| Model | Description |
-|-------|-------------|
-| `qwen-local-primary` | Floating role alias for main local GPU model (Qwen 3.5 35B FP8) |
-| `qwen-3.5-35b` | Version-specific alias for Qwen 3.5 35B |
-| `rag-core` | Alias of `qwen-local-primary` (RAG pipeline) |
-| `rag-light` | Qwen 3.5 9B / fallback routing — lightweight fallback |
+```env
+AI_GATEWAY_URL=http://<AI_GATEWAY_HOST>:8090/v1
+AI_GATEWAY_KEY=<YOUR_AI_GATEWAY_KEY>
+```
 
-> 💡 **Cấu hình Động & Kiểm định Tự động**:
-> - Tên model và đường dẫn trọng số được quản lý động qua file `.env` (`LOCAL_PRIMARY_LLM_DIR`, `LOCAL_PRIMARY_SERVED_NAME`).
-> - Chạy kiểm định tự động tính khớp giữa đĩa và AI Gateway: `python3 scripts/verify_local_model_integrity.py`
->
-> ⚠️ **Warning**: Do NOT use legacy unmapped aliases like `qwen3.5-35b` or `Qwen-3.6-35B-NVFP4`. Use `qwen-local-primary` (or `qwen-3.5-35b`) instead.
-
-### 🏎️ Speed Tier (< 1.5s)
-| Model | Latency | Best For |
-|-------|---------|----------|
-| `gemini-3.5-flash-low` ⚡ | **0.66s** | Ultra-fast text completion & summarization |
-| `gemini-3-flash` | **0.96s** | Fast multimodal + reasoning |
-| `gemini-3.6-flash-low` | **1.11s** | High-speed structured extraction |
-| `gemini-3.1-flash-lite` | **1.22s** | Cheapest & fastest Gemini (OCR primary) |
-| `gemini-3.5-flash-lite` | **1.35s** | Backup lightweight Flash model |
-| `claude-haiku-4` | **1.40s** | Fast Claude |
-| `claude-haiku-4-5` | **1.45s** | Faster Claude, better quality |
-
-### 🖼️ Image Generation Tier
-| Model | Endpoint | Description |
-|-------|----------|-------------|
-| `gemini-3-pro-image` | `/v1/images/generations` | High-quality image generation via Imagen/Gemini |
-| `gemini-3.1-flash-image` | `/v1/images/generations` | Fast image generation & editing |
-
-### 🛠️ RAG Virtual Aliases (Free Tier Farm)
-Mô hình "ảo" (Alias) được Gateway tự động định tuyến để tận dụng Quota Free của Google & Proxy Gateway.
-| Alias / Bí Danh | Model Thật (Backend) | Công Dụng (Best For) | Quota & Routing Policy |
-|-------|----------|----------|----------|
-| `ocr-primary` | Gemini 3.1 Flash Lite | Cloud OCR Vision (Backup: `ocr-fallback` gemini-3.5-flash-lite) | **10 Keys x 500 RPD** |
-| `ocr-fallback` | Gemini 3.5 Flash Lite | OCR Secondary Backup | **10 Keys x 500 RPD** |
-| `text-gemma` | Gemma 3 27B | High-volume NLP (Sinh câu hỏi, Summarize) | **144,000 req/ngày** |
-| `text-light-gemma` | Gemma 3 12B | Bóc tách siêu dữ liệu (Metadata, Tagging) | **144,000 req/ngày** |
-| `reasoning-gemma` | Gemma 4 31B | Logical Graph (Neo4j), Structured JSON | **15,000 req/ngày** |
-
-### 🧠 Balanced Tier (1–3s)
-| Model | Best For |
-|-------|----------|
-| `claude-sonnet-4-6` ⭐ | Coding, agentic pipelines |
-| `claude-sonnet-4-5` | Previous gen Sonnet |
-| `claude-sonnet-4-6-thinking` | Reasoning with CoT |
-| `claude-sonnet-4-5-thinking` | Reasoning (previous gen) |
-| `claude-opus-4-6` | Deep analysis, legal/financial |
-| `claude-opus-4-5` | Previous gen Opus |
-| `claude-opus-4-6-thinking` | Opus + chain-of-thought |
-| `claude-opus-4-5-thinking` | Previous gen Opus + CoT |
-| `gpt-oss-120b-medium` | Large OSS model via proxy |
-
-### 🔬 Deep Reasoning (7–13s, 1M context)
-| Model | Best For |
-|-------|----------|
-| `gemini-3.6-flash-high` | High-reasoning Flash model |
-| `gemini-3.1-pro` | Full codebase analysis, research |
-| `gemini-3.1-pro-high` | ARC-AGI-2, novel problems |
-| `gemini-3.1-pro-low` | Cost-efficient Gemini Pro |
-| `gemini-3-pro-high` | Scientific reasoning |
-| `gemini-3-pro-low` | Budget deep reasoning |
+> **Lưu ý định tuyến (`:8045` vs `:8090`):** Chỉ định tuyến Gemini/local aliases qua LiteLLM `:8090`; không ghi cứng IP máy chủ Tailscale hoặc khóa bí mật vào mã nguồn/tài liệu.
 
 ---
 
-## Python Integration
+## 2. Cách Dùng Chuẩn Với `ccba-ai` & `ModelArchetype`
 
 ```python
-from openai import OpenAI
+from ccba_ai import ai, ModelArchetype
 
-# Via Gateway (recommended — all models + fallbacks)
-client = OpenAI(
-    base_url="http://localhost:8090/v1",
-    api_key=os.environ.get("LITELLM_MASTER_KEY")
-)
+# 1. Lấy danh sách model thật đang online từ Gateway (SSOT thời gian thực)
+available_models = ai.models()
+print(f"Online models: {len(available_models)}")
 
-response = client.chat.completions.create(
-    model="claude-sonnet-4-6",
-    messages=[{"role": "user", "content": "Hello!"}],
-    max_tokens=1024
-)
-print(response.choices[0].message.content)
+# 2. Định tuyến động theo Archetype thay vì hardcode tên phiên bản model
+reply = ai.chat("Tóm tắt yêu cầu kỹ thuật", model=ModelArchetype.REASONING)
+print(reply)
 ```
 
 ---
 
-## Direct vLLM (Local Models Only)
+## 3. Ranh Giới & Chuỗi Chuyển Vùng Dự Phòng
 
-Use only when you need raw vLLM access without gateway routing:
+- Xem chi tiết **5 tầng failover** (Tier 1 Spark `:8090` → Tier 2 Cloud Direct → Tier 3 Dual-CLI → Tier 4 Local Ollama opt-in → Tier 5 Deterministic Mock) tại [`packages/ccba-ai/README.md`](../../packages/ccba-ai/README.md).
+- Danh sách Public Deep Seams & hợp đồng timeout (`>= 30.0s`) xem tại [`packages/ccba-ai/AGENTS.md`](../../packages/ccba-ai/AGENTS.md).
+- Với mô hình có reasoning budget chung (`maxOutputTokens`), không đặt `max_tokens` quá thấp và tránh giá trị thinking mức tối thiểu không tương thích.
 
-- **Port 8004 (Active)**: Direct vLLM primary serving `qwen-local-primary` (and `rag-core`).
-- **Port 8003 (Inactive)**: vLLM fallback instance (currently offline).
+---
+
+## 4. Kiểm Tra Nhanh Từ Terminal
 
 ```bash
-# Qwen 35B Direct vLLM Primary (port 8004)
-curl http://localhost:8004/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{"model": "qwen-local-primary", "messages": [{"role": "user", "content": "Hello!"}]}'
+python -c "from ccba_ai import ai; print(len(ai.models()), 'models online')"
 ```
-
-> ⚠️ Direct vLLM access has no fallbacks and no cloud models. Prefer the gateway.
-
----
-
-## Remote Access (Máy Khác)
-
-Để sử dụng Gateway từ máy khác, xem:
-- **Hướng dẫn chi tiết**: [`client-setup-guide.md`](./client-setup-guide.md)
-- **Files cấu hình sẵn**: [`examples/client-setup/`](../examples/client-setup/)
-- **Test kết nối**: `bash examples/client-setup/test-connection.sh`

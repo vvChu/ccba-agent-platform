@@ -137,7 +137,7 @@ python /path/to/hub/scripts/sync_spoke.py --spoke . --apply
 - **Trên Windows (PowerShell Profile):**
   Mở file profile bằng `notepad $PROFILE` và thêm dòng sau:
   ```powershell
-  $env:CCBA_HUB_PATH = "D:\GitHubProjects\ccba-agent-platform"
+  $env:CCBA_HUB_PATH = "<path-to-hub>"  # ví dụ thư mục clone ccba-agent-platform trên máy Windows
   ```
   *(Lưu lại và mở phiên PowerShell mới để biến có hiệu lực).*
 
@@ -168,7 +168,7 @@ python "$CCBA_HUB_PATH/scripts/sync_spoke.py"
 ```
 Động cơ sẽ in bảng tóm tắt:
 - Trạng thái `AGENTS.md` (giữ nguyên các mục `## Agent skills` và custom sections).
-- Danh sách skills/workflows sẽ được cập nhật hoặc làm sạch.
+- Danh sách skills sẽ được cập nhật hoặc làm sạch.
 
 ### 4.2. Phê duyệt & Áp dụng thay đổi (Apply Phase)
 ```bash

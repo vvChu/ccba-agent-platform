@@ -7,7 +7,7 @@
 ## 1. Triết Lý Khuyếch Tán Tri Thức Hai Chiều (Bidirectional Diffusion)
 
 Trong mô hình mạng lưới Hub-and-Spoke của CCBA Agent Platform:
-- **Hub $\rightarrow$ Spoke:** Hub phân phối nền tảng chuẩn mực, các Deep Packages (`ccba-ai`, `ccba-harness`, `ccba-maskara`, `ccba-legal`), các quy tắc Hiến pháp và danh mục kỹ năng dùng chung.
+- **Hub $\rightarrow$ Spoke:** Hub phân phối nền tảng chuẩn mực, các Deep Packages (`ccba-ai`, `ccba-harness`, `ccba-maskara`, `ccba-legal-intel`), các quy tắc Hiến pháp và danh mục kỹ năng dùng chung.
 - **Spoke $\rightarrow$ Hub:** Các dự án thực tế tại Spoke là nơi ươm tạo, giải quyết các bài toán kỹ thuật mới (bản vẽ CAD/BIM, phân tích thoát nạn, kiểm tra QCVN). Khi một công cụ/kỹ năng được kiểm chứng hữu ích và có tần suất sử dụng cao, nó cần được đề bạt lên Hub để trở thành tài sản chung của toàn bộ tổ chức.
 
 ---

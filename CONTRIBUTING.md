@@ -63,7 +63,6 @@ Dự án có sẵn các kỹ năng tự động hóa (trong `.agents/skills/<ski
 | `/ccba-new-feature` | Tạo branch mới chuẩn naming, xóa branch rác | Bắt đầu task mới |
 | `/ccba-create-pr` | Push code hiện tại và mở trang tạo PR | Code xong, cần review |
 | `/ccba-release-feature` | Merge PR, xóa branch local/remote, update docs | Khi CI xanh + Approved |
-| `/ccba-discard-feature` | Xóa bỏ branch thử nghiệm (Local + Remote) | Khi thử nghiệm thất bại |
 | `/ccba-issue-to-hub` | Soạn thảo RFC & tạo GitHub Issue lên Hub repo | Đề xuất ý tưởng/báo lỗi từ Spoke |
 | `/ccba-contribute-to-hub` | Đóng gói code, package, tests và mở PR lên Hub | Đóng góp mã nguồn từ Spoke |
 
@@ -72,9 +71,9 @@ Dự án có sẵn các kỹ năng tự động hóa (trong `.agents/skills/<ski
 ## 🛠️ Môi Trường Dev
 
 1. **Cài đặt nhanh (Windows)**: Chạy `./install.ps1`
-2. **Cài đặt thủ công**: `pip install -e "packages/mdconverter[dev,llm]"`
-3. **Chạy Test**: `pytest`
-4. **Lint Code**: `ruff check .`
-5. **Format Code**: `ruff format .`
+2. **Cài đặt thủ công (Linux/macOS/Windows)**: Xem lệnh cài editable đầy đủ trong [README.md](README.md) (hoặc chạy `ccba-platform bootstrap-spoke` khi làm việc tại Spoke)
+3. **Chạy Fast Tests**: `pytest -m fast`
+4. **Lint & Format**: `ruff check packages/ scripts/ tests/` và `ruff format --check packages/ scripts/ tests/`
+5. **Kiểm tra tài liệu & skills**: `python scripts/governance/compile_skills_docs.py --check` và `python scripts/validate_skills.py --check`
 
 Cảm ơn bạn đã đóng góp! 🎉

@@ -1,70 +1,37 @@
-# CCBA PDF Preprocessor
+# ccba-pdf-prep
 
-> Tối ưu hóa PDF cho LLM: Phân đoạn (Segmenting), Chia nhỏ (Chunking) và Tiling cho AI Vision.
+> Tối ưu hóa PDF cho AI Vision & LLM: đọc trang bằng PyMuPDF seams, phân đoạn, tiling bản vẽ và chia chunks.
 
 ## Cài đặt
 
 ```bash
-pip install -e "D:\GitHubProjects\ccba-agent-platform\packages\ccba-pdf-prep"
+pip install -e "packages/ccba-pdf-prep"
 ```
 
-## CLI
-
-```bash
-# Phân tích PDF
-ccba-pdf analyze path/to/file.pdf
-ccba-pdf analyze path/to/folder --recursive --detail
-
-# Xẻ bản vẽ thành tiles
-ccba-pdf tile drawing.pdf --page 0 --dpi 300 --tile-size 1024
-
-# Chia nhỏ PDF lớn
-ccba-pdf split large_doc.pdf --chunk-size 20
-```
-
-## Python API
-
-### Phân tích PDF
+## Python API (Public Deep Seams)
 
 ```python
-from ccba_pdf_prep import PDFAnalyzer
-
-analyzer = PDFAnalyzer()
-report = analyzer.analyze("path/to/document.pdf")
-
-print(report.category)       # text_rich | scanned | hybrid | drawing
-print(report.pages)          # Số trang
-print(report.recommended_model)  # Model AI gợi ý
-```
-
-### Chia nhỏ PDF
-
-```python
-from ccba_pdf_prep import split_pdf, get_blind_chunks
 from pathlib import Path
-
-ranges = get_blind_chunks(total_pages=100, chunk_size=20)
-chunks = split_pdf(Path("large.pdf"), ranges, Path("./temp"))
-```
-
-### Vision Tiling
-
-```python
-from ccba_pdf_prep import VisionOptimizer
-from pathlib import Path
-
-tiles = VisionOptimizer.tile_page(
-    pdf_path=Path("drawing.pdf"),
-    page_num=0,
-    output_dir=Path("./tiles"),
-    dpi=300,
-    tile_size_px=1024,
+from ccba_pdf_prep import (
+    PDFDocumentReader,
+    PDFProcessingPipeline,
+    extract_pdf_page_texts,
+    get_pdf_page_count,
 )
+
+pdf = Path("path/to/document.pdf")
+page_count = get_pdf_page_count(pdf)
+texts = extract_pdf_page_texts(pdf)
+
+with PDFDocumentReader(pdf) as reader:
+    first_page = reader[0]  # PDFPageView
+
+result = PDFProcessingPipeline().process(pdf, Path("./out"))
 ```
 
-## Dependencies
+> Lưu ý: Các lớp nội bộ (`PDFAnalyzer`, `VisionOptimizer`, ...) không phải public contract — luôn dùng các Public Deep Seams khai báo tại [AGENTS.md](AGENTS.md).
 
-- `pymupdf` (fitz) — PDF rendering and analysis
-- `pypdf` — PDF splitting
-- `typer` + `rich` — CLI
-- `Pillow` — Image processing (Phase 2+)
+## Tham chiếu & Kiểm thử
+
+- **Danh sách Public Deep Seams (SSOT):** [AGENTS.md](AGENTS.md)
+- **Tests:** `pytest packages/ccba-pdf-prep/tests`

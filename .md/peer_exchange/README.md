@@ -51,4 +51,6 @@ ccba-harness peer-dispatch --prompt-file .md/peer_exchange/prompt_grok_<subject>
 ccba-harness peer-watch --once --dir .md/peer_exchange
 ```
 
-**Bất biến Chống Giả Lập (Anti-Spoofing Invariant)**: Cấm tuyệt đối Agent tự đóng vai Grok hoặc dùng `write_file`/`edit_file` để tự tạo tệp `grok_*.md` hay sửa tay `status.json`. Mọi phán quyết `grok_*.md` phải do `ccba-harness peer-dispatch` sinh ra kèm `telemetry.session_id` hợp lệ.
+**Auto-Inject Context (`_peer_prompt_context.py`, PR `#1149`):** Mặc định bật; tự nhúng `git diff` (`24 KB`, prod-first qua Maskara) cho `code_review` và anchor excerpts (`12 KB`) cho `audit_plan`, có hậu kiểm trần local `40 KB`. Đặt `CCBA_PEER_AUTO_CONTEXT=0` để tắt (chi tiết tại [`PEER_HANDSHAKE.md`](PEER_HANDSHAKE.md) §3.1).
+
+**Bất biến Chống Giả Lập (Anti-Spoofing Invariant):** Cấm tuyệt đối Agent tự đóng vai Grok hoặc dùng `write_file`/`edit_file` để tự tạo tệp `grok_*.md` hay sửa tay `status.json`. Mọi phán quyết `grok_*.md` phải do `ccba-harness peer-dispatch` sinh ra kèm `telemetry.session_id` hợp lệ.
