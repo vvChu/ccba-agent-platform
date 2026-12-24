@@ -523,19 +523,9 @@ def recover_session_reasoning_tokens(
 
 
 _INTERNAL_OPT_KEYS: frozenset[str] = frozenset(
-    {
-        "timeout",
-        "is_synthesis_turn",
-        "prior_duration",
-        "allow_local",
-        "primary_model",
-        "explicit_model",
-        "effective_profile",
-        "pre_reviewed_files_sha256",
-        "explicit_max_turns",
-        "workspace_root",
-        "inline_context_mode",
-    }
+    "timeout is_synthesis_turn prior_duration allow_local primary_model "
+    "explicit_model effective_profile pre_reviewed_files_sha256 "
+    "explicit_max_turns workspace_root inline_context_mode".split()
 )
 
 

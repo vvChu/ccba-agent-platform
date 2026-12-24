@@ -113,7 +113,17 @@ def _resolve_workspace_state_digest(workspace_root: Path | None) -> str | None:
         return None
     if (untracked_digest := _hash_untracked_files(root, untracked_z)) is None:
         return None
-    payload = "\x00".join((head.strip(), status_out, diff_out, untracked_digest))
+    from ._door_evidence import resolve_git_base_ref
+
+    base_ref = "" if head.startswith("UNBORN:") else (resolve_git_base_ref(root) or "")
+    base_sha = (
+        ""
+        if (not base_ref or base_ref == "HEAD")
+        else (
+            _run_git_ro(root, ("--no-optional-locks", "merge-base", base_ref, "HEAD")) or ""
+        ).strip()
+    )
+    payload = "\x00".join((head.strip(), base_sha, status_out, diff_out, untracked_digest))
     return hashlib.sha256(payload.encode("utf-8", errors="replace")).hexdigest()
 
 

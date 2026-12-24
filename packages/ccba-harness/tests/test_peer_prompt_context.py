@@ -163,6 +163,16 @@ def test_merge_base_missing_or_unborn_head_or_maskara_error_noops(
         None,
     )
 
+    # target_ref == "HEAD" (detached/orphan without main/origin) -> no-op (COND-HEAD-BASE-TIER)
+    monkeypatch.setattr(ctx_mod, "_run_git_ro", orig_git)
+    monkeypatch.setattr(ctx_mod, "resolve_git_base_ref", lambda _root: "HEAD")
+    assert ctx_mod.enrich_prompt_with_workspace_context(raw, repo / "p.md", _base_opts(repo)) == (
+        raw,
+        None,
+        None,
+    )
+    monkeypatch.undo()
+
     # Maskara failure -> fail-closed no-op
     monkeypatch.setattr(ctx_mod, "_run_git_ro", orig_git)
     monkeypatch.setattr(
@@ -343,11 +353,55 @@ def test_pbt_tiered_diff_budget_prioritizes_prod(
     block, om_prod, om_non_prod = ctx_mod._pack_tiered_diff_block(
         prod, tests, [], [], ctx_mod.DEFAULT_DIFF_BUDGET_BYTES
     )
+    assert len(block.encode("utf-8")) <= ctx_mod.DEFAULT_DIFF_BUDGET_BYTES
     if om_prod:
         # Whenever any prod patch is omitted, NO test patch body may be inlined.
         for rel, _ in tests:
             assert f"diff --git a/{rel} " not in block
     assert set(om_prod).isdisjoint(om_non_prod)
+
+
+def test_symlink_to_secret_is_never_read_or_inlined(tmp_path: Path) -> None:
+    """In-repo symlink with benign name pointing to .env is refused in both modes."""
+    repo = _init_repo(tmp_path)
+    (repo / ".env").write_text("API_KEY=sk-symlink-secret-value-123456\n", encoding="utf-8")
+    link = repo / "src" / "benign.py"
+    try:
+        link.symlink_to(repo / ".env")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    prompt = repo / "p.md"
+    raw = "Inspect src/benign.py:1."
+    cr_out, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo, profile="code_review")
+    )
+    assert "sk-symlink-secret-value-123456" not in cr_out
+    assert (sug, mode) == (None, None)
+    ap_out, ap_sug, ap_mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo, profile="audit_plan", max_turns=9)
+    )
+    assert "sk-symlink-secret-value-123456" not in ap_out
+    assert (ap_sug, ap_mode) == (None, None)
+
+
+def test_dedup_workspace_digest_tracks_moved_merge_base(tmp_path: Path) -> None:
+    """Moving branch base ref changes _resolve_workspace_state_digest inside TTL window."""
+    from ccba_harness._peer_dedup import _resolve_workspace_state_digest
+
+    repo = _init_repo(tmp_path)
+    _git(repo, "checkout", "-b", "feat/base-move")
+    (repo / "src" / "app.py").write_text("def run():\n    return 5\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-m", "feat")
+    d1 = _resolve_workspace_state_digest(repo)
+    _git(repo, "checkout", "main")
+    (repo / "src" / "base_extra.py").write_text("X = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/base_extra.py")
+    _git(repo, "commit", "-m", "advance main")
+    _git(repo, "checkout", "feat/base-move")
+    _git(repo, "rebase", "main")
+    d2 = _resolve_workspace_state_digest(repo)
+    assert d1 and d2 and d1 != d2
 
 
 @settings(derandomize=True, max_examples=30, deadline=None)

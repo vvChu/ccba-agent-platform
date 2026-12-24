@@ -165,11 +165,25 @@ def _split_git_diff_chunks(diff_text: str) -> list[str]:
     return chunks
 
 
+def _is_safe_non_secret_regular_file(ws_root: Path, rel: str) -> bool:
+    """Return True iff ws_root/rel is a non-symlink regular file whose resolved path is not secret."""
+    path = ws_root / rel
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        res_rel = path.resolve().relative_to(ws_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return False
+    return not _is_secret_denied_path(res_rel)
+
+
 def _build_untracked_patch(ws_root: Path, rel: str) -> tuple[str | None, bool]:
     """Build a synthetic unified diff patch for an untracked text file, or mark binary/oversized."""
     path = ws_root / rel
+    if not _is_safe_non_secret_regular_file(ws_root, rel):
+        return None, True
     try:
-        if not path.is_file() or path.stat().st_size > DEFAULT_MAX_UNTRACKED_FILE_BYTES:
+        if path.stat().st_size > DEFAULT_MAX_UNTRACKED_FILE_BYTES:
             return None, True
         raw_bytes = path.read_bytes()
     except OSError:
@@ -236,6 +250,47 @@ def _collect_diff_entries(
     return prod, non_prod, omitted_prod, omitted_non_prod, withheld_prod
 
 
+def _render_omitted_trailer(omitted_all: list[str], remaining_bytes: int) -> str:
+    """Format [OMITTED FROM INLINE DIFF] trailer truncated to fit within remaining_bytes."""
+    if not omitted_all or remaining_bytes <= 0:
+        return ""
+    heading = "[OMITTED FROM INLINE DIFF — use read_file if needed]"
+    lines: list[str] = [heading]
+    used = len(heading.encode("utf-8"))
+    for idx, rel in enumerate(omitted_all):
+        line = f"- {rel}"
+        leftover = len(omitted_all) - idx - 1
+        reserve = len(f"\n... (+{leftover} more omitted)".encode()) if leftover > 0 else 0
+        line_bytes = len(f"\n{line}".encode())
+        if used + line_bytes + reserve <= remaining_bytes:
+            lines.append(line)
+            used += line_bytes
+        else:
+            more = f"... (+{len(omitted_all) - idx} more omitted)"
+            if used + len(f"\n{more}".encode()) <= remaining_bytes:
+                lines.append(more)
+            break
+    rendered = "\n".join(lines)
+    return rendered if len(rendered.encode("utf-8")) <= remaining_bytes else ""
+
+
+def _assemble_diff_block(
+    header: str, included: list[str], omitted_all: list[str], budget_bytes: int
+) -> str | None:
+    """Assemble header + fenced diff + omitted trailer strictly within budget_bytes."""
+    parts = [header]
+    if included:
+        parts.append("```diff\n" + "\n".join(included) + "\n```")
+    base = "\n\n".join(parts)
+    base_bytes = len(base.encode("utf-8"))
+    if base_bytes > budget_bytes:
+        return None
+    if not omitted_all:
+        return base
+    trailer = _render_omitted_trailer(omitted_all, budget_bytes - base_bytes - 2)
+    return f"{base}\n\n{trailer}" if trailer else base
+
+
 def _pack_tiered_diff_block(
     prod: list[tuple[str, str]],
     non_prod: list[tuple[str, str]],
@@ -243,15 +298,14 @@ def _pack_tiered_diff_block(
     omitted_non_prod: list[str],
     budget_bytes: int,
 ) -> tuple[str, list[str], list[str]]:
-    """Pack prod patches first, then non-prod patches, within UTF-8 budget_bytes."""
+    """Pack prod patches first, then non-prod (only if zero prod omitted), strictly <= budget_bytes."""
     summary_paths = sorted(
         {*(r for r, _ in prod), *(r for r, _ in non_prod), *omitted_prod, *omitted_non_prod}
     )
     if not summary_paths:
         return "", omitted_prod, omitted_non_prod
-    header = "[AUTO-INJECTED DIFF SUMMARY]\n" + "\n".join(f"- {p}" for p in summary_paths) + "\n\n"
-    used = len(header.encode("utf-8"))
-    if used > budget_bytes:
+    header = "[AUTO-INJECTED DIFF SUMMARY]\n" + "\n".join(f"- {p}" for p in summary_paths)
+    if len(header.encode("utf-8")) > budget_bytes:
         return (
             "",
             sorted({*(r for r, _ in prod), *omitted_prod}),
@@ -260,25 +314,25 @@ def _pack_tiered_diff_block(
     included: list[str] = []
     om_prod = list(omitted_prod)
     om_non_prod = list(omitted_non_prod)
-    for is_np, group in ((False, prod), (True, non_prod)):
-        for rel, patch in group:
-            piece = f"{patch}\n"
-            size = len(piece.encode("utf-8"))
-            if used + size <= budget_bytes:
-                included.append(patch)
-                used += size
-            else:
-                (om_non_prod if is_np else om_prod).append(rel)
-    parts = [header.rstrip()]
-    if included:
-        parts.append("```diff\n" + "\n".join(included) + "\n```")
+    all_items = [(False, r, p) for r, p in prod] + [(True, r, p) for r, p in non_prod]
+    for idx, (is_np, rel, patch) in enumerate(all_items):
+        if is_np and om_prod:
+            om_non_prod.append(rel)
+            continue
+        rem_paths = sorted({*om_prod, *om_non_prod, *(r for _, r, _ in all_items[idx + 1 :])})
+        if _assemble_diff_block(header, [*included, patch], rem_paths, budget_bytes) is not None:
+            included.append(patch)
+        else:
+            (om_non_prod if is_np else om_prod).append(rel)
     omitted_all = sorted({*om_prod, *om_non_prod})
-    if omitted_all:
-        parts.append(
-            "[OMITTED FROM INLINE DIFF — use read_file if needed]\n"
-            + "\n".join(f"- {p}" for p in omitted_all)
+    final_block = _assemble_diff_block(header, included, omitted_all, budget_bytes)
+    if final_block is None:
+        return (
+            "",
+            sorted({*(r for r, _ in prod), *omitted_prod}),
+            sorted({*(r for r, _ in non_prod), *omitted_non_prod}),
         )
-    return "\n\n".join(parts), sorted(set(om_prod)), sorted(set(om_non_prod))
+    return final_block, sorted(set(om_prod)), sorted(set(om_non_prod))
 
 
 def _resolve_merge_base_diff(ws_root: Path) -> tuple[str, str] | None:
@@ -289,7 +343,7 @@ def _resolve_merge_base_diff(ws_root: Path) -> tuple[str, str] | None:
     if not head_ok or not head_ok.strip():
         return None
     target_ref = resolve_git_base_ref(ws_root)
-    if not target_ref:
+    if not target_ref or target_ref == "HEAD":
         return None
     mb_raw = _run_git_ro(ws_root, ("--no-optional-locks", "merge-base", target_ref, "HEAD"))
     mb = (mb_raw or "").strip()
@@ -366,7 +420,11 @@ def _collect_merged_anchor_windows(
     valid_count = 0
     for match in _ANCHOR_RE.finditer(body):
         rel = _normalize_safe_rel_path(ws_root, match.group(1))
-        if not rel or _is_secret_denied_path(rel) or not (ws_root / rel).is_file():
+        if (
+            not rel
+            or _is_secret_denied_path(rel)
+            or not _is_safe_non_secret_regular_file(ws_root, rel)
+        ):
             continue
         start_num = int(match.group(2))
         end_num = int(match.group(3)) if match.group(3) else None
@@ -406,6 +464,8 @@ def _format_anchor_excerpt(
     if eff_hi - lo + 1 > DEFAULT_ANCHOR_MAX_WINDOW_LINES:
         eff_hi = lo + DEFAULT_ANCHOR_MAX_WINDOW_LINES - 1
         was_clamped = True
+    if not _is_safe_non_secret_regular_file(ws_root, rel):
+        return None, eff_hi, True
     try:
         raw_bytes = (ws_root / rel).read_bytes()
     except OSError:
