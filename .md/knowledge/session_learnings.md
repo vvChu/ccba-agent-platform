@@ -21,7 +21,7 @@
 ## Miền 2. CI & Chất Lượng
 - **RULE-2.1 [Mypy]**:No ignore_errors=true on ccba_harness._* or new internal pkgs(test_rule_invariants.py);3P ignore_missing_imports=true(pyproject.toml);--preset ci->mypy packages/*/src --follow-imports=silent;opt yaml_mod:Any=None.
 - **RULE-2.2 [5G]**:lint_visual_parity,validate_legal_spoke,test_converter_regression,verify_all_docs_against_pdf,verify_cross_links.
-- **RULE-2.3 [SLA]**:pytest -m fast<=2s/3s CI(`test_speed_guard.py --all-fast --strict -o junit_duration_report=total`,fail-closed total==0/no time/fail/timeout)+hypothesis ccba_ci(derandomize=True,max_examples=50);Popen!=mp spawn(PYTHONPATH shadows tests/);CCBA_TEST_LIVE_SIBLING_SPOKES=1;filter git ?? orphans;mock jitter/time in rate-limit tests;test_cli_doc_parity.py.
+- **RULE-2.3 [SLA]**:pytest -m fast<=2s/3s CI(`test_speed_guard.py --all-fast --strict -o junit_duration_report=total`,fail-closed total==0/no time/fail/timeout)+hypothesis ccba_ci(derandomize=True,max_examples=50);Popen!=mp spawn(PYTHONPATH shadows tests/);CCBA_TEST_LIVE_SIBLING_SPOKES=1;filter git ?? orphans;mock jitter/time in rate-limit tests;test_cli_doc_parity.py;test_live_docs_integrity(fences,tomli py310);arch_stats SEAM_CARD_COUNT.
 - **RULE-2.4 [Links]**:SKILL.md&reports/walkthrough.md ../../../;references/*.md ../../../../&../scripts/;no file:///.
 - **RULE-2.5 [ADR58]**:eval_*.json->archetypes.py(no fallback NĐ30/general);VelocitySignalState v2;Holdout pre-commit;allow_mock_simulator=False;audit_skill_effectiveness+run_eval_pipeline;_run_pre_eval_guards!=delta;verify-patch --preset skill.
 - **RULE-2.9 [Env]**:conftest.py clears Hub/Legal env;E2E CCBA_SKIP_GIT_PULL=1+SHA-256 spoke_registry.yaml;is_ephemeral_spoke_path+is_protected_hub_root.
