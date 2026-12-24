@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [synthesize] | Session Retrospective — Living Docs Sync & 3-Tier Anti-Drift (`PR #1153`, `#1154`, `#1155`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Hồi cứu phiên `c6033576` (`353` steps, `114` turns, `0` lỗi `ERROR`/`CLEARED`, `0` `TOOL_EXCEPTION`), cập nhật `RULE-2.3` (`test_live_docs_integrity`, `tomli py310`, `arch_stats SEAM_CARD_COUNT`, giữ `session_learnings.md <= 10,240 B`), ghi đầy đủ narrative & adversarial audit `copilot-gpt-4-1` vào `archive/session_learnings_history.md`. `ccba-grilling` và `ccba-session-retrospective` đều `already-covered`.
+
 ## [2026-12-24] [update] | Close-out Decision Log cho PR `#1153` (`6eed2504`) & PR `#1154` (`f36ee08f`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md](decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
