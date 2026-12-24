@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
-import tomllib
 import yaml
 
 from ccba_harness.skill_validator import ALLOWED_HOST_COMMANDS, SkillValidator
@@ -170,9 +170,19 @@ def test_live_docs_no_hardcoded_hub_machine_path() -> None:
     assert not violations, "\n".join(violations)
 
 
+def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
+    """Load pyproject.toml across Python 3.10 (tomli) and 3.11+ (tomllib)."""
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib  # type: ignore[import-not-found,no-redef]
+    result: dict[str, Any] = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    return result
+
+
 def test_scripts_readme_matches_pyproject_console_scripts() -> None:
     """Ensure scripts/README.md console script table matches pyproject.toml [project.scripts]."""
-    pyproject = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
+    pyproject = _load_pyproject(PYPROJECT_PATH)
     expected: dict[str, str] = dict(pyproject["project"]["scripts"])
     readme = (HUB_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
     actual = dict(_CONSOLE_SCRIPT_ROW_RE.findall(readme))
