@@ -1,0 +1,435 @@
+"""Tests and Hypothesis PBTs for _peer_prompt_context.py."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from ccba_harness import _peer_prompt_context as ctx_mod
+from ccba_harness import peer as peer_mod
+from ccba_harness._peer_dedup import build_dispatch_dedup_key
+from ccba_harness._peer_profiles import AUDIT_BASE_SYSTEM_PROMPT, inject_turn_budget_guidance
+from ccba_harness._peer_refusal_guard import DEFAULT_LOCAL_PROMPT_MAX_BYTES
+from ccba_harness._peer_watchdog import _resolve_grok_profile_options
+from ccba_harness.cli.commands.peer import run_peer_dispatch_cli
+
+pytestmark = pytest.mark.fast
+
+
+def _git(repo: Path, *args: str) -> str:
+    """Run a git command inside repo and return stdout."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    return proc.stdout
+
+
+def _init_repo(tmp_path: Path) -> Path:
+    """Initialize a minimal git repository with branch main and an initial commit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "src").mkdir()
+    (repo / "tests").mkdir()
+    (repo / "src" / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+    (repo / "tests" / "test_app.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    return repo
+
+
+def _base_opts(ws: Path, profile: str = "code_review", max_turns: int = 8) -> dict[str, Any]:
+    """Return baseline resolved dispatch options for enrichment tests."""
+    return {
+        "max_turns": max_turns,
+        "tools": ["read_file", "grep", "list_dir"],
+        "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
+        "effective_profile": profile,
+        "workspace_root": ws,
+        "explicit_max_turns": False,
+        "timeout": 60.0,
+        "reasoning_effort": "high",
+    }
+
+
+def test_code_review_diff_complete_and_prod_complete_and_partial(tmp_path: Path) -> None:
+    """Verify 3-tier suggested_max_turns (5, 6, None) and merge-base diff without reverse hunks."""
+    repo = _init_repo(tmp_path)
+    _git(repo, "checkout", "-b", "feat/x")
+    (repo / "src" / "app.py").write_text("def run():\n    return 42\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-m", "feat change")
+    _git(repo, "checkout", "main")
+    (repo / "src" / "main_only.py").write_text("MAIN_ONLY = True\n", encoding="utf-8")
+    _git(repo, "add", "src/main_only.py")
+    _git(repo, "commit", "-m", "main advance")
+    _git(repo, "checkout", "feat/x")
+
+    prompt = repo / "prompt.md"
+    prompt.write_text("---\nrequest_id: r1\n---\n\nReview changes.\n", encoding="utf-8")
+    out, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        prompt.read_text(encoding="utf-8"), prompt, _base_opts(repo)
+    )
+    assert (sug, mode) == (5, "diff_complete")
+    assert "return 42" in out
+    assert "MAIN_ONLY" not in out
+
+    # Add large test file so prod stays complete while non-prod is omitted -> Tier 2 (6)
+    (repo / "tests" / "test_big.py").write_text(
+        ("x = '" + "a" * 100 + "'\n") * 400, encoding="utf-8"
+    )
+    out2, sug2, mode2 = ctx_mod.enrich_prompt_with_workspace_context(
+        prompt.read_text(encoding="utf-8"), prompt, _base_opts(repo)
+    )
+    assert (sug2, mode2) == (6, "diff_prod_complete")
+    assert "tests/test_big.py" in out2
+    assert "[OMITTED FROM INLINE DIFF" in out2
+
+    # Add huge prod file -> Tier 3 (None)
+    (repo / "src" / "huge.py").write_text(("y = '" + "b" * 100 + "'\n") * 400, encoding="utf-8")
+    _, sug3, mode3 = ctx_mod.enrich_prompt_with_workspace_context(
+        prompt.read_text(encoding="utf-8"), prompt, _base_opts(repo)
+    )
+    assert (sug3, mode3) == (None, "diff_partial")
+
+
+def test_secret_denied_path_never_inlined_or_nudged(tmp_path: Path) -> None:
+    """Case-folded secret paths are withheld from diff and [OMITTED...], forcing Tier 3."""
+    repo = _init_repo(tmp_path)
+    env_dummy = "".join(("sk", "-", "proj-", "1234567890", "abcdef"))
+    src_dummy = "".join(("sk", "-", "1234567890", "1234567890", "1234"))
+    (repo / ".ENV").write_text(
+        "=".join((f"OPENAI_API_{'KEY'}", env_dummy)) + "\n", encoding="utf-8"
+    )
+    (repo / "id_ed25519").write_text("PRIVATE KEY\n", encoding="utf-8")
+    (repo / "cert.p12").write_bytes(b"\x00\x01binary")
+    (repo / "src" / "secret_scanner.py").write_text(f"API_KEY = '{src_dummy}'\n", encoding="utf-8")
+    prompt = repo / "prompt.md"
+    raw = "---\nrequest_id: r2\n---\n\nReview.\n"
+    prompt.write_text(raw, encoding="utf-8")
+
+    rendered, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo)
+    )
+    assert (sug, mode) == (None, "diff_partial")
+    for denied_item in (".ENV", "id_ed25519", "cert.p12", env_dummy):
+        assert denied_item not in rendered
+    assert "src/secret_scanner.py" in rendered
+    assert src_dummy not in rendered
+
+
+def test_merge_base_missing_or_unborn_head_or_maskara_error_noops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mode A returns exact 3-tuple no-op on unborn HEAD, missing merge-base, or Maskara failure."""
+    # Unborn HEAD
+    unborn = tmp_path / "unborn"
+    unborn.mkdir()
+    _git(unborn, "init", "-b", "main")
+    (unborn / "a.py").write_text("x = 1\n", encoding="utf-8")
+    prompt = unborn / "p.md"
+    raw = "Review please."
+    assert ctx_mod.enrich_prompt_with_workspace_context(raw, prompt, _base_opts(unborn)) == (
+        raw,
+        None,
+        None,
+    )
+
+    # Missing merge-base (unrelated history / failure) -> NO HEAD fallback
+    repo = _init_repo(tmp_path)
+    (repo / "src" / "app.py").write_text("def run():\n    return 99\n", encoding="utf-8")
+    orig_git = ctx_mod._run_git_ro
+
+    def _no_mb(root: Path, args: tuple[str, ...]) -> str | None:
+        if "merge-base" in args:
+            return None
+        return orig_git(root, args)
+
+    monkeypatch.setattr(ctx_mod, "_run_git_ro", _no_mb)
+    assert ctx_mod.enrich_prompt_with_workspace_context(raw, repo / "p.md", _base_opts(repo)) == (
+        raw,
+        None,
+        None,
+    )
+
+    # target_ref == "HEAD" (detached/orphan without main/origin) -> no-op (COND-HEAD-BASE-TIER)
+    monkeypatch.setattr(ctx_mod, "_run_git_ro", orig_git)
+    monkeypatch.setattr(ctx_mod, "resolve_git_base_ref", lambda _root: "HEAD")
+    assert ctx_mod.enrich_prompt_with_workspace_context(raw, repo / "p.md", _base_opts(repo)) == (
+        raw,
+        None,
+        None,
+    )
+    monkeypatch.undo()
+
+    # Maskara failure -> fail-closed no-op
+    monkeypatch.setattr(ctx_mod, "_run_git_ro", orig_git)
+    monkeypatch.setattr(
+        ctx_mod, "_load_maskara_redactor", lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
+    assert ctx_mod.enrich_prompt_with_workspace_context(raw, repo / "p.md", _base_opts(repo)) == (
+        raw,
+        None,
+        None,
+    )
+
+
+def test_quoted_rename_delete_and_binary_diff_splitting(tmp_path: Path) -> None:
+    """Verify patch splitter handles quoted paths, renames, deletions, and binary patches."""
+    repo = _init_repo(tmp_path)
+    diff_text = "\n".join(
+        [
+            'diff --git "a/src/a file.py" "b/src/a file.py"',
+            "--- a/src/a file.py",
+            "+++ b/src/a file.py",
+            "@@ -1 +1 @@",
+            "-x = 1",
+            "+x = 2",
+            "diff --git a/src/old.py b/src/new.py",
+            "similarity index 90%",
+            "rename from src/old.py",
+            "rename to src/new.py",
+            "diff --git a/src/gone.py b/src/gone.py",
+            "deleted file mode 100644",
+            "--- a/src/gone.py",
+            "+++ /dev/null",
+            "@@ -1 +0,0 @@",
+            "-old = 1",
+            "diff --git a/src/blob.dat b/src/blob.dat",
+            "Binary files a/src/blob.dat and b/src/blob.dat differ",
+        ]
+    )
+    prod, non_prod, _, _, withheld = ctx_mod._collect_diff_entries(repo, diff_text, "")
+    prod_paths = [p for p, _ in prod]
+    assert "src/a file.py" in prod_paths
+    assert "src/new.py" in prod_paths
+    assert "src/gone.py" in prod_paths
+    assert "src/blob.dat" not in prod_paths
+    assert not non_prod
+    assert withheld == 1
+
+
+def test_anchor_excerpts_all_formats_and_clamp_sets_partial(tmp_path: Path) -> None:
+    """Verify :10, :L10, #L10 anchor extraction and >40-line clamp keeping audit_plan at 9."""
+    repo = _init_repo(tmp_path)
+    for idx in range(1, 4):
+        (repo / "src" / f"m{idx}.py").write_text(
+            "\n".join(f"line_{n} = {n}" for n in range(1, 80)), encoding="utf-8"
+        )
+    raw = "Inspect src/m1.py:15, src/m2.py:L20, and src/m3.py#L25."
+    rendered, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, repo / "p.md", _base_opts(repo, profile="audit_plan", max_turns=9)
+    )
+    assert (sug, mode) == (7, "anchors_complete")
+    assert "[AUTO-INJECTED ANCHOR EXCERPTS]" in rendered
+    assert "15: line_15 = 15" in rendered
+    assert "20: line_20 = 20" in rendered
+    assert "25: line_25 = 25" in rendered
+
+    # Explicit range > 40 lines clamps and increments omitted_anchors -> keeps max_turns unchanged
+    raw_big = "Inspect src/m1.py:1-60, src/m2.py:L20, and src/m3.py#L25."
+    _, sug2, mode2 = ctx_mod.enrich_prompt_with_workspace_context(
+        raw_big, repo / "p.md", _base_opts(repo, profile="audit_plan", max_turns=9)
+    )
+    assert (sug2, mode2) == (None, "anchors_partial")
+
+
+def test_explicit_max_turns_setter_dedup_key_and_dry_run_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify explicit_max_turns, kill-switch in dedup key, and --dry-run post-enrichment turns."""
+    repo = _init_repo(tmp_path)
+    (repo / "src" / "app.py").write_text("def run():\n    return 7\n", encoding="utf-8")
+    spec = peer_mod.PROFILE_SPECS["code_review"]
+    opts_auto = _resolve_grok_profile_options(
+        spec, None, None, None, False, None, None, effective_profile="code_review"
+    )
+    opts_exp = _resolve_grok_profile_options(
+        spec, None, 8, None, False, None, None, effective_profile="code_review"
+    )
+    assert opts_auto["explicit_max_turns"] is False
+    assert opts_exp["explicit_max_turns"] is True
+
+    # Kill-switch toggles build_dispatch_dedup_key
+    target = repo / "out.md"
+    monkeypatch.setenv("CCBA_PEER_AUTO_CONTEXT", "1")
+    k_on = build_dispatch_dedup_key(
+        target, "r1", "sha", "code_review", None, None, None, False, False, "ws"
+    )
+    monkeypatch.setenv("CCBA_PEER_AUTO_CONTEXT", "0")
+    k_off = build_dispatch_dedup_key(
+        target, "r1", "sha", "code_review", None, None, None, False, False, "ws"
+    )
+    assert k_on != k_off
+
+    # Dry-run shows Max Turns: 5 when auto-context is enabled
+    monkeypatch.setenv("CCBA_PEER_AUTO_CONTEXT", "1")
+    pe = repo / ".md" / "peer_exchange"
+    pe.mkdir(parents=True)
+    prompt = pe / "prompt_cr.md"
+    prompt.write_text(
+        "---\nrequest_id: r-dry\nprofile: code_review\noutput_path: .md/peer_exchange/out.md\n---\n\nCheck.\n",
+        encoding="utf-8",
+    )
+    rc = run_peer_dispatch_cli(
+        ["--prompt-file", str(prompt), "--root", str(repo), "--model", "grok-4.7", "--dry-run"]
+    )
+    assert rc == 0
+    captured = capsys.readouterr().out
+    assert "[DRY-RUN] Max Turns: 5" in captured
+
+
+def test_execute_candidate_once_catches_prepare_error_for_failover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_execute_candidate_once returns False and records error instead of aborting failover."""
+    prompt = tmp_path / "p.md"
+    prompt.write_text("Body", encoding="utf-8")
+    monkeypatch.setattr(
+        peer_mod,
+        "prepare_effective_prompt_file",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    diag: dict[str, Any] = {}
+    ok = peer_mod._execute_candidate_once(
+        prompt,
+        tmp_path / "out.md",
+        "grok-4.7",
+        _base_opts(tmp_path),
+        False,
+        "sid-x",
+        diag_out=diag,
+        is_fallback=False,
+        cwd=tmp_path,
+    )
+    assert ok is False
+    assert "OSError" in diag.get("error", "")
+
+
+def test_diff_first_guidance_and_anti_duplicate_read_global() -> None:
+    """Anti-duplicate-read is global while Verbatim/Concise stay local-only."""
+    cloud = inject_turn_budget_guidance(
+        "Body",
+        5,
+        tools_enabled=True,
+        profile="code_review",
+        is_local=False,
+        inline_context_mode="diff_complete",
+    )
+    assert "Anti-duplicate-read" in cloud
+    assert "Diff-First / Excerpt-First Verification" in cloud
+    assert "Verbatim Evidence Lock" not in cloud
+    assert "Concise Output" not in cloud
+
+
+@settings(derandomize=True, max_examples=50, deadline=None)
+@given(
+    prod_sizes=st.lists(st.integers(min_value=100, max_value=8_000), min_size=1, max_size=6),
+    test_sizes=st.lists(st.integers(min_value=100, max_value=8_000), min_size=0, max_size=6),
+)
+def test_pbt_tiered_diff_budget_prioritizes_prod(
+    prod_sizes: list[int], test_sizes: list[int]
+) -> None:
+    """PBT: Prod patches are always packed before non-prod patches within 24 KB."""
+    prod = [
+        (f"src/p{i}.py", f"diff --git a/src/p{i}.py b/src/p{i}.py\n" + "+" * sz)
+        for i, sz in enumerate(prod_sizes)
+    ]
+    tests = [
+        (f"tests/test_{i}.py", f"diff --git a/tests/test_{i}.py b/tests/test_{i}.py\n" + "+" * sz)
+        for i, sz in enumerate(test_sizes)
+    ]
+    block, om_prod, om_non_prod = ctx_mod._pack_tiered_diff_block(
+        prod, tests, [], [], ctx_mod.DEFAULT_DIFF_BUDGET_BYTES
+    )
+    assert len(block.encode("utf-8")) <= ctx_mod.DEFAULT_DIFF_BUDGET_BYTES
+    if om_prod:
+        # Whenever any prod patch is omitted, NO test patch body may be inlined.
+        for rel, _ in tests:
+            assert f"diff --git a/{rel} " not in block
+    assert set(om_prod).isdisjoint(om_non_prod)
+
+
+def test_symlink_to_secret_is_never_read_or_inlined(tmp_path: Path) -> None:
+    """In-repo symlink with benign name pointing to .env is refused in both modes."""
+    repo = _init_repo(tmp_path)
+    symlink_dummy = "".join(("sk", "-", "symlink-", "testval-", "123456"))
+    (repo / ".env").write_text("=".join((f"API_{'KEY'}", symlink_dummy)) + "\n", encoding="utf-8")
+    link = repo / "src" / "benign.py"
+    try:
+        link.symlink_to(repo / ".env")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    prompt = repo / "p.md"
+    raw = "Inspect src/benign.py:1."
+    cr_out, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo, profile="code_review")
+    )
+    assert symlink_dummy not in cr_out
+    assert (sug, mode) == (None, None)
+    ap_out, ap_sug, ap_mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo, profile="audit_plan", max_turns=9)
+    )
+    assert symlink_dummy not in ap_out
+    assert (ap_sug, ap_mode) == (None, None)
+
+
+def test_dedup_workspace_digest_tracks_moved_merge_base(tmp_path: Path) -> None:
+    """Moving branch base ref changes _resolve_workspace_state_digest inside TTL window."""
+    from ccba_harness._peer_dedup import _resolve_workspace_state_digest
+
+    repo = _init_repo(tmp_path)
+    _git(repo, "checkout", "-b", "feat/base-move")
+    (repo / "src" / "app.py").write_text("def run():\n    return 5\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-m", "feat")
+    d1 = _resolve_workspace_state_digest(repo)
+    _git(repo, "checkout", "main")
+    (repo / "src" / "base_extra.py").write_text("X = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/base_extra.py")
+    _git(repo, "commit", "-m", "advance main")
+    _git(repo, "checkout", "feat/base-move")
+    _git(repo, "rebase", "main")
+    d2 = _resolve_workspace_state_digest(repo)
+    assert d1 and d2 and d1 != d2
+
+
+@settings(derandomize=True, max_examples=30, deadline=None)
+@given(
+    raw_len=st.integers(min_value=100, max_value=39_500),
+    redacted_item_count=st.integers(min_value=0, max_value=8),
+)
+def test_pbt_local_prompt_never_exceeds_40960_after_maskara(
+    tmp_path_factory: pytest.TempPathFactory, raw_len: int, redacted_item_count: int
+) -> None:
+    """PBT: is_local=True rendered prompt stays <= 40,960 B even when Maskara expands text."""
+    base = tmp_path_factory.mktemp("pbt_local")
+    repo = _init_repo(base)
+    dummy_val = "".join(("sk", "-", "1234567890", "1234567890", "1234567890"))
+    items = "\n".join(f"ITEM_{i} = '{dummy_val}'" for i in range(redacted_item_count))
+    (repo / "src" / "app.py").write_text(f"x = 1\n{items}\n" + "a = 1\n" * 400, encoding="utf-8")
+    raw = "R" * raw_len
+    prompt = repo / "p.md"
+    prompt.write_text(raw, encoding="utf-8")
+    opts = _base_opts(repo, profile="code_review", max_turns=4)
+    rendered = ctx_mod.render_prompt_with_context_and_budget(raw, prompt, opts, is_local=True)
+    plain_trailer = inject_turn_budget_guidance(
+        raw, 4, tools_enabled=True, profile="code_review", is_local=True
+    )
+    if len(plain_trailer.encode("utf-8")) <= DEFAULT_LOCAL_PROMPT_MAX_BYTES:
+        assert len(rendered.encode("utf-8")) <= DEFAULT_LOCAL_PROMPT_MAX_BYTES
+    else:
+        assert opts["inline_context_mode"] is None

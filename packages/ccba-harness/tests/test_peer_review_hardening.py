@@ -1142,8 +1142,9 @@ def test_local_peer_anti_duplicate_and_verbatim_guidance(
     cloud_txt = inject_turn_budget_guidance(
         "Audit body", 9, tools_enabled=True, profile="audit_plan"
     )
-    assert "Anti-duplicate-read" not in cloud_txt
+    assert "Anti-duplicate-read" in cloud_txt
     assert "Verbatim Evidence Lock" not in cloud_txt
+    assert "Concise Output" not in cloud_txt
 
     assert "Verbatim Evidence Lock" in SYNTHESIS_FALLBACK_PROMPT
     assert "unverified" in SYNTHESIS_FALLBACK_PROMPT

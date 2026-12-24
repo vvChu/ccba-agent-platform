@@ -113,7 +113,17 @@ def _resolve_workspace_state_digest(workspace_root: Path | None) -> str | None:
         return None
     if (untracked_digest := _hash_untracked_files(root, untracked_z)) is None:
         return None
-    payload = "\x00".join((head.strip(), status_out, diff_out, untracked_digest))
+    from ._door_evidence import resolve_git_base_ref
+
+    base_ref = "" if head.startswith("UNBORN:") else (resolve_git_base_ref(root) or "")
+    base_sha = (
+        ""
+        if (not base_ref or base_ref == "HEAD")
+        else (
+            _run_git_ro(root, ("--no-optional-locks", "merge-base", base_ref, "HEAD")) or ""
+        ).strip()
+    )
+    payload = "\x00".join((head.strip(), base_sha, status_out, diff_out, untracked_digest))
     return hashlib.sha256(payload.encode("utf-8", errors="replace")).hexdigest()
 
 
@@ -128,8 +138,14 @@ def build_dispatch_dedup_key(
     no_tools: bool,
     worktree: bool,
     workspace_state_digest: str = "",
+    auto_context_enabled: bool | None = None,
 ) -> str:
     """Build deterministic SHA-256 key identifying an identical peer dispatch request."""
+    from ._peer_prompt_context import is_auto_context_enabled
+
+    eff_auto = (
+        is_auto_context_enabled() if auto_context_enabled is None else bool(auto_context_enabled)
+    )
     parts = [
         str(target_out.resolve()),
         request_id,
@@ -141,6 +157,7 @@ def build_dispatch_dedup_key(
         bool(no_tools),
         bool(worktree),
         workspace_state_digest,
+        eff_auto,
     ]
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 

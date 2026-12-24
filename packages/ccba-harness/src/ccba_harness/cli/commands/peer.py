@@ -266,14 +266,17 @@ def _print_dispatch_dry_run(
         models, content, bool(args.model), eff_res, cwd=workspace_root, profile=eff_prof
     )
     model = effective[0] if effective else models[0]
+    from ccba_harness._peer_prompt_context import preview_dry_run_opts
+
+    p_opts = preview_dry_run_opts(opts, prompt_path, content or "", model, workspace_root)
     cmd = _peer.build_grok_cmd(
-        prompt_path, model, worktree=args.worktree, **strip_internal_grok_opts(opts)
+        prompt_path, model, worktree=args.worktree, **strip_internal_grok_opts(p_opts)
     )
     out_arg = getattr(args, "output_file", None)
     out_name = Path(envelope.output_path).name if envelope and envelope.output_path else "stdout"
     out_p = output_path or (Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name))
     return _emit_dispatch_dry_run_lines(
-        active_profile, model, models, flines, opts["max_turns"], out_p, workspace_root, cmd
+        active_profile, model, models, flines, p_opts["max_turns"], out_p, workspace_root, cmd
     )
 
 
