@@ -1,3 +1,20 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vertical Slice PBT 3 Tầng Kiểu Bombadil trên `FileMutexLock` (`PR #1156`, Ticket 1)
+## `test(ccba-harness)`: Lát Cắt Dọc Kiểm Thử Đặc Tính 3 Tầng Chứng Thực Red & Khóa `LockedRegressionCase` (`<= 200 LOC`, `0` Sửa Mã Sản Xuất)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-24`):**
+> - [#1156](https://github.com/vvChu/ccba-agent-platform/pull/1156) (`8c47c9cc`, `--squash` từ `58056813`, `1` file, `+199 / -0`, `PAVED_ROAD` test-only, `0` sửa mã sản xuất; branch `test/bombadil-mutex-pbt-slice-t1` & worktree `.worktrees/test-mutex-pbt-slice-t1` đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081` (tái sử dụng nguyên bản `FileMutexLock` + `TraceRegressionHarness`, `0` thay đổi trên `_mutex.py`, `trace_regression.py`, `door_policy.py`, `verifier.py`); `door-triage` (`PAVED_ROAD`, `exceeded_loc_budget: false`, `post_impl_review_required: false`); `audit_pr_comments.py --pr 1156` exit `0` (`0` bình luận chưa xử lý).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1156` MERGED (`8c47c9cc`), `pytest test_mutex_pbt_pipeline.py test_mutex_hybrid.py test_trace_regression.py -v` (`34 passed in 1.44s`; PBT slice `0.27s < 0.5s` SLA; `python -O` PASS), `test_speed_guard.py --strict` (`PASS`), `mypy` (`0` issues), `verify-patch --preset ci` (`8/8 PASS`), `sanitize_review_diff.py --check` (`PASS`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages PASS `--all --stress`: `root-tests` `751 passed, 1 skipped, 10 deselected`), Cổng 0.3 `PASS` (`100% Hermetic`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`).**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Lát cắt dọc PBT 3 tầng (Ticket 1)** | [`test_mutex_pbt_pipeline.py`](../../../packages/ccba-harness/tests/test_mutex_pbt_pipeline.py) | `199` dòng (`173` LOC, mọi hàm $\le 39$ dòng, adapter `_to_failure_bundle` `15` dòng $< 25$): Generator hạt giống cố định (5 ops, in-process trên `tmp_path`, OS lock thật + fake clock/sleep/PID), Behavioral Oracle `INV-1..3` (`swallowed_timeout_error`, `premature_reentrant_unlock`, `unheld_release_clobber`, né bẫy `COND-04`), Greedy Delta-Shrinker rút gọn về `2`/`3`/`2` bước ($\le 3$), khóa `LockedRegressionCase` qua `TraceRegressionHarness` (Maskara + `COND-03/04/05` dedup) và xác thực Red (`passed=False`) trên [`_mutex.py`](../../../packages/ccba-harness/src/ccba_harness/_mutex.py) kèm đối chứng Green (`passed=True`, `100.0`, `30` seeds fuzz `0` vi phạm) trên `_CleanMutexStub`. |
+| **Tiến độ Tickets** | `.md/knowledge/issues/bombadil-mutex-pbt-slice/tickets.md` | Ticket 1 đánh dấu `[x]` hoàn thành (`PR #1156`, `8c47c9cc`); Ticket 2 (vá 3 bất biến `INV-1..3` trong `_mutex.py` & chuyển regression cases sang Green) đã mở khóa ở Frontier. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Peer Auto-Diff (`24 KB`) & Auto-Anchor Excerpts (`12 KB`) (`PR #1149`)
 ## `feat(ccba-harness)`: Tự Động Nhúng Merge-Base Diff Phân Tầng & Anchor Excerpts Giảm Chi Phí / Auto-Synthesis Peer Review
 
