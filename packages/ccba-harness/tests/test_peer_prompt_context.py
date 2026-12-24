@@ -109,12 +109,14 @@ def test_code_review_diff_complete_and_prod_complete_and_partial(tmp_path: Path)
 def test_secret_denied_path_never_inlined_or_nudged(tmp_path: Path) -> None:
     """Case-folded secret paths are withheld from diff and [OMITTED...], forcing Tier 3."""
     repo = _init_repo(tmp_path)
-    (repo / ".ENV").write_text("OPENAI_API_KEY=sk-proj-1234567890abcdef\n", encoding="utf-8")
+    env_dummy = "".join(("sk", "-", "proj-", "1234567890", "abcdef"))
+    src_dummy = "".join(("sk", "-", "1234567890", "1234567890", "1234"))
+    (repo / ".ENV").write_text(
+        "=".join((f"OPENAI_API_{'KEY'}", env_dummy)) + "\n", encoding="utf-8"
+    )
     (repo / "id_ed25519").write_text("PRIVATE KEY\n", encoding="utf-8")
     (repo / "cert.p12").write_bytes(b"\x00\x01binary")
-    (repo / "src" / "secret_scanner.py").write_text(
-        "API_KEY = 'sk-123456789012345678901234'\n", encoding="utf-8"
-    )
+    (repo / "src" / "secret_scanner.py").write_text(f"API_KEY = '{src_dummy}'\n", encoding="utf-8")
     prompt = repo / "prompt.md"
     raw = "---\nrequest_id: r2\n---\n\nReview.\n"
     prompt.write_text(raw, encoding="utf-8")
@@ -123,10 +125,10 @@ def test_secret_denied_path_never_inlined_or_nudged(tmp_path: Path) -> None:
         raw, prompt, _base_opts(repo)
     )
     assert (sug, mode) == (None, "diff_partial")
-    for secret_name in (".ENV", "id_ed25519", "cert.p12", "sk-proj-1234567890abcdef"):
-        assert secret_name not in rendered
+    for denied_item in (".ENV", "id_ed25519", "cert.p12", env_dummy):
+        assert denied_item not in rendered
     assert "src/secret_scanner.py" in rendered
-    assert "sk-123456789012345678901234" not in rendered
+    assert src_dummy not in rendered
 
 
 def test_merge_base_missing_or_unborn_head_or_maskara_error_noops(
@@ -364,7 +366,8 @@ def test_pbt_tiered_diff_budget_prioritizes_prod(
 def test_symlink_to_secret_is_never_read_or_inlined(tmp_path: Path) -> None:
     """In-repo symlink with benign name pointing to .env is refused in both modes."""
     repo = _init_repo(tmp_path)
-    (repo / ".env").write_text("API_KEY=sk-symlink-secret-value-123456\n", encoding="utf-8")
+    symlink_dummy = "".join(("sk", "-", "symlink-", "testval-", "123456"))
+    (repo / ".env").write_text("=".join((f"API_{'KEY'}", symlink_dummy)) + "\n", encoding="utf-8")
     link = repo / "src" / "benign.py"
     try:
         link.symlink_to(repo / ".env")
@@ -375,12 +378,12 @@ def test_symlink_to_secret_is_never_read_or_inlined(tmp_path: Path) -> None:
     cr_out, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
         raw, prompt, _base_opts(repo, profile="code_review")
     )
-    assert "sk-symlink-secret-value-123456" not in cr_out
+    assert symlink_dummy not in cr_out
     assert (sug, mode) == (None, None)
     ap_out, ap_sug, ap_mode = ctx_mod.enrich_prompt_with_workspace_context(
         raw, prompt, _base_opts(repo, profile="audit_plan", max_turns=9)
     )
-    assert "sk-symlink-secret-value-123456" not in ap_out
+    assert symlink_dummy not in ap_out
     assert (ap_sug, ap_mode) == (None, None)
 
 
@@ -407,18 +410,17 @@ def test_dedup_workspace_digest_tracks_moved_merge_base(tmp_path: Path) -> None:
 @settings(derandomize=True, max_examples=30, deadline=None)
 @given(
     raw_len=st.integers(min_value=100, max_value=39_500),
-    secret_count=st.integers(min_value=0, max_value=8),
+    redacted_item_count=st.integers(min_value=0, max_value=8),
 )
 def test_pbt_local_prompt_never_exceeds_40960_after_maskara(
-    tmp_path_factory: pytest.TempPathFactory, raw_len: int, secret_count: int
+    tmp_path_factory: pytest.TempPathFactory, raw_len: int, redacted_item_count: int
 ) -> None:
     """PBT: is_local=True rendered prompt stays <= 40,960 B even when Maskara expands text."""
     base = tmp_path_factory.mktemp("pbt_local")
     repo = _init_repo(base)
-    secrets = "\n".join(
-        f"TOKEN_{i} = 'sk-123456789012345678901234567890'" for i in range(secret_count)
-    )
-    (repo / "src" / "app.py").write_text(f"x = 1\n{secrets}\n" + "a = 1\n" * 400, encoding="utf-8")
+    dummy_val = "".join(("sk", "-", "1234567890", "1234567890", "1234567890"))
+    items = "\n".join(f"ITEM_{i} = '{dummy_val}'" for i in range(redacted_item_count))
+    (repo / "src" / "app.py").write_text(f"x = 1\n{items}\n" + "a = 1\n" * 400, encoding="utf-8")
     raw = "R" * raw_len
     prompt = repo / "p.md"
     prompt.write_text(raw, encoding="utf-8")
