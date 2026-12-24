@@ -91,7 +91,7 @@
    ```
 3. **Chống đua đồng thời (Post-Claim Verification):** Đọc lại `gh issue view <id> --json comments`; nếu có Claim Notice của peer khác đăng trước, bắt buộc nhượng bộ qua REST (`gh api "repos/<owner>/<repo>/issues/<id>/labels/in-progress" -X DELETE`).
 4. **Takeover Stale Claims (> 24h không có commit mới):** Hỏi xác nhận người dùng khi chạy tương tác, hoặc tự động bỏ qua khi chạy ngầm (headless/daemon).
-5. **Đóng Issue khi hoàn tất:** Sau khi squash-merge PR vào `main`, đăng comment nghiệm thu kèm PR/Commit SHA và đóng issue (`gh issue close <id> --reason "completed"`).
+5. **Đóng Issue khi hoàn tất:** Sau khi squash-merge PR vào `main`, ghi comment nghiệm thu kèm PR/Commit SHA bằng quoted heredoc `<<'EOF'` vào tệp tạm rồi đăng qua `-F` (`gh issue comment <id> -F .md/scratch/close_<id>.md`, cấm `--body "..."`) và đóng issue (`gh issue close <id> --reason "completed"`).
 
 ### B. Khóa Tranh Chấp Cho Pull Requests (PR Claim Locking & Lease Push — TTL 4h)
 1. **Khóa PR & Đăng Notice (TTL = 4h):** Thực hiện gán assignee (dùng `<login>` từ `gh api user --jq .login`, không dùng `@me`) và nhãn `in-progress` qua REST theo §12.2, rồi đăng block `<!-- CCBA_PR_CLAIM_LOCK ... ttl_hours: 4 -->` qua `-F`. Khi dừng phiên sớm, đăng `<!-- CCBA_PR_CLAIM_RELEASE -->` và gỡ assignee qua REST `DELETE .../issues/<id>/assignees -f "assignees[]=<login>"`.

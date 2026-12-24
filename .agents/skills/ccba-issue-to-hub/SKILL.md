@@ -15,7 +15,7 @@ disable-model-invocation: true
 command: /ccba-issue-to-hub
 user-invocable: true
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -105,7 +105,10 @@ Agent trình bày bản thảo cho người dùng xem và xác nhận trước k
 Thực thi tạo Issue thông qua GitHub CLI:
 
 ```bash
-gh issue create --repo vvChu/ccba-agent-platform --title "[Tiêu đề]" --body "[Nội dung RFC]"
+cat <<'EOF' > .md/scratch/issue_rfc.md
+[Nội dung RFC]
+EOF
+gh issue create --repo vvChu/ccba-agent-platform --title "[Tiêu đề]" -F .md/scratch/issue_rfc.md
 ```
 
 *Trường hợp không có kết nối `gh` CLI hoặc thiếu token:*
