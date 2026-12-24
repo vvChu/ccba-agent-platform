@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-24] [update] | Chuẩn Hóa Living Docs & Ghi Biên Bản `/ccba-grilling` (`PR-A` — `docs/living-docs-sync`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling`)
+- **Affected Files**: [decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md](decisions/2026-12-24_living_docs_anti_drift_grilling_resolution.md), [index.md](index.md), [log.md](log.md), `README.md`, `PLATFORM.md`, `CONTRIBUTING.md`, `scripts/README.md`, `packages/*/README.md`, `docs/sop/*`, `docs/governance/*`, `docs/references/llm-api-guide.md`, `docs/playbooks/server_spark_agent_instructions.md`, `.md/peer_exchange/*`
+- **Summary**: Hoàn tất `Q1`–`Q6` (`APPROVE_PLAN` `9bc7d5f0`), dọn 3 snapshot cũ ở root (`audit_report.md`, `walkthrough.md`, `PROJECT.md`), tinh gọn `PLATFORM.md` trỏ SSOT, chuẩn hóa 7 package READMEs (3 mới + 4 cập nhật), gỡ slash command/ref chết, dọn `D:\GitHubProjects\...` và ghi nhận PR `#1149` (`CCBA_PEER_AUTO_CONTEXT`) tại `PEER_HANDSHAKE.md`.
+
 ## [2026-12-24] [synthesize] | Session Retrospective — Peer Auto-Diff & Auto-Anchor Excerpts (`PR #1149` & `PR #1150`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

@@ -47,8 +47,8 @@ Tạo thư mục `.md` và sao chép tệp cấu hình mẫu từ Hub:
 ```powershell
 New-Item -ItemType Directory -Path "$PROJECT_DIR\.md" -Force
 
-# Sao chép template từ Hub sang Spoke
-Copy-Item "D:\GitHubProjects\ccba-agent-platform\templates\workspace_context.delivery.yaml" `
+# Sao chép template từ Hub sang Spoke (ưu tiên biến môi trường CCBA_HUB_PATH)
+Copy-Item "$env:CCBA_HUB_PATH\templates\workspace_context.delivery.yaml" `
           -Destination "$PROJECT_DIR\.md\workspace_context.yaml"
 ```
 
@@ -61,13 +61,13 @@ Chỉnh sửa tệp `.md\workspace_context.yaml` để cập nhật thông tin t
 
 ---
 
-### 🔄 BƯỚC 3: ĐỒNG BỘ KỸ NĂNG & WORKFLOWS TỪ HUB
+### 🔄 BƯỚC 3: ĐỒNG BỘ KỸ NĂNG TỪ HUB
 
-Tại thư mục Hub, thực thi lệnh `adopt_spoke.py` để tự động sao chép các kỹ năng và workflows tương ứng với bundle của dự án:
+Tại thư mục Hub, thực thi lệnh `adopt_spoke.py` để tự động sao chép các kỹ năng tương ứng với bundle của dự án:
 
 ```powershell
-# Đứng tại thư mục Hub ccba-agent-platform
-cd D:\GitHubProjects\ccba-agent-platform
+# Đứng tại thư mục Hub (thiết lập biến môi trường CCBA_HUB_PATH trước)
+cd $env:CCBA_HUB_PATH
 
 # Kích hoạt đồng bộ xuôi vào Spoke dự án
 python scripts/adopt_spoke.py `
@@ -80,7 +80,7 @@ python scripts/adopt_spoke.py `
 Lệnh này sẽ tự động:
 1. Đọc tệp `.md/workspace_context.yaml`.
 2. Khởi tạo cấu trúc `.agents/skills/` trong Spoke dự án.
-3. Đồng bộ các kỹ năng thẩm tra chuyên dụng (`ccba-pccc-cdt-tuthamdinh`, `ccba-ai-qc-pccc-audit`, `ccba-completion-checklist`).
+3. Đồng bộ các kỹ năng thẩm tra chuyên dụng (`ccba-ai-qc-pccc-audit`, `ccba-completion-checklist`).
 4. Cài đặt các hook bảo vệ và rào chắn an toàn dữ liệu.
 
 ---
@@ -92,33 +92,27 @@ Tạo tệp `.env` tại thư mục gốc của Spoke dự án:
 ```env
 AI_GATEWAY_URL=http://<AI_GATEWAY_HOST>:8090/v1
 AI_GATEWAY_KEY=<YOUR_AI_GATEWAY_KEY>
-AI_MODEL=gemini-3.7-flash
+# Chọn model theo ModelArchetype của ccba-ai (không ghi cứng model cũ)
+AI_MODEL=qwen-local-primary
 ```
 
 > [!NOTE]
-> Khóa `AI_GATEWAY_KEY` thuộc Tier 2 (Project Delivery) được cấp phát tự động theo mã dự án và có quyền gọi các mô hình Deep Reasoning & Multimodal Vision Quad-view.
+> Khóa `AI_GATEWAY_KEY` thuộc Tier 2 (Project Delivery) được cấp phát tự động theo mã dự án và có quyền gọi các mô hình Deep Reasoning & Multimodal Vision Quad-view qua `ccba_ai.routing.choose_model()`.
 
 ---
 
-## 3. Vận Hành & Thực Thi AI Workflows Trong Dự Án
+## 3. Vận Hành & Thực Thi AI Skills Trong Dự Án
 
 Sau khi hoàn tất khởi tạo, Kỹ sư mở thư mục dự án trong Antigravity IDE hoặc Visual Studio Code và có thể thực thi ngay các lệnh:
 
 ### 1. Thẩm Tra Chất Lượng Bản Vẽ PCCC (Quad-view Vision)
 ```text
-/workflow_pccc_cdt_tuthamdinh
-```
-Hoặc:
-```text
 /ccba-ai-qc-pccc-audit
 ```
 *Tác dụng*: Tự động trích xuất bản vẽ CAD/PDF, chia 4 góc nhìn (Quad-view), đối chiếu với QCVN 06:2022/BXD và Sửa đổi 1:2023, xuất báo cáo thẩm tra Markdown và bảng tổng hợp lỗi.
 
-### 2. Lập Danh Mục Hồ Sơ Hoàn Thành Công Trình
-```text
-/ccba-to-questionnaire
-```
-Hoặc kích hoạt skill `completion-checklist` để lập danh mục hồ sơ nghiệm thu hoàn thành công trình theo Luật Xây dựng 2025 và Nghị định 105/2025/NĐ-CP.
+### 2. Lập Danh Mục Hồ Sơ Hoàn Thành Công Trình & Khảo Sát Yêu Cầu
+Kích hoạt `/ccba-completion-checklist` để lập danh mục hồ sơ nghiệm thu hoàn thành công trình (đối chiếu Luật PCCC & CNCH `55/2024/QH15` + NĐ `105/2025/NĐ-CP` cho phần PCCC, và Luật Xây dựng `135/2025/QH15` + NĐ `206/2026`, `207/2026`, `217/2026` cho phần xây dựng). Khi cần tạo bảng câu hỏi khảo sát bất đồng bộ, dùng `/ccba-grilling` kèm tài liệu tham chiếu `references/to-questionnaire.md`.
 
 ---
 
@@ -140,8 +134,8 @@ Khi hoàn thành một mốc tiến độ hoặc có sản phẩm cần trình d
 Khi Hub có thêm các quy trình kiểm tra hoặc tiêu chuẩn mới, PM dự án chỉ cần chạy lệnh cập nhật:
 
 ```powershell
-cd D:\GitHubProjects\ccba-agent-platform
+cd $env:CCBA_HUB_PATH
 python scripts/sync_spoke.py --spoke "D:\OneDrive - IBST BIM\00 Works\2026-04 DH Viet Nhat" --apply
 ```
 
-Lệnh cập nhật sẽ giữ nguyên toàn bộ dữ liệu dự án hiện có và chỉ ghi đè các workflows/skills của hệ thống.
+Lệnh cập nhật sẽ giữ nguyên toàn bộ dữ liệu dự án hiện có và chỉ cập nhật các kỹ năng (skills) của hệ thống.
