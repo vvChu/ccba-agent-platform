@@ -73,6 +73,38 @@ class TestArchStatsUpdater(unittest.TestCase):
 
         self.assertTrue(callable(getattr(root_shim, "main", None)))
 
+    def test_get_counts_includes_seam_card_count_when_present(self) -> None:
+        """Verify SEAM_CARD_COUNT matches cards list length when seam-contracts.yaml exists."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            (tmp_path / "seam-contracts.yaml").write_text(
+                "version: 1\ncards:\n  - id: a\n  - id: b\n",
+                encoding="utf-8",
+            )
+            counts = ArchStatsUpdater(project_root=tmp_path).get_counts()
+            self.assertEqual(counts["SEAM_CARD_COUNT"], "2")
+
+    def test_get_counts_omits_seam_card_count_when_missing(self) -> None:
+        """Verify Spokes/workspaces without seam-contracts.yaml omit SEAM_CARD_COUNT."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            counts = ArchStatsUpdater(project_root=Path(tmpdir)).get_counts()
+            self.assertNotIn("SEAM_CARD_COUNT", counts)
+
+    def test_get_counts_fails_closed_on_invalid_seam_contracts(self) -> None:
+        """Verify malformed YAML or invalid schema raises ValueError instead of swallowing."""
+        bad_payloads = [
+            "cards: [unclosed",
+            "- list-root",
+            "version: 1\nother: []\n",
+            "version: 1\ncards: not-a-list\n",
+        ]
+        for payload in bad_payloads:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                (tmp_path / "seam-contracts.yaml").write_text(payload, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    ArchStatsUpdater(project_root=tmp_path).get_counts()
+
 
 class TestRepomixPackager(unittest.TestCase):
     def setUp(self) -> None:
