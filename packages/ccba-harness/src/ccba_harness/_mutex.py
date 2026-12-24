@@ -87,6 +87,7 @@ class FileMutexLock:
         self.pid = os.getpid()
         self.is_locked = False
         self._reentrant = False
+        self._lock_depth = 0
         self._fd: int | None = None
         self._thread_lock = _get_thread_lock(self.lock_path)
         self._thread_lock_acquired = False
@@ -108,6 +109,7 @@ class FileMutexLock:
                 lock_info = _active_locks[resolved_path]
                 if lock_info["thread_id"] == current_thread_id:
                     lock_info["count"] += 1
+                    self._lock_depth += 1
                     self.is_locked = True
                     self._reentrant = True
                     return self
@@ -221,15 +223,19 @@ class FileMutexLock:
                                         )
                                     time.sleep(self.retry_interval)
                                     continue
+                    except TimeoutError:
+                        raise
                     except Exception:
                         # Malformed or unreadable metadata, proceed to overwrite
                         pass
+
+                    if fd is None:
+                        continue
 
                     # Write our process metadata safely using truncation to eliminate trailing corrupt data
                     lock_data = json.dumps({"pid": self.pid, "timestamp": time.time()}).encode(
                         "utf-8"
                     )
-                    assert fd is not None
                     os.lseek(fd, 0, os.SEEK_SET)
                     os.ftruncate(fd, 0)
                     os.write(fd, lock_data)
@@ -237,10 +243,14 @@ class FileMutexLock:
 
                     self._fd = fd
                     self.is_locked = True
+                    self._reentrant = False
+                    self._lock_depth = 1
                     with _active_locks_mutex:
                         _active_locks[resolved_path] = {
                             "thread_id": current_thread_id,
                             "count": 1,
+                            "fd": fd,
+                            "thread_lock": self._thread_lock,
                         }
                     break
 
@@ -274,18 +284,33 @@ class FileMutexLock:
 
     def release(self) -> None:
         """Release the lock if it belongs to this process and reset instance state."""
+        if not self.is_locked:
+            return
         resolved_path = self.lock_path.resolve()
+        fd_to_release: int | None = None
+        thread_lock_to_release: threading.Lock | None = None
         with _active_locks_mutex:
-            if self._reentrant and resolved_path in _active_locks:
-                lock_info = _active_locks[resolved_path]
-                lock_info["count"] -= 1
+            prev_fd = self._fd
+            prev_thread_lock_acquired = self._thread_lock_acquired
+            self._lock_depth = max(0, self._lock_depth - 1)
+            if self._lock_depth == 0:
                 self.is_locked = False
                 self._reentrant = False
-                return
-            _active_locks.pop(resolved_path, None)
+                self._fd = None
+                self._thread_lock_acquired = False
+            lock_info = _active_locks.get(resolved_path)
+            if lock_info is not None:
+                lock_info["count"] -= 1
+                if lock_info["count"] <= 0:
+                    _active_locks.pop(resolved_path, None)
+                    fd_to_release = lock_info.get("fd")
+                    thread_lock_to_release = lock_info.get("thread_lock")
+            elif self._lock_depth == 0:
+                fd_to_release = prev_fd
+                thread_lock_to_release = self._thread_lock if prev_thread_lock_acquired else None
         try:
-            if self.is_locked and self._fd is not None:
-                fd = self._fd
+            if fd_to_release is not None:
+                fd = fd_to_release
                 if sys.platform.startswith("win"):
                     import msvcrt
 
@@ -320,12 +345,8 @@ class FileMutexLock:
                     except OSError:
                         pass
         finally:
-            # Guarantee instance reusability invariant
-            self._fd = None
-            self.is_locked = False
-            if self._thread_lock_acquired:
-                self._thread_lock.release()
-                self._thread_lock_acquired = False
+            if thread_lock_to_release is not None:
+                thread_lock_to_release.release()
 
     def __enter__(self) -> FileMutexLock:
         """Acquire the lock using context manager."""
