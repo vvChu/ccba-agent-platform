@@ -15,7 +15,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-graduate-rd
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: "CCBA Hub"
 triggers:
 - graduate
@@ -111,11 +111,11 @@ Thực thi tại thư mục Hub (`$CCBA_HUB_PATH`, PowerShell: `$env:CCBA_HUB_PA
 ## 🚀 Bước 6: Mở GitHub Pull Request & Vòng Lặp Self-Healing CI Dual-Gate
 1. **Mở Pull Request qua GitHub CLI:**
    ```bash
-   # Trường hợp có liên kết Issue:
-   gh pr create --title "feat([scope]): [tên-đề-xuất]" --body "Graduate R&D implementation from Spoke. Closes #[ISSUE_ID]" --base main --head "$BRANCH_NAME"
-
-   # Trường hợp không liên kết Issue:
-   gh pr create --title "feat([scope]): [tên-đề-xuất]" --body "Graduate R&D implementation from Spoke." --base main --head "$BRANCH_NAME"
+   # Ghi nội dung PR qua quoted heredoc (tránh shell expansion/backticks theo §12.1):
+   cat <<'EOF' > .md/scratch/pr_graduate_body.md
+   Graduate R&D implementation from Spoke. Closes #[ISSUE_ID]
+   EOF
+   gh pr create --title "feat([scope]): [tên-đề-xuất]" -F .md/scratch/pr_graduate_body.md --base main --head "$BRANCH_NAME"
    ```
 2. **Vòng lặp Dừng chờ & Tự làm xanh CI (Teamwork Autonomous CI Guard):**
    - Lắng nghe trạng thái qua `gh pr checks <PR_NUMBER>`.

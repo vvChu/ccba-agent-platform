@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 from pathlib import Path
 from typing import Any
 
@@ -338,3 +339,69 @@ def test_hub_agents_md_cli_budget_scoped_to_hub_only(tmp_path: Path) -> None:
     # Hub within budget -> clean
     (hub_root / "AGENTS.md").write_text("a" * HUB_AGENTS_MAX_CHARS, encoding="utf-8")
     assert _check_hub_agents_md_budget(hub_root) == []
+
+
+_FENCED_CODE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+_UNSAFE_GH_INLINE_BODY_RE = re.compile(
+    r"\bgh\s+(?:issue|pr)\s+(?:comment|create|edit)\b[^\n]*(?:--body(?:=|\s+)|-b\s+)"
+)
+
+
+def _find_unsafe_gh_inline_body_blocks(roots: tuple[Path, ...]) -> list[str]:
+    """Scan fenced code blocks for `gh issue|pr comment|create|edit` using inline `--body`/`-b`."""
+    violations: list[str] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for md_path in sorted(root.rglob("*.md"), key=lambda p: p.as_posix()):
+            if ".skill_versions" in md_path.parts:
+                continue
+            text = md_path.read_text(encoding="utf-8")
+            for match in _FENCED_CODE_BLOCK_RE.finditer(text):
+                start_line = text[: match.start()].count("\n") + 2
+                for offset, line in enumerate(match.group(1).splitlines()):
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        continue
+                    if _UNSAFE_GH_INLINE_BODY_RE.search(stripped):
+                        violations.append(f"{md_path.as_posix()}:{start_line + offset}: {stripped}")
+    return violations
+
+
+def test_safe_gh_file_based_input_invariant_in_skills_and_rules() -> None:
+    """§12.1 / RULE-5.11: Forbid inline `gh issue|pr ... --body/-b` examples in skills and rules."""
+    roots = (REPO_ROOT / ".agents" / "skills", REPO_ROOT / "docs" / "rules")
+    violations = _find_unsafe_gh_inline_body_blocks(roots)
+    assert not violations, (
+        "§12.1 violated — use `-F` / `--body-file` instead of inline `--body`/`-b` in fenced blocks:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_safe_gh_file_based_input_catches_inline_body_and_allows_body_file(
+    tmp_path: Path,
+) -> None:
+    """Outside check: catch inline `--body`/`--body=`/`-b` while allowing `-F` and `--body-file`."""
+    bad = tmp_path / "bad.md"
+    bad.write_text(
+        "```bash\n"
+        'gh issue comment 1 --body "has `backticks`"\n'
+        'gh pr create --title "t" --body="inline"\n'
+        'gh issue edit 2 -b "short"\n'
+        "```\n",
+        encoding="utf-8",
+    )
+    hits = _find_unsafe_gh_inline_body_blocks((tmp_path,))
+    assert len(hits) == 3
+
+    good = tmp_path / "good.md"
+    good.write_text(
+        "```bash\n"
+        "gh issue comment 1 -F .md/scratch/comment_1.md\n"
+        "gh pr create --title 't' --body-file /tmp/pr.md\n"
+        "# gh issue comment 1 --body 'commented example'\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    bad.unlink()
+    assert _find_unsafe_gh_inline_body_blocks((tmp_path,)) == []
