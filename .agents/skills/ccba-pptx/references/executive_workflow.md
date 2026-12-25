@@ -7,7 +7,7 @@
 | **Preset A — CCBA Executive / Town Hall** | `ccba_ooxml.pptx` (`add_executive_chrome`, `append_ooxml_bullet`, `add_native_chart`, `add_tricolor_slogan`, `crop_browser_screenshot`, `add_browser_showcase_frame`, `add_photo_gallery_grid`) | Annual reports, leadership conferences, strategic briefings (top-left IBST-BIM logo, right-aligned uppercase kicker + red rule, 30pt Navy title, 12 layout archetypes, native editable charts/tables) |
 | **Preset B — CCBA Swiss v3.4** | `ccba_ooxml.pptx.DeckBuilder` & `CCBAPresentationTheme` | Fast Markdown-to-PPTX technical summaries (3-color top bar, left eyebrow pill, Slate typography) |
 
-Both presets enforce `Segoe UI` (`Regular / Semibold / Black`) on Windows for zero-drift Vietnamese typography and the **CCBA Brand v3.4 tri-color slogan**: `SMARTER` (`#363883`) · `FASTER` (`#DA251C`) · `BETTER` (`#0093DD`).
+Both presets enforce a **single unified CCBA Brand v3.4 palette** (`#363883` Dark Blue, `#005A9C` WCAG AA Primary UI Blue, `#DA251C` IBST Red, `#0093DD` BIM Bright Blue strictly for graphics & `BETTER`), `Segoe UI` (`Regular / Semibold / Black`) on Windows, and the centered tri-color footer slogan `Smarter · Faster · Better`.
 
 ---
 
@@ -27,5 +27,5 @@ Both presets enforce `Segoe UI` (`Regular / Semibold / Black`) on Windows for ze
    - **CCBA Institutional Hierarchy (Auto-active for CCBA/IBST decks):** Advisory phrasing (`tham mưu`) stops strictly at Institute Leadership (`Lãnh đạo Viện`), never directly advising Ministry Leadership.
    - **Safe File Saving:** Always save via `ccba_ooxml.pptx.deck_builder._save_presentation_safe()` to handle OneDrive/PowerPoint file locks gracefully.
 4. **Phase 4 — Native Build & Speaker Notes:** Generate native editable charts/tables and concise Speaker Notes per slide.
-5. **Phase 5 — Deterministic `ccba_ooxml` QA Gate:** Run `audit_and_validate_pptx(out_path)` (`OOXMLValidator` + `extract_text_inventory(issues_only=True)`); fix until `report.passed == True` (`0` schema errors, `0` overflow/overlap/manual bullet warnings).
+5. **Phase 5 — Deterministic `ccba_ooxml` QA & Brand Gate:** Run `audit_and_validate_pptx(out_path, check_brand=True)` (unifying `OOXMLValidator` + `extract_text_inventory(issues_only=True)` + `check_brand_compliance` enforcing `RULE-6.1` naming, `Segoe UI` font, WCAG `#0093DD` guard, and zero `#1E3A8A`/`#3B82F6` drift); fix until `report.passed == True` (pass `check_brand=False` only for non-CCBA external decks).
 6. **Phase 6 — Visual QA Loop (Windows COM Temp-Copy Export):** Export PNGs via `export_slides_com_safe()` (copies `.pptx` to an isolated temp file so PowerPoint never renders a stale cached version of an open deck), inspect every slide visually for hidden labels, orphan 1-word wraps, or card bottom overflow, and iterate until clean.
