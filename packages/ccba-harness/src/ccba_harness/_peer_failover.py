@@ -12,7 +12,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
 
-from ._door_evidence import capture_pre_review_sha256
+from ._door_evidence import (  # noqa: F401
+    _ACCOUNT_FORBIDDEN_RE as _ACCOUNT_FORBIDDEN_RE,
+    _BILLING_EXHAUSTION_RE as _BILLING_EXHAUSTION_RE,
+    _GATEWAY_COOLDOWN_WAIT_RE as _GATEWAY_COOLDOWN_WAIT_RE,
+    _QUOTA_PATTERNS as _QUOTA_PATTERNS,
+    _SUBSCRIPTION_EXHAUSTION_RE as _SUBSCRIPTION_EXHAUSTION_RE,
+    capture_pre_review_sha256,
+    find_unrecovered_forbidden_retry,
+)
 from ._mutex import FileMutexLock
 from ._peer_progress import is_peer_shutdown_requested
 from ._peer_refusal_guard import (
@@ -41,10 +49,6 @@ from ._peer_failover_signals import (  # noqa: F401
     DEFAULT_ERROR_SNIPPET_MAX_CHARS as DEFAULT_ERROR_SNIPPET_MAX_CHARS,
     DEFAULT_STDERR_SNIPPET_MAX_CHARS as DEFAULT_STDERR_SNIPPET_MAX_CHARS,
     UpdatesFailureSignals as UpdatesFailureSignals,
-    _ACCOUNT_FORBIDDEN_RE as _ACCOUNT_FORBIDDEN_RE,
-    _GATEWAY_COOLDOWN_WAIT_RE as _GATEWAY_COOLDOWN_WAIT_RE,
-    _QUOTA_PATTERNS as _QUOTA_PATTERNS,
-    _SUBSCRIPTION_EXHAUSTION_RE as _SUBSCRIPTION_EXHAUSTION_RE,
     _clean_error_message as _clean_error_message,
     _extract_stdout_json_quota as _extract_stdout_json_quota,
     _extract_updates_failure_signals as _extract_updates_failure_signals,
@@ -66,6 +70,14 @@ DEFAULT_GATEWAY_COOLDOWN_MAX_TTL_SECONDS = 21600.0
 _SAME_FAMILY_PREFIXES: tuple[str, ...] = ("gemini-",)  # ccba:allow-raw-model
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _PREFIX_BOUNDARY_CHARS: tuple[str, ...] = ("-", ".", "_")
+
+
+def has_account_forbidden_retry(session_id: str, session_root: Path | None = None) -> bool:
+    """Return True when current turn has an unrecovered ACCOUNT_FORBIDDEN retry_state."""
+    events = _slice_current_turn(_read_jsonl_tail_events(session_id, session_root))
+    if not events or events[-1].get("sessionUpdate") == "turn_completed":
+        return False
+    return find_unrecovered_forbidden_retry(events, _clean_error_message) is not None
 
 
 def is_same_family_model(model: str) -> bool:
@@ -119,8 +131,10 @@ def _resolve_cooldown_ttl(reason: str) -> float:
     base_ttl = _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS)
     if base_ttl <= 0:
         return 0.0
-    if _SUBSCRIPTION_EXHAUSTION_RE.search(reason or "") or _ACCOUNT_FORBIDDEN_RE.search(
-        reason or ""
+    if (
+        _SUBSCRIPTION_EXHAUSTION_RE.search(reason or "")
+        or _BILLING_EXHAUSTION_RE.search(reason or "")
+        or _ACCOUNT_FORBIDDEN_RE.search(reason or "")
     ):
         sub_raw = os.getenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "").strip()
         if sub_raw:

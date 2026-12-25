@@ -343,6 +343,7 @@ def _recover_verdict_from_chat_history(
     return ""
 
 
+ACCOUNT_FORBIDDEN_ABORT_AGE_SECONDS = 3.0
 STUCK_QUOTA_RETRY_AGE_SECONDS = 15.0
 _STREAM_STATES = ("phase_changed:streaming_text", "phase_changed:streaming_reasoning")
 
@@ -359,14 +360,15 @@ def _should_abort_liveness_state(
         return True
     if last_state == "mcp_init_completed:" and age_s > 90.0:
         return True
-    if (
-        session_id
-        and last_state == "phase_changed:waiting_for_model"
-        and age_s >= STUCK_QUOTA_RETRY_AGE_SECONDS
-    ):
-        from ._peer_failover_signals import has_terminal_quota_retry
+    if session_id and last_state == "phase_changed:waiting_for_model":
+        if age_s >= ACCOUNT_FORBIDDEN_ABORT_AGE_SECONDS:
+            from ._peer_failover import has_account_forbidden_retry
+            from ._peer_failover_signals import has_terminal_quota_retry
 
-        return has_terminal_quota_retry(session_id, session_root=session_root)
+            if has_account_forbidden_retry(session_id, session_root=session_root):
+                return True
+            if age_s >= STUCK_QUOTA_RETRY_AGE_SECONDS:
+                return has_terminal_quota_retry(session_id, session_root=session_root)
     return False
 
 

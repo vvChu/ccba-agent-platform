@@ -464,6 +464,38 @@ def resolve_wasted_usage_model(usage: Mapping[str, Any], candidate: str) -> str:
     return candidate or "unknown"
 
 
+_SUBSCRIPTION_EXHAUSTION_RE = re.compile(
+    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window", re.IGNORECASE
+)
+_BILLING_EXHAUSTION_RE = re.compile(
+    r"\b(?:status\s+|HTTP\s+)?402\b|payment\s+required|"
+    r"usage\s+balance\s+exhausted|"
+    r"insufficient[_ ](?:account[_ ])?(?:balance|credit|credits)|"
+    r"credit\s+balance\s+is\s+too\s+low",
+    re.IGNORECASE,
+)
+_ACCOUNT_FORBIDDEN_RE = re.compile(
+    r"account\s+forbidden|tos_violation|terms\s+of\s+service\s+violation|"
+    r"account\s+appears\s+to\s+be\s+disabled|removed\s+from\s+the\s+scheduling\s+pool",
+    re.IGNORECASE,
+)
+_NO_ELIGIBLE_ACCOUNTS_RE = re.compile(r"no\s+eligible\s+accounts\s+are\s+available", re.IGNORECASE)
+_ALL_DEPLOYMENTS_COOLDOWN_RE = re.compile(r"all_deployments_in_cooldown", re.IGNORECASE)
+_GATEWAY_COOLDOWN_WAIT_RE = re.compile(
+    r"(?:Cooldown\s+wait|Try\s+again\s+in)\s+(\d+(?:\.\d+)?)\s*(?:s|sec(?:ond)?s?)\b",
+    re.IGNORECASE,
+)
+_QUOTA_PATTERNS = re.compile(
+    r"subscription:free-usage-exhausted|"
+    r"no\s+eligible\s+accounts\s+are\s+available|all_deployments_in_cooldown|"
+    r'"stop_reason"\s*:\s*"rate_limit"|"is_rate_limited"\s*:\s*true|'
+    r"\b(?:status\s+)?(?:402|429)\b|rate.?limit|usage.?limit|quota|"
+    r"budget\s+exceeded|insufficient.*(?:credit|quota|balance)|"
+    r"credit\s+balance\s+is\s+too\s+low|billing|spending.?limit",
+    re.IGNORECASE,
+)
+
+
 def is_unrecovered_retry_gap(events: list[dict[str, Any]], start: int, end: int) -> bool:
     """Return True when events[start:end] contain only tool updates or unrecovered retries."""
     return all(
@@ -474,6 +506,25 @@ def is_unrecovered_retry_gap(events: list[dict[str, Any]], start: int, end: int)
         )
         for e in events[start:end]
     )
+
+
+def find_unrecovered_forbidden_retry(
+    events: list[dict[str, Any]],
+    clean_msg_fn: Any,
+    end_idx: int | None = None,
+) -> dict[str, Any] | None:
+    """Return newest unrecovered ACCOUNT_FORBIDDEN retry_state in events[:end_idx]."""
+    eff_end = len(events) if end_idx is None else max(0, min(end_idx, len(events)))
+    for idx in range(eff_end - 1, -1, -1):
+        evt = events[idx]
+        if evt.get("sessionUpdate") != "retry_state":
+            continue
+        if str(evt.get("type") or "").strip().lower() not in ("retrying", "exhausted", "failed"):
+            continue
+        msg = clean_msg_fn(evt)
+        if msg and _ACCOUNT_FORBIDDEN_RE.search(msg):
+            return evt if is_unrecovered_retry_gap(events, idx + 1, eff_end) else None
+    return None
 
 
 def attach_post_review_sha256(

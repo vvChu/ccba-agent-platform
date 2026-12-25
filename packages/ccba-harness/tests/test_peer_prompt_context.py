@@ -433,3 +433,49 @@ def test_pbt_local_prompt_never_exceeds_40960_after_maskara(
         assert len(rendered.encode("utf-8")) <= DEFAULT_LOCAL_PROMPT_MAX_BYTES
     else:
         assert opts["inline_context_mode"] is None
+
+
+def test_excluded_docs_index_and_minified_artifacts_preserve_diff_complete(tmp_path: Path) -> None:
+    """Excluded docs/index.html and minified assets never crowd out real diffs; similar paths stay."""
+    repo = _init_repo(tmp_path)
+    _git(repo, "checkout", "-b", "feat/excl")
+    (repo / "docs").mkdir()
+    (repo / "assets").mkdir()
+    (repo / "docs" / "index.html").write_text(
+        "<html>" + "x" * 35_000 + "</html>\n", encoding="utf-8"
+    )
+    (repo / "assets" / "app.min.js").write_text("var a=" + "1" * 30_000 + ";\n", encoding="utf-8")
+    (repo / "assets" / "app.min.css").write_text("body{color:red}\n", encoding="utf-8")
+    (repo / "assets" / "app.js.map").write_text('{"version":3}\n', encoding="utf-8")
+    (repo / "tests" / "test_app.py").write_text(
+        "def test_ok():\n    assert 2 == 2\n", encoding="utf-8"
+    )
+    (repo / "README.md").write_text("# Updated guide\n", encoding="utf-8")
+    prompt = repo / "p.md"
+    raw = "---\nrequest_id: r-excl\n---\n\nReview.\n"
+    prompt.write_text(raw, encoding="utf-8")
+
+    rendered, sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo)
+    )
+    assert (sug, mode) == (5, "diff_complete")
+    assert "assert 2 == 2" in rendered
+    assert "# Updated guide" in rendered
+    for excluded in (
+        "docs/index.html",
+        "assets/app.min.js",
+        "assets/app.min.css",
+        "assets/app.js.map",
+    ):
+        assert excluded not in rendered
+
+    # Negative controls: nested src/docs/index.html and src/min.js must NOT be excluded
+    (repo / "src" / "docs").mkdir()
+    (repo / "src" / "docs" / "index.html").write_text("<p>real app</p>\n", encoding="utf-8")
+    (repo / "src" / "min.js").write_text("export const x = 1;\n", encoding="utf-8")
+    rendered2, sug2, mode2 = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo)
+    )
+    assert (sug2, mode2) == (5, "diff_complete")
+    assert "src/docs/index.html" in rendered2
+    assert "src/min.js" in rendered2
