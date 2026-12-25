@@ -704,7 +704,11 @@ def _evaluate_verdict_candidate(
     clean_commit_epochs: dict[str, float] | None = None,
 ) -> tuple[float, dict[str, Any]] | None:
     """Evaluates one parsed verdict against Post-Impl fail-closed and lineage invariants."""
-    from ._door_evidence import is_local_only_review, verify_verdict_file_freshness  # noqa: PLC0415
+    from ._door_evidence import (  # noqa: PLC0415
+        is_local_only_review,
+        is_non_reasoning_review,
+        verify_verdict_file_freshness,
+    )
 
     if verdict.verdict not in _POST_IMPL_PASS_VERDICTS or any(
         c.blocking for c in verdict.conditions
@@ -747,6 +751,7 @@ def _evaluate_verdict_candidate(
         "primary_model": primary_model,
         "same_family": same_family,
         "local_only_review": is_local_only_review(verdict),
+        "non_reasoning_review": is_non_reasoning_review(verdict),
     }
 
 

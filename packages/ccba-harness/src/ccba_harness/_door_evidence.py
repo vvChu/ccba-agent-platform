@@ -414,6 +414,27 @@ def is_local_only_review(verdict: Any) -> bool:
     return False
 
 
+def is_non_reasoning_review(verdict: Any) -> bool:
+    """Return True when single or combined verdict executed on an explicit non-reasoning model."""
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
+    from ._peer_profiles import is_non_reasoning_model  # noqa: PLC0415
+
+    if any(
+        getattr(c, "id", "") == "COND-NON-REASONING-FALLBACK"
+        for c in (getattr(verdict, "conditions", None) or ())
+    ):
+        return True
+    tel = getattr(verdict, "telemetry", None)
+    if isinstance(tel, PeerVerdictTelemetry):
+        return bool(tel.primary_model and is_non_reasoning_model(tel.primary_model))
+    if isinstance(tel, CombinedTelemetry):
+        bd = tel.profile_breakdown or {}
+        return bool(bd) and all(
+            bool(item.model and is_non_reasoning_model(item.model)) for item in bd.values()
+        )
+    return False
+
+
 def _safe_token_total(entry: Any) -> int:
     """Extract non-boolean integer totalTokens from a modelUsage entry mapping."""
     if not isinstance(entry, Mapping):

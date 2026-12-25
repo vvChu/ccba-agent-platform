@@ -272,7 +272,7 @@ _AUDIT_HEADER_PROMPT: str = (
     "(APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
     "risk_score (integer 1..5), conditions (list of {id, description, blocking}), and summary, "
     "followed by your structured audit findings. "
-    "Double-quote YAML string values containing ': ' or backslashes. "
+    "Double-quote YAML string values containing ': ', ' #', or backslashes. "
 )
 
 _FOUR_DEFECT_CLASSES_PROMPT: str = (
@@ -318,7 +318,7 @@ SYNTHESIS_FALLBACK_PROMPT: str = (
     "request_id, verdict (APPROVE | APPROVE_WITH_CONDITIONS | APPROVE_PLAN | REVISE_PLAN | REJECT_PLAN | REJECT | FINAL_ACCEPT | HANDOFF), "
     "risk_score (integer 1..5), conditions (list of items with id, description, and blocking), and summary, "
     "followed by your structured findings. "
-    "Double-quote YAML string values containing ': ' or backslashes. "
+    "Double-quote YAML string values containing ': ', ' #', or backslashes. "
     "Verbatim Evidence Lock: cite ONLY exact symbol names, module paths, numeric constants/rates, and code expressions observed verbatim in the prompt or session tool outputs; mark anything unread as 'unverified' and never invent helper names, rates, or simplifications from memory. "
     "Concise Output: keep the markdown body after the YAML frontmatter <= 40 lines; "
     "do not repeat conditions[] verbatim—list only concise file:line evidence bullets and action items. "
@@ -332,9 +332,9 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_models": [
             "claude-opus-5-5-high",
             "apikeyfun-claude-opus-5-5",
-            "copilot-gpt-4-1",
             "gemini-4-carbon-high",
             "local-coder",
+            "copilot-gpt-4-1",
         ],  # ccba:allow-raw-model
         "max_turns": 9,
         "tools": ["read_file", "grep", "list_dir"],
@@ -391,9 +391,9 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "fallback_models": [
             "claude-opus-5-5-high",
             "apikeyfun-claude-opus-5-5",
-            "copilot-gpt-4-1",
             "gemini-4-hydrogen-xhigh",
             "local-coder",
+            "copilot-gpt-4-1",
         ],  # ccba:allow-raw-model
         "max_turns": 8,
         "tools": ["read_file", "grep", "list_dir"],
@@ -446,7 +446,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "immediately with YAML frontmatter enclosed in '---' containing request_id, verdict "
             "(APPROVE | APPROVE_WITH_CONDITIONS | REVISE_PLAN | REJECT | HANDOFF), risk_score (integer 1..5), "
             "conditions (list of {id, description, blocking}), and summary, followed by your architectural audit findings. "
-            "Double-quote YAML string values containing ': ' or backslashes. "
+            "Double-quote YAML string values containing ': ', ' #', or backslashes. "
             + _FOUR_DEFECT_CLASSES_PROMPT
             + "For any unfixed Class 1-3 defect in the supplied code/diff, you MUST set blocking: true regardless of fix length (1-3 lines included); "
             "use blocking: false only for style or optional hardening. " + NO_TOOLS_SYSTEM_NOTICE

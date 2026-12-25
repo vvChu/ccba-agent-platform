@@ -563,7 +563,7 @@ def test_peer_dispatch_dry_run_displays_cooldown_and_size_guard(
     assert "[DRY-RUN] Active Cooldowns: grok-4.7" in out
     assert (
         "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> apikeyfun-claude-opus-5-5 "
-        "-> copilot-gpt-4-1 -> gemini-4-carbon-high" in out
+        "-> gemini-4-carbon-high -> copilot-gpt-4-1" in out
     )
 
     # Explicit --model bypasses both filters and omits filter lines

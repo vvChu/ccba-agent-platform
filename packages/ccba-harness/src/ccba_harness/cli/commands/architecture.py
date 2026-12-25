@@ -213,6 +213,28 @@ def _resolve_triage_post_impl(
     return eff_req, eff_prof, evidence, skip_reason
 
 
+def _warn_door_triage_evidence_flags(evidence: dict[str, Any] | None, err_code: str | None) -> None:
+    """Emit advisory stderr warnings for local-only or non-reasoning Post-Impl review evidence."""
+    if not (isinstance(evidence, dict) and evidence.get("valid") is True) or (
+        err_code == "POST_IMPL_REVIEW_MISSING"
+    ):
+        return
+    matched = evidence.get("matched_file")
+    model = evidence.get("primary_model")
+    if evidence.get("local_only_review") is True:
+        print(
+            f"[WARN-LOCAL-ONLY-REVIEW] Post-Impl evidence '{matched}' "
+            f"(model={model}) ran on local-only model; Taste-Holder review advised.",
+            file=sys.stderr,
+        )
+    if evidence.get("non_reasoning_review") is True:
+        print(
+            f"[WARN-NON-REASONING-REVIEW] Post-Impl evidence '{matched}' "
+            f"(model={model}) ran on a non-reasoning fallback model; Taste-Holder review advised.",
+            file=sys.stderr,
+        )
+
+
 def _print_door_triage_output(
     args: argparse.Namespace,
     res: Any,
@@ -222,18 +244,7 @@ def _print_door_triage_output(
     evidence: dict[str, Any] | None,
 ) -> None:
     """Prints JSON or human-readable door-triage summary and failure diagnostics."""
-    if (
-        isinstance(evidence, dict)
-        and evidence.get("valid") is True
-        and evidence.get("local_only_review") is True
-        and err_code != "POST_IMPL_REVIEW_MISSING"
-    ):
-        print(
-            f"[WARN-LOCAL-ONLY-REVIEW] Post-Impl evidence '{evidence.get('matched_file')}' "
-            f"(model={evidence.get('primary_model')}) ran on local-only model; "
-            "Taste-Holder review advised.",
-            file=sys.stderr,
-        )
+    _warn_door_triage_evidence_flags(evidence, err_code)
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return

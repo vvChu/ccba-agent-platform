@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
+from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -1525,3 +1528,75 @@ def test_non_reasoning_copilot_guardrail_and_zero_cost(monkeypatch: pytest.Monke
         }
     }
     assert _extract_wasted_usage(tc, "gemini-4-carbon-high") == (1200, 0.0)
+
+
+def test_failover_overhead_telemetry_render_merge_and_propagation(tmp_path: Path) -> None:
+    """Verify failover_overhead_seconds backward compat, omit-when-zero, merge sum, and failover propagation."""
+    from ccba_harness._peer_failover import run_candidates_with_failover
+    from ccba_harness._peer_frontmatter import render_verdict_header
+    from ccba_harness._peer_models import PeerVerdictBlock, PeerVerdictTelemetry
+    from ccba_harness._peer_telemetry import merge_overwritten_telemetry
+    from ccba_harness.peer import parse_verdict_from_md
+
+    # Legacy verdict without failover_overhead_seconds defaults cleanly to 0.0 and omits field on render
+    v_zero = PeerVerdictBlock(
+        request_id="req-fo-0",
+        verdict="APPROVE",
+        telemetry=PeerVerdictTelemetry(
+            session_id="sid-fo-0", primary_model="grok-4.7", duration_seconds=12.5
+        ),
+    )
+    assert v_zero.telemetry is not None and v_zero.telemetry.failover_overhead_seconds == 0.0
+    rendered_zero = render_verdict_header(v_zero)
+    assert "failover_overhead_seconds" not in rendered_zero
+
+    # Non-zero failover_overhead_seconds renders and round-trips cleanly
+    v_over = PeerVerdictBlock(
+        request_id="req-fo-1",
+        verdict="APPROVE",
+        telemetry=PeerVerdictTelemetry(
+            session_id="sid-fo-1",
+            primary_model="copilot-gpt-4-1",
+            duration_seconds=18.2,
+            failover_overhead_seconds=304.5,
+        ),
+    )
+    rendered_over = render_verdict_header(v_over)
+    assert "failover_overhead_seconds: 304.5" in rendered_over
+    reparsed = parse_verdict_from_md(rendered_over + "\nBody\n")
+    assert reparsed is not None and reparsed.telemetry is not None
+    assert reparsed.telemetry.failover_overhead_seconds == 304.5
+
+    # merge_overwritten_telemetry sums failover_overhead_seconds across overwrites
+    out_file = tmp_path / "grok_merge_fo.md"
+    out_file.write_text(rendered_over + "\nBody\n", encoding="utf-8")
+    merged = merge_overwritten_telemetry(
+        out_file,
+        PeerVerdictTelemetry(
+            session_id="sid-fo-2",
+            primary_model="copilot-gpt-4-1",
+            duration_seconds=10.0,
+            failover_overhead_seconds=15.5,
+        ),
+    )
+    assert merged.duration_seconds == 28.2
+    assert merged.failover_overhead_seconds == 320.0
+
+    # run_candidates_with_failover passes accumulated overhead via diag_out to winning candidate
+    seen_overheads: list[float] = []
+
+    def fake_dispatch(cand: str, diag: dict[str, Any], is_fb: bool) -> bool:
+        seen_overheads.append(float(diag.get("failover_overhead_seconds", -1.0)))
+        if cand == "grok-4.7":
+            time.sleep(0.03)
+            return False
+        return True
+
+    assert (
+        run_candidates_with_failover(
+            ["grok-4.7", "gemini-4-carbon-high"], "grok-4.7", False, fake_dispatch
+        )
+        is True
+    )
+    assert seen_overheads[0] == 0.0
+    assert seen_overheads[1] >= 0.02

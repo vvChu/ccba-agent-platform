@@ -286,6 +286,7 @@ class PeerVerdictTelemetry(BaseModel):
     cost_usd: float = 0.0
     cost_mode: CostMode = "estimated"
     duration_seconds: float = 0.0
+    failover_overhead_seconds: float = 0.0
     degraded_reasoning: bool = False
 
 

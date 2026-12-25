@@ -1039,16 +1039,16 @@ def test_new_peer_profiles_specs():
     assert cr["fallback_models"] == [
         "claude-opus-5-5-high",
         "apikeyfun-claude-opus-5-5",
-        "copilot-gpt-4-1",
         "gemini-4-hydrogen-xhigh",
         "local-coder",
+        "copilot-gpt-4-1",
     ]
     assert PROFILE_SPECS["audit_plan"]["fallback_models"] == [
         "claude-opus-5-5-high",
         "apikeyfun-claude-opus-5-5",
-        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
         "local-coder",
+        "copilot-gpt-4-1",
     ]
     assert PROFILE_SPECS["deep_spec_audit"]["fallback_models"] == [
         "claude-opus-5-5-high",

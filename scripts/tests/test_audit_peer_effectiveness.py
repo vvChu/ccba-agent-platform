@@ -473,6 +473,28 @@ class TestAuditPeerEffectiveness(unittest.TestCase):
             self.assertEqual(rep["undated_excluded"], 0)
             self.assertEqual(rep["prompt_only_count"], 0)
 
+    def test_median_chain_wall_includes_failover_overhead(self) -> None:
+        """Report median_chain_wall_s including failover_overhead_seconds while preserving median_chain_s."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            pe = root / ".md" / "peer_exchange"
+            _write_md(
+                pe / "grok_post_fo.md",
+                (
+                    "---\nrequest_id: req-fo-wall-1\nverdict: FINAL_ACCEPT\nconditions: []\n"
+                    "timestamp: '2026-12-25T10:00:00+07:00'\n"
+                    "telemetry:\n  session_id: s-fo-wall\n  cost_usd: 0.0\n"
+                    "  duration_seconds: 20.0\n  failover_overhead_seconds: 305.0\n"
+                    "---\nOK"
+                ),
+            )
+            rep = evaluate_peer_effectiveness([root], use_git=False)
+            self.assertEqual(rep["post_v26"]["median_chain_s"], 20.0)
+            self.assertEqual(rep["post_v26"]["median_chain_wall_s"], 325.0)
+            md = render_markdown_report(rep)
+            self.assertIn("Median Chain Wall (incl. Failover) (s)", md)
+            self.assertIn("325.0", md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1280,3 +1280,206 @@ def test_local_concise_output_guidance_scoped_and_preserves_no_tools_notice() ->
     assert "<= 40 lines" in SYNTHESIS_FALLBACK_PROMPT
     assert "Concise Output" not in NO_TOOLS_SYSTEM_NOTICE
     assert "Concise Output" not in AUDIT_BASE_SYSTEM_PROMPT
+
+
+def test_account_forbidden_failfast_cooldown_and_proxy_separation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside Check 1: replay 503/403 TOS_VIOLATION -> 15s abort, ACCOUNT_FORBIDDEN, 4h cooldown, no proxy FP."""
+    from ccba_harness._peer_failover import (
+        DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS,
+        handle_candidate_failure,
+        load_active_cooldowns,
+    )
+    from ccba_harness._peer_failover_signals import (
+        classify_dispatch_failure,
+        has_terminal_quota_retry,
+        sanitize_progress_log_line,
+    )
+
+    sess_root = tmp_path / "sessions"
+    sid_live = "031ea554-c224-430c-8b85-fe76f73834d3"
+    (d_live := sess_root / "ws" / sid_live).mkdir(parents=True)
+    forbidden_reason = (
+        "API error (status 503 Service Unavailable): permission_error: "
+        "[Account Forbidden / Permission Denied] [claude-opus-5-5-high] Gateway Diagnosis: "
+        "Upstream returned HTTP 403 PERMISSION_DENIED. The account appears to be disabled "
+        "for a Terms of Service violation (TOS_VIOLATION) and has been removed from the scheduling pool."
+    )
+    retrying_line = json.dumps(
+        {
+            "params": {
+                "update": {
+                    "sessionUpdate": "retry_state",
+                    "type": "retrying",
+                    "attempt": 1,
+                    "max_retries": 15,
+                    "reason": forbidden_reason,
+                }
+            }
+        }
+    )
+    (d_live / "updates.jsonl").write_text(retrying_line + "\n", encoding="utf-8")
+    assert has_terminal_quota_retry(sid_live, session_root=sess_root) is True
+    assert (
+        classify_dispatch_failure("", "", 1, False, session_id=sid_live, session_root=sess_root)[0]
+        == "ACCOUNT_FORBIDDEN"
+    )
+
+    # Post-mortem replay after 300s retry_deadline still recovers retrying_idx as ACCOUNT_FORBIDDEN
+    sid_dead = "be632a1e-5376-47ba-aee2-2fdf97d04390"
+    (d_dead := sess_root / "ws" / sid_dead).mkdir(parents=True)
+    (d_dead / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                retrying_line,
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "retry_state",
+                                "type": "exhausted",
+                                "attempts": 0,
+                                "reason": "The model did not answer within 300s, the headless retry deadline.",
+                            }
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "turn_completed",
+                                "stop_reason": "error",
+                                "error": {
+                                    "data": {
+                                        "message": "The model did not answer within 300s, the headless retry deadline."
+                                    }
+                                },
+                            }
+                        }
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reason, snippet = classify_dispatch_failure(
+        "", "", 1, False, session_id=sid_dead, session_root=sess_root
+    )
+    assert reason == "ACCOUNT_FORBIDDEN"
+    assert "TOS_VIOLATION" in snippet
+
+    # Also classifies via stderr and JSON stdout
+    assert classify_dispatch_failure(forbidden_reason, "", 1, False)[0] == "ACCOUNT_FORBIDDEN"
+    json_out = json.dumps({"stopReason": "error", "error": {"message": forbidden_reason}})
+    assert classify_dispatch_failure("", json_out, 1, False)[0] == "ACCOUNT_FORBIDDEN"
+
+    # Negative check: generic HTTP 403 Forbidden with loopback proxy MUST stay SANDBOX_PROXY_BLOCKED
+    proxy_env = {"HTTPS_PROXY": "http://127.0.0.1:8888", "NO_PROXY": ""}
+    proxy_code, _ = classify_dispatch_failure(
+        "HTTP 403 Forbidden from proxy",
+        "",
+        1,
+        False,
+        candidate="claude-opus-5-5-high",
+        env=proxy_env,
+    )
+    assert proxy_code == "SANDBOX_PROXY_BLOCKED"
+
+    # Cooldown persisted for 4h (14400s) under CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL
+    cd_file = tmp_path / "cd.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+    diag = {
+        "session_id": sid_dead,
+        "session_root": sess_root,
+        "stderr": "",
+        "stdout": "",
+        "returncode": 1,
+        "timed_out": False,
+    }
+    assert handle_candidate_failure("claude-opus-5-5-high", diag) == "ACCOUNT_FORBIDDEN"
+    active = load_active_cooldowns()
+    assert "claude-opus-5-5-high" in active
+    ttl = (
+        active["claude-opus-5-5-high"]["expires_at"] - active["claude-opus-5-5-high"]["recorded_at"]
+    )
+    assert ttl == pytest.approx(DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS, abs=2.0)
+
+    # _COOLDOWN_REASON_RE strips nested parentheses in reason cleanly
+    raw_cd_line = (
+        "[PEER-COOLDOWN] Skipping grok-4.7 (75s remaining, reason: "
+        "API error (status 402 Payment Required): Grok Build usage balance exhausted)"
+    )
+    assert (
+        sanitize_progress_log_line(raw_cd_line)
+        == "[PEER-COOLDOWN] Skipping grok-4.7 (75s remaining)"
+    )
+
+
+def test_peer_yaml_preserves_prose_inline_hash_and_edges() -> None:
+    """Outside Check 2: preserve unquoted '#1152' in prose keys while keeping YAML comments/blocks intact."""
+    from ccba_harness._peer_yaml import safe_load_frontmatter_yaml
+
+    raw_verdict_yaml = "\n".join(
+        [
+            'request_id: "req-20261225-code-review-issue-1152-001"',
+            "verdict: FINAL_ACCEPT",
+            "risk_score: 1 # low risk comment must stay comment",
+            "conditions:",
+            "  - id: c1",
+            "    description: Fix regex for Issue #1152 and anchor #L45 cleanly",
+            "    blocking: false # advisory comment",
+            "  - id: c2",
+            '    description: "Already quoted #999 stays intact"',
+            "  - id: c3",
+            "    description: |",
+            "      Block scalar #888 stays intact",
+            "      second line",
+            "# full-line comment: #777",
+            "summary: Patch for Issue #1152 is robust, regression-tested, and safe to merge.",
+            "subject: Review #1152: final pass",
+        ]
+    )
+    parsed = safe_load_frontmatter_yaml(raw_verdict_yaml)
+    assert isinstance(parsed, dict)
+    assert parsed["risk_score"] == 1
+    assert parsed["conditions"][0]["blocking"] is False
+    assert (
+        parsed["conditions"][0]["description"]
+        == "Fix regex for Issue #1152 and anchor #L45 cleanly"
+    )
+    assert parsed["conditions"][1]["description"] == "Already quoted #999 stays intact"
+    assert "Block scalar #888 stays intact" in parsed["conditions"][2]["description"]
+    assert (
+        parsed["summary"]
+        == "Patch for Issue #1152 is robust, regression-tested, and safe to merge."
+    )
+    assert parsed["subject"] == "Review #1152: final pass"
+
+    # Multiline plain scalar is skipped so line 2 continuation never triggers YAML error
+    multiline_yaml = "request_id: req-ml\nsummary: First line text\n  continued on next line\n"
+    parsed_ml = safe_load_frontmatter_yaml(multiline_yaml)
+    assert isinstance(parsed_ml, dict)
+    assert parsed_ml["summary"] == "First line text continued on next line"
+
+    # Leading backtick / '@' YAML reserved indicators (replayed from fb8256f4) recover cleanly
+    backtick_yaml = (
+        'request_id: "req-bt"\n'
+        "verdict: FINAL_ACCEPT\n"
+        "conditions:\n"
+        "  - id: c-bt\n"
+        '    description: `"verify-ccba-harness/SKILL.md"` covers updated hash\n'
+        "    blocking: false\n"
+        "summary: @reviewer confirmed clean\n"
+    )
+    parsed_bt = safe_load_frontmatter_yaml(backtick_yaml)
+    assert isinstance(parsed_bt, dict)
+    assert (
+        parsed_bt["conditions"][0]["description"]
+        == '`"verify-ccba-harness/SKILL.md"` covers updated hash'
+    )
+    assert parsed_bt["summary"] == "@reviewer confirmed clean"

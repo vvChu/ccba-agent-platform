@@ -131,6 +131,7 @@ def _extract_telemetry_metrics(
     if tel is None:
         return {
             "dur": 0.0,
+            "failover_overhead": 0.0,
             "cost": 0.0,
             "inp": 0,
             "cached": 0,
@@ -154,6 +155,7 @@ def _extract_telemetry_metrics(
             src = "turn_count_fallback"
     return {
         "dur": dur,
+        "failover_overhead": float(getattr(tel, "failover_overhead_seconds", 0.0) or 0.0),
         "cost": float(getattr(tel, "cost_usd", 0.0) or 0.0),
         "inp": int(getattr(tel, "input_tokens", 0) or 0),
         "cached": int(getattr(tel, "cached_read_tokens", 0) or 0),
@@ -355,7 +357,13 @@ def _collect_verdict_records(
 def _summarize_cohort(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Compute latency, cost, KV-cache, Auto-Synthesis, and pass blocking metrics."""
     if not records:
-        return {"runs": 0, "chains": 0, "median_chain_s": 0.0, "median_chain_cost_usd": 0.0}
+        return {
+            "runs": 0,
+            "chains": 0,
+            "median_chain_s": 0.0,
+            "median_chain_wall_s": 0.0,
+            "median_chain_cost_usd": 0.0,
+        }
     sid_to_parent: dict[str, str] = {}
     for rec in records:
         sid = rec.get("session_id")
@@ -371,6 +379,10 @@ def _summarize_cohort(records: list[dict[str, Any]]) -> dict[str, Any]:
             cur = sid_to_parent[cur]
         chains.setdefault(cur, []).append(rec)
     chain_durs = [sum(r["dur"] for r in items) for items in chains.values()]
+    chain_walls = [
+        sum(r["dur"] + float(r.get("failover_overhead", 0.0) or 0.0) for r in items)
+        for items in chains.values()
+    ]
     chain_costs = [sum(r["cost"] for r in items) for items in chains.values()]
     total_inp = sum(r["inp"] for r in records)
     total_cached = sum(r["cached"] for r in records)
@@ -383,6 +395,7 @@ def _summarize_cohort(records: list[dict[str, Any]]) -> dict[str, Any]:
         "runs": len(records),
         "chains": len(chains),
         "median_chain_s": round(statistics.median(chain_durs), 2),
+        "median_chain_wall_s": round(statistics.median(chain_walls), 2),
         "median_chain_cost_usd": round(statistics.median(chain_costs), 4),
         "total_cost_usd": round(sum(chain_costs), 4),
         "kv_cache_ratio": round(total_cached / total_inp, 4) if total_inp > 0 else 0.0,
@@ -605,6 +618,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         "| :--- | ---: | ---: |",
         f"| Verdicts / Chains | {pre['runs']} / {pre['chains']} | {post['runs']} / {post['chains']} |",
         f"| Median Chain Duration (s) | {pre['median_chain_s']} | {post['median_chain_s']} |",
+        f"| Median Chain Wall (incl. Failover) (s) | {pre.get('median_chain_wall_s', pre['median_chain_s'])} | {post.get('median_chain_wall_s', post['median_chain_s'])} |",
         f"| Median Chain Cost (USD) | \\${pre['median_chain_cost_usd']} | \\${post['median_chain_cost_usd']} |",
         f"| KV-Cache Ratio | {pre.get('kv_cache_ratio', 0.0):.1%} | {post.get('kv_cache_ratio', 0.0):.1%} |",
         f"| Auto-Synthesis Rate | {pre.get('auto_synthesis_rate', 0.0):.1%} | {post.get('auto_synthesis_rate', 0.0):.1%} |",
