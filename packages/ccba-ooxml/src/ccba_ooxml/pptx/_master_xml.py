@@ -231,6 +231,8 @@ def _build_placeholder_xml(
         _sub(bclr, _NS_A, "srgbClr", val="363883")
         _sub(lvl1, _NS_A, "buChar", char="•")
     else:
+        lvl1.set("marL", "0")
+        lvl1.set("indent", "0")
         _sub(lvl1, _NS_A, "buNone")
     def_rpr = _sub(lvl1, _NS_A, "defRPr", sz=str(sz), b="1" if bold else "0")
     dsf = _sub(def_rpr, _NS_A, "solidFill")

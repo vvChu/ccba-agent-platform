@@ -14,6 +14,7 @@ from .deck_builder import (
     SlideType,
     build_presentation_from_markdown,
 )
+from .exec_deck import SUPPORTED_SLIDE_TYPES, build_exec_deck_from_yaml
 from .executive import (
     EXEC_AMBER,
     EXEC_BLUE,
@@ -55,6 +56,7 @@ from .master_template import (
     CCBALayout,
     build_ccba_component_kit,
     build_ccba_master_template,
+    export_ccba_template_bundle,
     get_master_template_path,
     load_ccba_master_template,
 )
@@ -62,10 +64,17 @@ from .qa import (
     PPTXQAReport,
     audit_and_validate_pptx,
     check_brand_compliance,
+    export_pptx_to_pdf_com,
     export_slides_com_safe,
 )
 from .rearrange import rearrange_presentation, rearrange_slides
 from .replace import apply_replacements, pptx_replace_text
+from .source_audit import (
+    SourceAuditReport,
+    TableAuditIssue,
+    audit_source_tables,
+    parse_vn_number,
+)
 from .templates import (
     COLOR_AMBER_ORANGE,
     COLOR_BG_LIGHT,
@@ -132,13 +141,22 @@ __all__ = [
     "PPTXQAReport",
     "audit_and_validate_pptx",
     "check_brand_compliance",
+    "export_pptx_to_pdf_com",
     "export_slides_com_safe",
+    # Declarative YAML-IR Exec Deck & Phase 1 Source Audit
+    "SUPPORTED_SLIDE_TYPES",
+    "build_exec_deck_from_yaml",
+    "SourceAuditReport",
+    "TableAuditIssue",
+    "audit_source_tables",
+    "parse_vn_number",
     # Master PowerPoint Template (.potx) & Component Kit
     "CCBA_LAYOUT_NAMES",
     "CCBALayout",
     "MASTER_TEMPLATE_FILENAME",
     "build_ccba_component_kit",
     "build_ccba_master_template",
+    "export_ccba_template_bundle",
     "get_master_template_path",
     "load_ccba_master_template",
     # Inventory & Inspection

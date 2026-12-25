@@ -26,6 +26,7 @@ from ._deck_render_basic import (
     render_steps_slide,
 )
 from ._deck_render_complex import render_cards_slide, render_split_slide, render_table_slide
+from .master_template import CCBALayout, load_ccba_master_template
 from .templates import CCBAPresentationTheme
 
 
@@ -93,13 +94,21 @@ class DeckBuilder:
         """Compile a list of SlideSpec objects into a .pptx presentation file."""
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        prs = Presentation()
-        self.theme.setup_presentation(prs)
+        if self.theme.aspect_ratio == "16:9":
+            prs = load_ccba_master_template(keep_starter_slide=False)
+            blank_layout = prs.slide_layouts[CCBALayout.BLANK_CHROME]
+            hide_master_sp = True
+        else:
+            prs = Presentation()
+            self.theme.setup_presentation(prs)
+            blank_layout = prs.slide_layouts[6]
+            hide_master_sp = False
 
-        blank_layout = prs.slide_layouts[6]
         total_slides = len(specs)
         for idx, spec in enumerate(specs):
             slide = prs.slides.add_slide(blank_layout)
+            if hide_master_sp:
+                slide._element.set("showMasterSp", "0")
             self._render_slide_by_spec(slide, spec, idx + 1, total_slides)
             if spec.notes and hasattr(slide, "notes_slide"):
                 slide.notes_slide.notes_text_frame.text = spec.notes

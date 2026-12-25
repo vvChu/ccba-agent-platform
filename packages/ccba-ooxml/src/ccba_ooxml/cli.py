@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 
+from ._cli_pptx import dispatch_pptx_command, register_pptx_subparsers
 from .pack import pack_document, validate_document
 from .pptx import CCBAPresentationTheme, DeckBuilder
 from .unpack import unpack_document
@@ -217,6 +218,7 @@ def main() -> None:
 
     _add_calc_sheet_subparser(subparsers)
     _add_tech_report_subparser(subparsers)
+    register_pptx_subparsers(subparsers)
 
     args = parser.parse_args()
 
@@ -339,6 +341,9 @@ def main() -> None:
 
     elif args.command == "tech-report":
         _run_tech_report_cli(args)
+
+    elif dispatch_pptx_command(args):
+        return
 
 
 if __name__ == "__main__":
