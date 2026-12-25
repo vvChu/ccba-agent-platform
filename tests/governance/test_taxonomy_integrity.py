@@ -478,3 +478,28 @@ def test_hub_wide_no_universal_to_hub_or_core_to_noncore_relative_links() -> Non
         "Found Hub-Spoke ADR-0066 relative link violations (use inline code + bundle/[Hub] tag):\n"
         + "\n".join(violations)
     )
+
+
+def test_zero_legacy_workflows_path_references_in_skills() -> None:
+    """Block legacy `.agents/workflows` references in Hub skills, disk directory, and catalog (WF-C1)."""
+    legacy_re = re.compile(r"\.agents[/\\]workflows", re.IGNORECASE)
+    violations: list[str] = []
+
+    for md_file in sorted(SKILLS_DIR.rglob("*.md")):
+        if ".skill_versions" in md_file.parts:
+            continue
+        for lineno, line in enumerate(md_file.read_text(encoding="utf-8").splitlines(), 1):
+            if legacy_re.search(line):
+                violations.append(f"{md_file.relative_to(HUB_ROOT)}:{lineno}: {line.strip()}")
+
+    assert not violations, (
+        "Found forbidden legacy `.agents/workflows` reference(s) in .agents/skills/:\n"
+        + "\n".join(violations)
+    )
+    assert not WORKFLOWS_DIR.exists() or not any(WORKFLOWS_DIR.iterdir()), (
+        f"Legacy workflows directory must remain removed/empty on Hub: {WORKFLOWS_DIR}"
+    )
+    catalog_data = yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")) or {}
+    assert catalog_data.get("workflows", []) == [], (
+        f"catalog.yaml['workflows'] must remain empty on Hub, got {catalog_data.get('workflows')}"
+    )

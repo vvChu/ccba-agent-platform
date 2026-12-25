@@ -21,7 +21,7 @@ Kỹ năng này thực hiện quy trình đánh giá thể chế kiến trúc (A
 
 2.  **Đánh giá thể chế kiến trúc, linter và cấu trúc (Architecture Gates & Linter Check):**
     - **Cổng 0 (The Determinism Gate):** Kiểm tra xem tác vụ có thể giải quyết 100% bằng thuật toán tất định (regex, AST parsing, logic toán học thuần túy, file I/O không cần LLM) hay không. Nếu có $\rightarrow$ Phân tầng Tier 1 (Package Function trong `packages/*/src/`). **TỪ CHỐI** viết dưới dạng SKILL.md.
-    - **Cổng 1 (The Orchestration Gate):** Kiểm tra xem tác vụ có điều phối nhiều tác tử song song, chuyển trạng thái StateGraph checkpoints hoặc cần con người phê duyệt (HITL) hay không. Nếu có $\rightarrow$ Phân tầng Tier 3 (Composite Orchestrator trong `.agents/workflows/`).
+    - **Cổng 1 (The Orchestration Gate):** Kiểm tra xem tác vụ có điều phối nhiều tác tử song song, chuyển trạng thái StateGraph checkpoints hoặc cần con người phê duyệt (HITL) hay không. Nếu có $\rightarrow$ Phân tầng Tier 3 (Composite Orchestrator trong `.agents/skills/` khai báo `tier: orchestrator`).
     - **Kiểm định Chỉ số Granularity Placement Index (GPI Gate):**
       * Kiểm tra xem frontmatter có khai báo đầy đủ khối `gpi: {s, k, a, p}` hay không.
       * Chạy lệnh CLI kiểm định trực tiếp:
@@ -42,7 +42,7 @@ Kỹ năng này thực hiện quy trình đánh giá thể chế kiến trúc (A
       * Kiểm tra kỹ năng đa chế độ (Multi-mode Check): Nếu skill hỗ trợ nhiều chế độ chạy qua file sibling (`MODES.md`), kiểm tra xem `Tiêu chí hoàn thành:` ở các pha phân tích và bàn giao đã bao quát hành vi riêng biệt của từng mode hay chưa.
       * Kiểm tra cổng kiểm thử xác thực máy tính (Deterministic Verification Gate per ADR-0058): Kiểm tra xem pha nghiệm thu / hoàn tất có chỉ định lệnh kiểm thử xác định khách quan (`ccba-harness verify-patch` hoặc `verify-doc`) hay chưa. Cảnh báo lỗi nếu pha hoàn tất chỉ có tiêu chí định tính mơ hồ dẫn tới Premature Completion.
       * Kiểm tra tính hợp lệ của các liên kết tương đối (relative links), phát hiện các đường dẫn tuyệt đối hoặc link hỏng.
-      * Kiểm tra định danh skill trong frontmatter: thuộc tính `name:` phải tuân thủ chuẩn namespace tổ chức bắt đầu bằng tiền tố `ccba-` (hoặc `bigbim-` đối với kỹ năng BIM). Không tạo file wrapper tại `.agents/workflows/` do Antigravity hỗ trợ Slash Command Native trực tiếp từ `SKILL.md`.
+      * Kiểm tra định danh skill trong frontmatter: thuộc tính `name:` phải tuân thủ chuẩn namespace tổ chức bắt đầu bằng tiền tố `ccba-` (hoặc `bigbim-` đối với kỹ năng BIM). Không tạo tệp workflow wrapper di sản ngoài `.agents/skills/` do Antigravity hỗ trợ Slash Command Native trực tiếp từ `SKILL.md`.
       * Kiểm tra skill hoặc nhánh thích ứng từ nguồn bên ngoài phải có blockquote attribution (tên nguồn, tác giả, loại giấy phép).
     - **Tiêu chí hoàn thành:** Xác nhận vượt qua Cổng 0, Cổng 1, $GPI \ge 12.0$, không chứa script > 100 LOC và lập danh sách chi tiết các vi phạm linter tĩnh kèm vị trí dòng.
 

@@ -90,7 +90,7 @@ Khi kỹ năng hỗ trợ nhiều chế độ chạy qua các cờ dòng lệnh 
 1.  **Độ dài mô tả frontmatter:** Trường `description` của các kỹ năng kích hoạt bởi mô hình (model-invoked, không cấu hình `disable-model-invocation: true`) bắt buộc phải súc tích và có độ dài tối đa là **180 ký tự**.
 2.  **Tiêu chí hoàn thành:** Mọi bước hướng dẫn quy trình (dưới các tiêu đề `Process` hoặc `Quy trình`) phải có một dòng bắt đầu bằng `Tiêu chí hoàn thành:` hoặc `Completion Criterion:` chỉ rõ trạng thái hoàn thành định lượng.
 3.  **Liên kết tương đối (Relative links):** Mọi dẫn chiếu sang tệp tin khác trong cùng kỹ năng hoặc workspace phải sử dụng relative link hoạt động được, không dùng link tuyệt đối (absolute link) trừ phi đó là tài liệu web ngoài.
-4.  **Định danh Namespace & Slash Command Native (ADR 0047):** Mọi kỹ năng CCBA phải đặt tên bắt đầu bằng tiền tố `ccba-*` (hoặc `bigbim-*` đối với kỹ năng BIM) trong thuộc tính `name:`. Thuộc tính `name:` này đóng vai trò là Slash Command native (`/ccba-...`) trong IDE Antigravity mà không cần tạo tệp wrapper trong `.agents/workflows/`. Sau khi tạo hoặc sửa skill, luôn chạy `python scripts/governance/compile_catalog.py` để tự động lập chỉ mục vào `catalog.yaml`.
+4.  **Định danh Namespace & Slash Command Native (ADR 0047):** Mọi kỹ năng CCBA phải đặt tên bắt đầu bằng tiền tố `ccba-*` (hoặc `bigbim-*` đối với kỹ năng BIM) trong thuộc tính `name:`. Thuộc tính `name:` này đóng vai trò là Slash Command native (`/ccba-...`) trong IDE Antigravity mà không cần tạo tệp workflow wrapper di sản ngoài `.agents/skills/`. Sau khi tạo hoặc sửa skill, luôn chạy `python scripts/governance/compile_catalog.py` để tự động lập chỉ mục vào `catalog.yaml`.
 5.  **Attribution (Ghi nhận nguồn gốc):** Khi skill hoặc nhánh được thích ứng từ nguồn bên ngoài, bắt buộc phải ghi blockquote attribution ngay dưới tiêu đề nhánh/skill, bao gồm: tên nguồn, tác giả, loại giấy phép. Ví dụ: `> Nguồn gốc: Thích ứng từ skill-name của Author (License Type).`
 
 ---
@@ -106,12 +106,12 @@ Khi kỹ năng hỗ trợ nhiều chế độ chạy qua các cờ dòng lệnh 
 2. **Tầng 2 — Cognitive Interfaces (`.agents/skills/` & `references/*.md`):**
    - Các module nhận thức tự đóng gói (self-contained) tuân thủ chuẩn mở *Agent Skills*.
    - Phân cấp rõ ràng giữa **Standalone Kernel Skills** (Tier 2B) và **Progressive References** (Tier 2A).
-3. **Tầng 3 — Composite Orchestrators (`.agents/workflows/`):**
+3. **Tầng 3 — Composite Orchestrators (`.agents/skills/` với `tier: orchestrator`):**
    - Đồ thị trạng thái (StateGraph), quy trình phân quyền đa tác tử (Multi-Agent Coordination), hoặc các quy trình yêu cầu con người phê duyệt (Human-in-the-loop / HITL).
 
 ### 6.2. Giai Đoạn 1: Hai Cổng Bất Biến (Structural Invariant Gates)
 - **Cổng 0 (Determinism Gate):** Nếu tác vụ giải quyết được 100% bằng giải thuật xác định $\rightarrow$ Bắt buộc triển khai tại Tầng 1 (`packages/*/src/`). Nghiêm cấm tạo Skill phẳng độc lập.
-- **Cổng 1 (Orchestration Gate):** Nếu tác vụ điều phối đa tác tử song song, yêu cầu StateGraph checkpoints hoặc cần HITL $\rightarrow$ Bắt buộc triển khai tại Tầng 3 (`.agents/workflows/`).
+- **Cổng 1 (Orchestration Gate):** Nếu tác vụ điều phối đa tác tử song song, yêu cầu StateGraph checkpoints hoặc cần HITL $\rightarrow$ Bắt buộc triển khai tại Tầng 3 (`.agents/skills/` với `tier: orchestrator`).
 
 ### 6.3. Giai Đoạn 2: Chỉ Số Phân Rã Kỹ Năng (Granularity & Placement Index - GPI)
 Áp dụng cho các năng lực nhận thức tại Tầng 2:
