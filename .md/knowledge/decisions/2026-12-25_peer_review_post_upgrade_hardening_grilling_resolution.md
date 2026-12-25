@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q5`) — Gia Cố Vận Hành Peer Review Hậu PR `#1149` (Fail-Fast `ACCOUNT_FORBIDDEN`, Wall-Clock Telemetry, Reasoning-First Fallback & YAML `#` Guard)
 
 > **Ngày chốt:** 2026-12-25  
-> **Trạng thái:** `[AWAITING_PROCEED — Pre-Impl APPROVE_PLAN (aa58a85d -> 9277f3bc, Risk 1, 0 blocking), chờ xác nhận proceed]`  
+> **Trạng thái:** `[COMPLETED — PR #1163 @ 333753a5 (Pre-Impl 9277f3bc APPROVE_PLAN & Post-Impl f784586f APPROVE_WITH_CONDITIONS 0 blocking, 8/8 CI, TRIHT 12/12 PASS)]`  
 > **Cổng bàn giao:** `ONE_WAY_DOOR` (`1` Atomic Micro-PR trên worktree sạch từ `origin/main` — chạm `> 3` tệp nguồn nội bộ `ccba-harness` + schema `PeerVerdictTelemetry` (`extra="forbid"`) + `door_policy.py`, kèm `Tradeoff Card` ADR-0067)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`
 > - Query (`--in markdown --out json`): `NO_MATCH` — Mở rộng trực tiếp các module nội bộ hiện hữu của `ccba-harness` (`_peer_failover_signals.py`, `_peer_failover.py`, `_peer_models.py`, `_peer_frontmatter.py`, `_peer_telemetry.py`, `_peer_profiles.py`, `_peer_yaml.py`, `_door_evidence.py`, `door_policy.py`, `peer.py`, `cli/commands/architecture.py`) và `scripts/governance/audit_peer_effectiveness.py`; không thêm Public Seam trùng lặp.
