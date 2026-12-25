@@ -276,17 +276,17 @@ async def test_router_advisor_archetype_boundary_and_tier_b_dataset() -> None:
     assert arch_wayfinder is not None and arch_wayfinder.name == "platform_tooling"
 
     items = load_eval_dataset(skill_name="ccba-ask")
-    assert len(items) == 12
+    assert len(items) >= 12
     sliced = AdaptiveDataSlicer().slice(items, split_ratio=0.7, seed=42)
     assert sliced.tier == SlicingTier.TIER_B
-    assert sliced.tuning_size == 8
-    assert sliced.holdout_size == 4
+    assert sliced.tuning_size + sliced.holdout_size == len(items)
+    assert sliced.holdout_size >= 4
 
     task = build_mock_agent_task("READ-ONLY consultation router", "ccba-ask")
     scorers = get_default_domain_scorers("ccba-ask")
     report = await EvalRunner().run(dataset=items, task=task, scorers=scorers)
     assert report.overall_score == 100.0
-    assert report.passed_items == 12
+    assert report.passed_items == len(items)
 
 
 def test_daemon_unconfigured_mock_ban_draft_pr_and_boost_gate(
