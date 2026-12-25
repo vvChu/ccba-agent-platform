@@ -9,13 +9,13 @@
 - **RULE-1.12 [ADR60]**:Unignore !.agents/teams/;4 Hubs(ccba-agent-platform,ccba-ai-gateway,ccba-legal-knowledge,ccba-bim-knowledge).
 - **RULE-1.13 [Ext]**:No raw model/IP/paths(CCBA_BRAIN_MIRROR_DIR,check_hardcoded_parameters.py,# ccba:allow-raw-model|ip);choose_model()->tier-ocr|fast|reasoning|local/embedding-default;Maskara detect_secrets_in_text & redact_secrets_and_pii(0700/0600,surrogateescape dec/enc,O_NOFOLLOW/fchmod/win32 S_IWRITE,no bare "[",covering-span union);concat synth test secrets;scan_spoke_cleanliness.
 - **RULE-1.14 [ADR62]**:assess_catalog_freshness blocks --apply when stale;Kahn(spoke_bootstrap.py).
-- **RULE-1.18 [ADR66]**:bundle:_core|_software;scope:hub|spoke|universal;required_skills=.agents/skills/.
+- **RULE-1.18 [ADR66]**:bundle:_core|_software;scope:hub|spoke|universal;0 rel-link universal->hub/_core->non-_core(all subpaths,inline+$CCBA_HUB_PATH);required_skills=.agents/skills/.
 - **RULE-1.20 [ADR61]**:posture:/seam_ids:;no dangling ADR refs(sync_hub_adr_matrix.py).
 - **RULE-1.23 [ADR67]**:classify_pr_door+streak(K>=3/72h|>200L->ONE_WAY_DOOR,+walkthrough.md);validate_tradeoff_card(Core,Invalidation,Hunk#L<=30L);TRADEOFF_CARD_INVALID.
 - **RULE-1.24 [ADR46]**:15 ROLE_ID(IDOP-CCBA-WAY);Hub SSOT idop_bridge.py;no ROLE_ID in SystemPrompt.
 - **RULE-1.25 [24KB]**:docs/rules/*.md<=24KB(test_rule_invariants.py);sync_layer2_rules rm LEGACY_MONOLITHIC_RULES(is_symlink()|exists()).
 - **RULE-1.26 [Trig]**:Không dùng...(<=180c,ADR-0040);description/triggers:(score_skill_match,STAY_OFF_ROUTING_MATRIX);Layer07;5-dest /ccba-contribute-to-hub(TVPLCrawler+SHA-256);SKILL_DEPRECATION_ALIASES.
-- **RULE-1.27 [Wave2]**:Cross-bundle demote(`_core`->`_software`) preserves non-SW default sync(`DEPRECATED_REPLACED` if target synced,else `RETIRED_HUB_SKILLS` `REMOVED` only on `--prune-unscoped`,CI disjoint active Hub);`mi_ceiling=3500` LF tokens(`test_real_codebase_skill_token_budget_ratchet`);rm local gitignored `.skill_versions/` after deleting skills;keep `CANONICAL_ANCHORS`(30 rows) immutable.
+- **RULE-1.27 [Wave2]**:Cross-bundle demote(`_core`->`_software`) keeps non-SW sync(`DEPRECATED_REPLACED` if target synced,else `RETIRED_HUB_SKILLS` `REMOVED` on `--prune-unscoped`,CI disjoint);`mi_ceiling=3500` LF(`test_real_codebase_skill_token_budget_ratchet`);rm `.skill_versions/` post-delete;`CANONICAL_ANCHORS`(30) immutable.
 - **RULE-1.28 [Wave3]**:4 CI Health Ratchets:AGENTS.md<=3000+symmetric `## Core Invariants`;Skills 1:1(`portals.yaml==index.html==**/SKILL.md`)<=72,dmi!=True<=21,model-only<=13,0 dmi=False in token baseline;strict_quarantine=True+legacy_bypasses==[];ccba_ooxml(22+59 shims)&ccba_harness(32+218 shims,governance=47,sunset 2027-06-30).
 
 ## Miền 2. CI & Chất Lượng
@@ -38,7 +38,7 @@
 
 ## Miền 4. Điều Phối
 - **RULE-4.1 [Entry]**:Issue->/ccba-new-feature #<id>(!=/ccba-implement).
-- **RULE-4.2 [Slash]**:catalog.yaml(command:/...);ALLOWED_HOST_COMMANDS(/plan|/teamwork|/swarm);references/*.md no bare /cmd(SLASH_CMD_RE);Mode Dispatch->L3.
+- **RULE-4.2 [Slash]**:catalog.yaml(command:/...);ALLOWED_HOST_COMMANDS(/plan|/teamwork|/swarm);no bare/post-backtick /cmd(SLASH_CMD_RE,avoid `cmd`/nh);Mode->L3.
 - **RULE-4.3 [Exit]**:Split flags(--compare,--port,--improve,--copy-raw);MODES.md.
 - **RULE-4.4 [AI PR]**:audit_pr_comments.py --repo;Copilot(Changes recommended/COMMENTED);CodeRabbit(Actionable comments posted:[1-9]\d*;NO_AI_REVIEW [WARN] 0/--require-review 3).
 - **RULE-4.8 [Triage]**:AI advisory only,no auto-merge(door-triage);update_arch_stats.py.
