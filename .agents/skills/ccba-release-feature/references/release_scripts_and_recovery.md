@@ -153,3 +153,11 @@ git worktree add --detach /tmp/wt-clean-check HEAD
 python scripts/_guardrails/check_spoke_cleanliness.py --path /tmp/wt-clean-check
 git worktree remove /tmp/wt-clean-check && git worktree prune
 ```
+
+## 7. Helper `process_safety` Cho Spoke & Lưu Ý Symlink `.venv`
+
+- **Symlink `.venv` trên Spoke cũ:** Nếu `.gitignore` còn `.venv/` (có `/` cuối), gỡ symlink `.venv` trên linked worktree trước `--phase pre` và dùng `<main-repo>/.venv/bin/python` ở Cổng 0.2.
+- **Thu hồi `pytest` mồ côi trên Spoke (không giả định `scripts/eval/*` tồn tại cục bộ):**
+  ```bash
+  python -c "import os, pathlib, sys; hub = pathlib.Path(os.environ.get('CCBA_HUB_PATH', '../ccba-agent-platform')).resolve(); (hub / 'scripts/eval/process_safety.py').is_file() and (sys.path.extend([str(hub), str(hub / 'packages/ccba-harness/src')]) or __import__('scripts.eval.process_safety', fromlist=['ensure_single_instance']).ensure_single_instance('pytest'))"
+  ```

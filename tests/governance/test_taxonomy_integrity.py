@@ -503,3 +503,43 @@ def test_zero_legacy_workflows_path_references_in_skills() -> None:
     assert catalog_data.get("workflows", []) == [], (
         f"catalog.yaml['workflows'] must remain empty on Hub, got {catalog_data.get('workflows')}"
     )
+
+
+@pytest.mark.parametrize(
+    "skill_name",
+    (
+        "ccba-platform",
+        "ccba-to-spec",
+        "ccba-new-feature",
+        "ccba-teamwork",
+        "ccba-create-pr",
+        "ccba-release-feature",
+    ),
+)
+def test_wave_b_skills_adr_0061_0067_and_token_contracts(skill_name: str) -> None:
+    """Lock Wave B L3 cleanliness, ADR-0061/0067 anchors across SKILL.md+references/, and <=3600 tok (WF-R1)."""
+    from ccba_harness.economy import count_skill_tokens_lf
+    from ccba_harness.skill_validator import SkillValidator
+
+    skill_dir = SKILLS_DIR / skill_name
+    skill_md = skill_dir / "SKILL.md"
+    assert skill_md.is_file(), f"Missing {skill_md}"
+
+    issues = SkillValidator(HUB_ROOT).audit_skill_directory(skill_dir)
+    assert not issues, f"SkillValidator issues in {skill_name}: {issues}"
+
+    skill_text = skill_md.read_text(encoding="utf-8")
+    tokens = count_skill_tokens_lf(skill_text)
+    assert tokens <= 3600, f"{skill_name}/SKILL.md exceeded 3600 LF tokens: {tokens}"
+
+    refs_dir = skill_dir / "references"
+    combined = (
+        skill_text
+        + "\n"
+        + "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in (sorted(refs_dir.glob("*.md")) if refs_dir.is_dir() else [])
+        )
+    )
+    for marker in ("find-seam", "index_sha256", "door-triage", "Plan != Post-Impl"):
+        assert marker in combined, f"{skill_name} missing required ADR anchor {marker!r}"

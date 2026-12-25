@@ -32,184 +32,76 @@ triggers:
 
 # Kỹ năng: Tạo Pull Request Chuẩn CCBA Platform (CCBA Pull Request Flow)
 
-Quy trình tự động hóa kiểm định chất lượng mã nguồn tại chỗ (Shift-Left Gate), bảo vệ nhánh chính (`<default_branch>`), đẩy mã nguồn và khởi tạo GitHub Pull Request kèm vòng lặp theo dõi CI tích xanh và đối soát góp ý từ Copilot Review. *(Lệnh: `/ccba-create-pr`)*
+Quy trình kiểm định chất lượng tại chỗ (Shift-Left Gate), bảo vệ nhánh chính (`<default_branch>`), đẩy mã nguồn, mở GitHub Pull Request và đồng hành Dual-Gate CI & AI Reviewers. *(Lệnh: `/ccba-create-pr`)*
 
 ---
 
-## 🛡️ Bước 0: Main Branch Guard (Tự động phát hiện & bảo vệ nhánh chính)
-
-1. **Lấy tên branch hiện hành & xác định nhánh chính (Default Branch):**
-   ```bash
-   git branch --show-current
-   git symbolic-ref --short refs/remotes/origin/HEAD
-   ```
-   *Xác định `<current_branch>` và `<default_branch>` (`main`/`master` từ `origin/HEAD`, fallback `origin/main` / `origin/master`).*
-2. **Nếu đang ở nhánh chính (`<default_branch>`)**: Kiểm tra xem có commit nào chưa được push lên remote không:
-   ```bash
-   git log origin/<default_branch>..<default_branch> --oneline
-   ```
-3. **Nếu có commit trên nhánh chính chưa push** $\rightarrow$ Tự động tạo feature branch hồi tố (Retroactive Branch Creation):
-   - Phân tích các thông điệp commit gần nhất để suy ra loại công việc (`feat`, `fix`, `docs`, `refactor`, `chore`) và mô tả ngắn gọn.
-   - Gợi ý tên branch chuẩn (ví dụ: `feat/improve-pr-automation` hoặc `fix/query-timeout`).
-   - Sau khi người dùng đồng ý, thực hiện tách nhánh an toàn:
-     ```bash
-     git branch <tên-branch>
-     git reset --hard origin/<default_branch>
-     git checkout <tên-branch>
-     ```
-4. **Nếu đang ở nhánh chính nhưng KHÔNG có commit mới**:
-   - Dừng lại và nhắc nhở: *"Không có thay đổi nào trên `<default_branch>` để tạo PR. Hãy dùng `/ccba-new-feature` để tạo feature branch trước khi lập trình."*
-5. **Nếu đã ở nhánh tính năng (`feat/*`, `fix/*`, `proposal/*`)**: Tiếp tục Bước 1.
-
-- **Tiêu chí hoàn thành:** Đảm bảo toàn bộ commit nằm trên đúng nhánh tính năng, nhánh chính (`<default_branch>`) được bảo vệ tuyệt đối.
+## 🛡️ Bước 0: Main Branch Guard
+1. Kiểm tra `git branch --show-current` và `git symbolic-ref --short refs/remotes/origin/HEAD` (xác định `<default_branch>`).
+2. Nếu ở `<default_branch>` và có commit chưa push (`git log origin/<default_branch>..<default_branch> --oneline`) $\rightarrow$ **Retroactive Branch Creation** (`git branch <tên> && git reset --hard origin/<default_branch> && git checkout <tên>`) sau khi người dùng duyệt.
+3. Nếu ở `<default_branch>` không có commit mới $\rightarrow$ dừng và nhắc dùng `/ccba-new-feature`.
+- **Tiêu chí hoàn thành:** Toàn bộ commit nằm trên đúng nhánh tính năng, `<default_branch>` được bảo vệ.
 
 ---
 
-## 🧪 Bước 1: Kiểm định Chất lượng Local Shift-Left Gate (ADR-0058 Hard Completion Lock)
-
-Trước khi đẩy mã nguồn lên remote, Agent **BẮT BUỘC** thực hiện kiểm tra tại chỗ để đảm bảo không đưa code lỗi lên GitHub Actions CI:
-
-1. **Kiểm tra trạng thái Working Tree:**
-   ```bash
-   git status --short
-   ```
-   *Nếu còn thay đổi dở dang, hoàn tất commit hoặc stash trước khi tiếp tục.*
-
-2. **Chạy bộ kiểm chuẩn cục bộ (Scoped Shift-Left Gate):**
-   - **Tại Hub Platform (`ccba-agent-platform`):**
+## 🧪 Bước 1: Kiểm định Chất lượng Local Shift-Left Gate (`ADR-0058` / `ADR-0061`)
+1. Xác nhận `git status --short` sạch (commit/stash nếu còn thay đổi dở dang).
+2. Chạy kiểm chuẩn cục bộ:
+   - **Hub:**
      ```bash
-     # Nếu thay đổi liên quan đến kỹ năng/governance:
      python -m ccba_harness verify-patch --preset skill
-     # Nếu thay đổi liên quan đến monorepo packages/code:
      python -m ccba_harness verify-patch --preset code
-     # Nếu có sửa đổi dưới scripts/ (kiểm tra lại trần AST <= 50 dòng SAU khi chạy ruff format):
-     python -m pytest scripts/tests/ -q
-     # Quét rò rỉ nhạy cảm trên raw unified diff trước khi đẩy nhánh (khớp cổng PR Danger Triage & Verifier Gate, quét cả tests/):
+     python -m pytest scripts/tests/ -q                   # nếu sửa scripts/
      python scripts/governance/sanitize_review_diff.py --base origin/<default_branch> --head HEAD --check
      ```
-   - **Tại Legal / Knowledge Corpus Spokes:** `python scripts/validate_legal_spoke.py`
-   - **Tại Software / Enterprise Governance Spokes** *(không giả định `scripts/validate_legal_spoke.py` hay `scripts/eval/*` tồn tại cục bộ)*:
-     ```bash
-     # Harness đặc thù của Spoke (ví dụ verify-idop, verify-erp) nếu có:
-     python .agents/skills/verify-<spoke>/harness/runner.py
-     # Hoặc scoped pytest (nếu có bộ test) kèm cổng vệ sinh Spoke:
-     python -m pytest tests/ -q && python scripts/_guardrails/check_spoke_cleanliness.py
-     ```
-   - **Nhánh chính bận (`RULE-4.21`):** Kiểm định, tách nhánh và mở PR trên `git worktree` cô lập từ `origin/<default_branch>`.
-3. **Quy tắc chặn lỗi tại nguồn:**
-   - Nếu kiểm chuẩn trả về mã thoát `0`: Mã nguồn đạt chuẩn, chuyển sang Bước 2.
-   - Nếu có lỗi kiểm thử hoặc vi phạm linting: **DỪNG LẠI NGAY LẬP TỨC**, sửa lỗi tại chỗ và commit lại trước khi đẩy lên remote.
-
-- **Tiêu chí hoàn thành:** Toàn bộ rào chắn kiểm chuẩn cục bộ (gồm `verify-patch`, scoped pytest và `sanitize_review_diff.py --check`) đạt 100% PASS (Exit Code 0).
+   - **Legal Spokes:** `python scripts/validate_legal_spoke.py`
+   - **Software / Enterprise Spokes:** `python .agents/skills/verify-<spoke>/harness/runner.py` (nếu có) hoặc `python -m pytest tests/ -q && python scripts/_guardrails/check_spoke_cleanliness.py`.
+   - **Reuse-First & Quarantine (`ADR-0061`):** Xác nhận diff tuân thủ Seam (`ccba-platform find-seam`, `index_sha256`) và không để lọt `# ccba:quarantine` thiếu issue hoặc quá hạn.
+   - **Nhánh chính bận (`RULE-4.21`):** Kiểm định và mở PR trên `git worktree` cô lập từ `origin/<default_branch>`.
+- **Tiêu chí hoàn thành:** Mọi kiểm chuẩn cục bộ (`verify-patch`, scoped pytest, `sanitize_review_diff.py --check`, rà `# ccba:quarantine`) trả Exit Code `0`.
 
 ---
 
-## 📤 Bước 2: Đẩy Mã Nguồn Lên Remote (Push & Set Upstream)
-
-1. **Lấy tên branch hiện tại & tiền kiểm quyền OAuth `workflow` khi chạm `.github/workflows/*` (`RULE-5.11`):**
-   ```bash
-   git branch --show-current
-   # Nếu remote origin dùng HTTPS và nhánh sửa tệp dưới .github/workflows/:
-   git remote get-url origin
-   git diff --name-only origin/<default_branch>..HEAD -- .github/workflows/
-   gh auth status
-   ```
-   - Nếu `origin` dùng `https://` **và** commit trên nhánh có sửa `.github/workflows/*` nhưng `gh auth status` chưa liệt kê scope `workflow`: **DỪNG trước khi đẩy nhánh**, không tự đổi giao thức remote; hướng dẫn người dùng chạy `gh auth refresh -h github.com -s workflow` (hoặc chủ động dùng SSH) rồi tiếp tục.
-2. **Đẩy branch lên remote và thiết lập tracking:**
-   ```bash
-   git push -u origin <current_branch>
-   ```
-
-- **Tiêu chí hoàn thành:** Đã xác nhận phạm vi OAuth `workflow` khi nhánh chạm `.github/workflows/*` trên remote HTTPS, `git push` thoát mã `0` và branch có mặt đầy đủ trên `origin`.
+## 📤 Bước 2: Đẩy Mã Nguồn (`Push & Set Upstream`)
+1. Nếu `origin` dùng `https://` và diff chạm `.github/workflows/`, kiểm tra `gh auth status` có scope `workflow` (`RULE-5.11`); thiếu $\rightarrow$ dừng và hướng dẫn `gh auth refresh -h github.com -s workflow`.
+2. Đẩy nhánh: `git push -u origin <current_branch>`.
+- **Tiêu chí hoàn thành:** Đã kiểm tra scope `workflow` (nếu áp dụng) và `git push` thoát mã `0`.
 
 ---
 
-## 🚀 Bước 3: Tự Động Khởi Tạo Pull Request (GitHub CLI `gh`)
-
-1. **Kiểm tra xác thực GitHub CLI:**
+## 🚀 Bước 3: Khởi Tạo Pull Request & Cổng `ADR-0067`
+1. Đọc khuôn mẫu **Show-Me Visual & Merge Danger `v1.3.0 #1120`** (đầy đủ `## Summary`, `## Evidence` với `- **Before:**` / `- **After:**`, và `## Merge Danger` với `**Door:**` / `**Blast Radius:**`) cùng fallback thủ công tại [`references/pr_body_and_dual_gate_guide.md`](references/pr_body_and_dual_gate_guide.md); ghi ra tệp tạm `<body_file>` (gắn `Closes #<id>` nếu có issue).
+2. **Tiền kiểm `One-Way Door`, `TradeoffCard` & Post-Impl Peer Gate (`ADR-0067`):**
    ```bash
-   gh auth status
+   python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card
+   # Khi ONE_WAY_DOOR hoặc --wave-mode pre-live:
+   python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card --require-post-impl-review
    ```
-2. **Phân tích thông tin để tạo Title & Body chuẩn CCBA:**
-   - **Xác định Base Branch:** Lấy tên nhánh chính (`<default_branch>`) từ Bước 0 (`main` hoặc `master`).
-   - **Tiêu đề PR (Conventional Commits):** Trích xuất từ tiền tố branch (`feat/`, `fix/`, `refactor/`) và commit đầu tiên.
-   - **Liên kết Issue:** Nếu branch có chứa mã Issue (ví dụ `feat/issue-266-...` hoặc có tham số `--issue <id>`), tự động gắn `Closes #<id>` vào phần cuối của PR body.
-   - **Mô tả PR (`PR Body` — Khuôn mẫu Show-Me Visual & Merge Danger `v1.3.0 #1120`):** Kiểm tra tồn tại [`.github/pull_request_template.md`](../../../.github/pull_request_template.md) tại repo hiện tại trước khi gọi `read_file` (tên tệp chữ thường trên Linux; không truy cập `PULL_REQUEST_TEMPLATE.md` viết hoa); nếu Spoke chưa có tệp này, bỏ qua `read_file` và dùng trực tiếp cấu trúc 3 phần chuẩn mực bên dưới kèm ngôn ngữ nghiệp vụ từ `CONTEXT.md`:
-     ```markdown
-     ## Summary
-
-     <chọn góc nhìn trực quan nhỏ nhất làm rõ điểm cốt lõi: pseudocode cho thuật toán, call tree cho luồng gọi runtime, file tree cho tái cấu trúc thư mục, sơ đồ Mermaid cho tương tác thành phần, hoặc khối diff tập trung>
-
-     ## Evidence
-
-     - **Before:** <kết quả test lỗi / output CLI cũ / ảnh chụp màn hình trước khi sửa>
-     - **After:** <kết quả test xanh / output CLI mới / ảnh chụp màn hình sau khi sửa>
-
-     ## Merge Danger
-
-     **Door:** <One-way hoặc Two-way>
-     **Blast Radius:** <Localized | Package-wide | Monorepo-wide | Spoke-affecting>
-     ```
-     Kèm danh sách các commit trên branch tính năng so với nhánh chính:
-     ```bash
-     git log origin/<default_branch>..HEAD --pretty=format:"- %s"
-     ```
-   - **Tiền kiểm `One-Way Door` & `TradeoffCard` (`ADR-0067`):** Ghi mô tả PR ra tệp tạm `<body_file>` (tuyệt đối không truyền chuỗi Markdown dài trực tiếp qua `--body`), sau đó chạy kiểm định phân loại cửa rủi ro và thẻ đánh đổi (`#L<a>-L<b>` tối đa 30 dòng):
-     ```bash
-     python -m ccba_harness door-triage <changed_files> --pr-body-file <body_file> --enforce-tradeoff-card
-     ```
-3. **Kiểm tra chống trùng lặp & Khởi tạo Pull Request bằng GitHub CLI (`RULE-4.21`, `RULE-5.11`):**
+   Bắt buộc có bằng chứng Post-Impl `ccba-peer` (`code_review` / `arch_audit`, `blocking == 0`; nguyên tắc **`Plan != Post-Impl`**).
+3. Chống trùng và mở PR qua REST (`RULE-4.21`, `RULE-5.11`):
    ```bash
-   # Chống trùng PR, tạo PR qua -F, và cập nhật body/label qua REST (tránh lỗi GraphQL gh pr edit):
    gh pr list --head <current_branch> --json number,url
    gh pr create --title "<Title>" -F <body_file> --base <default_branch> --head <current_branch> --assignee "@me"
    gh api repos/<owner>/<repo>/pulls/<PR_NUMBER> -X PATCH -F body=@<body_file>
    gh api repos/<owner>/<repo>/issues/<PR_NUMBER>/labels -f 'labels[]=in-progress' --silent
    ```
-4. **Fallback thủ công (nếu `gh` chưa cài hoặc chưa đăng nhập):**
-   - Trích xuất URL tạo PR từ `git remote get-url origin`: `https://github.com/<owner>/<repo>/compare/<default_branch>...<current_branch>`.
-   - In đường dẫn kèm mẫu tiêu đề và mô tả để người dùng mở trên trình duyệt.
-
-- **Tiêu chí hoàn thành:** Lệnh `door-triage --enforce-tradeoff-card` trả về Exit Code `0`, không phát sinh PR trùng lặp, và Pull Request được mở thành công trên GitHub trỏ đúng base branch (`<default_branch>`) kèm link PR và mã số PR.
+- **Tiêu chí hoàn thành:** `door-triage` đạt Exit Code `0`, không trùng PR, Pull Request được mở kèm link & mã số PR.
 
 ---
 
-## 🔄 Bước 4: Đồng Hành Dual-Gate CI & Copilot Review (Reactive Wakeup Invariant)
-
-> [!IMPORTANT]
-> **Tuyệt đối không kết thúc quy trình ngay sau khi mở PR.** Agent phải đồng hành cho đến khi toàn bộ CI tích xanh và mọi góp ý của Copilot Review được xử lý.
-
-1. **Lấy mã số PR vừa tạo:**
-   ```bash
-   gh pr view --json number,url -q ".number"
-   ```
-2. **Theo dõi GitHub Actions CI (Cổng 1):**
-   - Chạy kiểm tra: `gh pr checks <PR_NUMBER>`.
-   - **Rào chắn Zero-Polling Policy (RULE-4.8):** Nếu `gh pr checks <PR_NUMBER>` báo `no checks reported` ngay sau khi vừa tạo PR do độ trễ webhook đăng ký CI của GitHub, coi như check đang khởi tạo và gọi **duy nhất** `schedule` (`DurationSeconds: 240`, không kèm tool khác trong cùng lượt) thay vì báo lỗi thiếu CI. Khi các check đã đăng ký và đang chạy, ưu tiên khởi chạy nền `gh pr checks <PR_NUMBER> --watch` (`WaitMsBeforeAsync: 500`) rồi **lập tức kết thúc lượt (End Turn)** để hệ thống đánh thức qua *Reactive Wakeup* đúng 1 lần khi hoàn tất. Nếu dùng `schedule` cho ma trận CI Hub (`~6–7` phút), bắt buộc áp dụng backoff phân tầng (`DurationSeconds: 240` lần đầu $\to$ `60` pha đuôi) thay vì đặt `60s` liên tiếp; **tuyệt đối không** gọi thêm tool nào khác trong cùng lượt với `schedule` và **tuyệt đối CẤM** vòng lặp `manage_task(status)` làm ô nhiễm context.
-3. **Theo dõi AI Code Reviewers (Copilot & Cursor Bugbot — Cổng 2):**
-   - Kiểm tra bot review (tại Hub gọi trực tiếp `scripts/validation/audit_pr_comments.py`, tại Spoke gọi qua `CCBA_HUB_PATH`):
-     ```bash
-     # Tại Hub:
-     python scripts/validation/audit_pr_comments.py --pr <PR_NUMBER>
-     # Tại Spoke:
-     python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validation/audit_pr_comments.py" --pr <PR_NUMBER>
-     ```
-   - Chờ Copilot hoặc Bugbot hoàn tất review (không merge khi `reviewRequests` vẫn còn chứa bot reviewer).
-   - **Đối soát Invariants:** Rà soát các góp ý của bot đối chiếu với tập luật 10 Invariants tại [`.github/bugbot-rules.md`](../../../.github/bugbot-rules.md) (Hub) hoặc `.agents/rules/bugbot-rules.md` (Spoke).
-4. **Tự chữa lành (Self-Healing Loop):**
-    - Nếu CI thất bại: Đọc log qua `gh run view <RUN_ID> --log-failed` $\rightarrow$ Vá lỗi $\rightarrow$ Commit & push.
-    - Nếu AI Reviewer (Copilot hoặc Bugbot) góp ý: Refactor code, giải trình vào báo cáo nghiệm thu tại `.md/knowledge/reports/walkthrough.md` (kèm review_id `PRR_...` hoặc inline comment `id` theo RULE-4.10; tuyệt đối không lưu tại `.md/walkthrough.md` trần) $\rightarrow$ Commit & push.
-    - Lặp lại đến khi 100% checks xanh và `audit_pr_comments.py` trả về exit code 0.
-
-- **Tiêu chí hoàn thành:** 100% CI Checks tích xanh và toàn bộ review của Copilot/Bugbot được giải quyết triệt để tuân thủ 10 Invariants (`python scripts/validation/audit_pr_comments.py --pr <PR_NUMBER>` trả về Exit Code `0`, `0` vòng lặp `manage_task` polling).
+## 🔄 Bước 4: Đồng Hành Dual-Gate CI & Copilot Review
+- Nạp đầy đủ `Zero-Polling Policy (RULE-4.8)` và `Self-Healing Loop` tại [`references/pr_body_and_dual_gate_guide.md`](references/pr_body_and_dual_gate_guide.md).
+- Tóm tắt: dùng `gh pr checks <PR_NUMBER> --watch` (nền + End Turn) hoặc `schedule` backoff `240s -> 60s` (**cấm** polling `manage_task`); chạy `python scripts/validation/audit_pr_comments.py --pr <PR_NUMBER>` exit `0`; đối chiếu [`.github/bugbot-rules.md`](../../../.github/bugbot-rules.md) và giải trình bot comment vào `.md/knowledge/reports/walkthrough.md` kèm `review_id` (`RULE-4.10`).
+- **Tiêu chí hoàn thành:** 100% CI xanh và `audit_pr_comments.py` thoát mã `0`.
 
 ---
 
-## 🏁 Bước 5: Bàn Giao Kích Hoạt `/ccba-release-feature`
+## 🏁 Bước 5: Bàn Giao `/ccba-release-feature`
+Cung cấp link PR và hướng dẫn người dùng gọi `/ccba-release-feature` để squash merge và đóng issue.
+- **Tiêu chí hoàn thành:** Báo cáo nghiệm thu hoàn tất bàn giao.
 
-Sau khi PR đã sẵn sàng (CI xanh, Copilot sạch):
-1. Cung cấp liên kết PR cho người dùng.
-2. Hướng dẫn bước kế tiếp:
-   > *"Pull Request đã vượt qua 100% CI Checks và kiểm chuẩn Copilot. Hãy gọi lệnh `/ccba-release-feature` để đối soát, squash merge và tự động đóng issue."*
+## Progressive Disclosure & Reference Index (Level 3)
 
-- **Tiêu chí hoàn thành:** Báo cáo nghiệm thu hoàn tất bàn giao cho quy trình release.
+| Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
+| :--- | :--- |
+| [`references/pr_body_and_dual_gate_guide.md`](references/pr_body_and_dual_gate_guide.md) | Khuôn mẫu PR Body 3 phần, fallback thủ công, `Zero-Polling Policy` & `Self-Healing Loop` |

@@ -1,17 +1,12 @@
 {
-  "ccba-ask": 4013,
   "ccba-book-compiler": 5985,
-  "ccba-build-skill": 5247,
-  "ccba-code-review": 4763,
-  "ccba-contribute-to-hub": 5002,
-  "ccba-create-pr": 4394,
-  "ccba-create-verification-skill": 4929,
+  "ccba-build-skill": 5240,
+  "ccba-code-review": 4703,
+  "ccba-contribute-to-hub": 4988,
+  "ccba-create-verification-skill": 4906,
   "ccba-design": 6863,
-  "ccba-grilling": 4199,
-  "ccba-new-feature": 5846,
-  "ccba-platform": 4393,
-  "ccba-session-retrospective": 6584,
-  "ccba-teamwork": 5693,
-  "ccba-update-spoke": 4412,
-  "ccba-xia": 6433
+  "ccba-grilling": 4193,
+  "ccba-session-retrospective": 6570,
+  "ccba-update-spoke": 4293,
+  "ccba-xia": 6430
 }
