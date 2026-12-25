@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khử False Positive `env-secret` Cho Định Danh Tokenizer & Biểu Thức Code (`PR #1161`, `Fixes #1152`)
+## `fix(ccba-maskara)`: Siết Ranh Giới `TOKEN(?!I[ZS])`, Miễn Trừ Lời Gọi Không Nháy & Bổ Sung CI Guard Quét Kỹ Năng Hub (`<= 200 LOC`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-25`):**
+> - [#1161](https://github.com/vvChu/ccba-agent-platform/pull/1161) (`267da724`, `--squash` từ `f7588fee`, `5` files, `+85 / -8` = `93` LOC diff, `ONE_WAY_DOOR` `AUTHZ_SECURITY` kèm `Tradeoff Card` ADR-0067; tự động đóng `Issue #1152`; branch `fix/issue-1152-maskara-tokenized-fp` & worktree đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081` (tái sử dụng nguyên bản `maskara_scanner.v1`, không mở rộng Public API Seam); Post-Impl `code_review` độc lập qua MCP `ccba-peer` (model chéo họ `copilot-gpt-4-1`, session `6e61cdfb-38e3-4615-9660-4d5852d075e7`, **`FINAL_ACCEPT`**, Risk `1`, `0` blocking, `2` advisory đối soát `§20.3`, `same_family: false`, `local_only_review: false`); `door-triage --enforce-tradeoff-card --require-post-impl-review` (`tradeoff_card_valid: true`, `post_impl_review_evidence.valid: true`); `audit_pr_comments.py --repo vvChu/ccba-agent-platform --pr 1161` exit `0` (`0` bình luận chặn/chưa xử lý).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1161` MERGED (`267da724`), `Issue #1152` `CLOSED`, `python -m ccba_maskara.cli scan --files .agents/skills/ccba-ai-gateway-sdk/references/hybrid_rag_search.md` (`exit 0`, `1 file(s) checked. 100% clean.`), `pytest packages/ccba-maskara/tests` (`39 passed in 0.19s`, gồm PBT `3B-MSK-3`), `pytest tests/governance/test_skills_docs_integrity.py` (`22 passed in 1.45s`), `run_verify_maskara.py` (`6 passed in 0.09s`), `verify-patch --preset ci` (`8/8 PASS`), `validate_skills.py` (`72/72 PASS`), `sanitize_review_diff.py --check` (`PASS`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages PASS `--all --stress`: `ccba-maskara` `0.45s`, `root-tests` `752 passed, 1 skipped, 10 deselected in 24.76s`), Cổng 0.3 `PASS` (`100% Hermetic`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), Base-Ancestor `a6cc1369` → `origin/main` (`exit 0`).**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Siết rule `env-secret` & bộ lọc code call** | [`_rules.py`](../../../packages/ccba-maskara/src/ccba_maskara/_rules.py), [`_scanner.py`](../../../packages/ccba-maskara/src/ccba_maskara/_scanner.py) | Siết `TOKEN` và `AUTH[_-]?TOKEN` thành `TOKEN(?!I[ZS])` / `AUTH[_-]?TOKEN(?!I[ZS])` để loại false positive trên định danh NLP (`tokenized`, `tokenizer`, `tokenize`, `tokenizing`, `tokenization`, biến thể UK `tokenis*`, `tokenized_corpus`, `auth_tokenizer`) nhưng giữ nguyên recall trên secret thật (`API_TOKEN`, `AUTH_TOKEN`, `JWT_TOKEN`, `TOKENIZER_API_KEY`, `TOKENIZER_SECRET`). Thêm `_UNQUOTED_CODE_CALL_RE` tuyến tính + `_is_unquoted_code_call()` miễn trừ hẹp lời gọi hàm/phương thức không đặt trong nháy kết thúc `(`/`()` và không chứa `]`, bảo toàn bất biến `3B-MSK-3` cho giá trị bọc ngoặc vuông và mật khẩu chứa dấu chấm/ngoặc đơn. |
+| **Regression Tests & Hub Skills CI Guard** | [`test_scanner.py`](../../../packages/ccba-maskara/tests/test_scanner.py), [`test_skills_docs_integrity.py`](../../../tests/governance/test_skills_docs_integrity.py) | Bổ sung `test_env_secret_excludes_nlp_tokenizers_and_code_calls_without_losing_recall()` bao phủ đầy đủ false positive & true positive (`#1152`) và thêm `test_hub_skills_pass_maskara_precommit_scan()` quét toàn bộ `.agents/skills/**/*.md` ở ngưỡng pre-commit (`critical`/`high`/`medium`) ngăn tái diễn khi đồng bộ Hub → Spoke. |
+| **Đồng bộ Provenance Harness** | [`verify-ccba-maskara/SKILL.md`](../../../packages/ccba-harness/.agents/skills/verify-ccba-maskara/SKILL.md) | Cập nhật `sync_commit` (`a6cc136909949a666e20c9ce36db7a62d643dedb`), mã băm LF `covered_sha256` cho `_rules.py` & `_scanner.py`, và line anchors `_scanner.py:341-367` / `:549-566`; `run_verify_maskara.py` PASS `6/6` và `Base-Ancestor` xác thực `exit 0`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vá 3 Lỗi Bất Biến `FileMutexLock` (`INV-1..3`) & Chuyển PBT Slice sang Green (`PR #1159`, Ticket 2)
 ## `fix(ccba-harness)`: Khắc Phục `INV-1..3` Trong `FileMutexLock` & Xác Thực Green Toàn Bộ 3 `LockedRegressionCase` + Fuzz 60 Seeds (`<= 200 LOC`)
 
