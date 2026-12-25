@@ -1,3 +1,21 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vá 3 Lỗi Bất Biến `FileMutexLock` (`INV-1..3`) & Chuyển PBT Slice sang Green (`PR #1159`, Ticket 2)
+## `fix(ccba-harness)`: Khắc Phục `INV-1..3` Trong `FileMutexLock` & Xác Thực Green Toàn Bộ 3 `LockedRegressionCase` + Fuzz 60 Seeds (`<= 200 LOC`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-25`):**
+> - [#1159](https://github.com/vvChu/ccba-agent-platform/pull/1159) (`93fe5dcd`, `--squash` từ `7daf52ee`, `2` files, `+79 / -57` = `136` LOC diff, `PAVED_ROAD`, `0` chạm `trace_regression.py` / `door_policy.py` / `verifier.py` / `__init__.py`; branch `fix/bombadil-mutex-pbt-slice-t2` & worktree đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `ADR-0061` receipt `4f877081` (tái sử dụng nguyên bản `FileMutexLock` + `TraceRegressionHarness`, không mở rộng Public API Seam); `door-triage` (`PAVED_ROAD`, `exceeded_loc_budget: false`, `post_impl_review_required: false`); `audit_pr_comments.py --repo vvChu/ccba-agent-platform 1159` exit `0` (`0` bình luận chặn/chưa xử lý).
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1159` MERGED (`93fe5dcd`), `python -O -m pytest test_mutex_hybrid.py test_mutex_pbt_pipeline.py test_trace_regression.py -v` (`34 passed in 1.68s`), `python -m pytest test_mutex_hybrid.py test_mutex_pbt_pipeline.py -v` (`9 passed in 1.47s`; PBT slice `0.32s < 0.5s` SLA), cross-package mutex regression (`53 passed in 2.86s`), `test_speed_guard.py --strict` (`PASS`), `ruff check` & `ruff format --check` (`0` issues), `mypy` (`0` issues), `verify-patch --preset ci` (`8/8 PASS`), `sanitize_review_diff.py --check` (`PASS`), TRIHT Cổng 0.1 `PASS`, Cổng 0.2 (`12/12` packages PASS `--all --stress`: `root-tests` `751 passed, 1 skipped, 10 deselected`), Cổng 0.3 `PASS` (`100% Hermetic`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`).**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Vá 3 bất biến `INV-1..3`** | [`_mutex.py`](../../../packages/ccba-harness/src/ccba_harness/_mutex.py) | `+35 / -14` dòng: (`INV-1`) tách `except TimeoutError: raise` trước khối `except Exception: pass` và thay `assert fd is not None` bằng `if fd is None: continue` (an toàn `python -O`, `exc.__cause__ is None`); (`INV-2`) lưu `fd` và `thread_lock` dùng chung theo ref-count `count` trên `_active_locks[resolved_path]` + `_lock_depth` từng instance, chỉ unlock/close/unlink OS lock và nhả `thread_lock` khi `count <= 0` bất kể thứ tự hay lặp lại `release()`; (`INV-3`) thêm guard `if not self.is_locked: return` ngay đầu `release()`. |
+| **Chuyển PBT sang Green & Fuzz 60 seeds** | [`test_mutex_pbt_pipeline.py`](../../../packages/ccba-harness/tests/test_mutex_pbt_pipeline.py) | `200` dòng ($\le 200$ LOC, hàm dài nhất `44` dòng $\le 50$, adapter `_to_failure_bundle` `12` dòng $< 25$, runtime `0.32s < 0.5s`): chuyển cả 3 `LockedRegressionCase` sang khẳng định Green (`replay_offline().passed is True`, `composite_score == 100.0`) trên `FileMutexLock` thật kèm đối chứng âm `_BuggyStub` (`passed is False`), fuzz `60` seeds ($\ge 50$) đạt `0` vi phạm, và kiểm chứng trực tiếp `INV-1..3` dưới `python -O`. |
+| **Bảo toàn hợp đồng cũ & Tiến độ Tickets** | [`test_mutex_hybrid.py`](../../../packages/ccba-harness/tests/test_mutex_hybrid.py) & `.md/knowledge/issues/bombadil-mutex-pbt-slice/tickets.md` | `test_mutex_hybrid.py` nguyên vẹn `8/8 PASS` dưới cả `python` và `python -O`; Ticket 2 đánh dấu `[x]` hoàn thành (`PR #1159`, `93fe5dcd`), khép kín toàn bộ chu kỳ Red → Green của lát cắt dọc Bombadil PBT trên `FileMutexLock`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Vertical Slice PBT 3 Tầng Kiểu Bombadil trên `FileMutexLock` (`PR #1156`, Ticket 1)
 ## `test(ccba-harness)`: Lát Cắt Dọc Kiểm Thử Đặc Tính 3 Tầng Chứng Thực Red & Khóa `LockedRegressionCase` (`<= 200 LOC`, `0` Sửa Mã Sản Xuất)
 
