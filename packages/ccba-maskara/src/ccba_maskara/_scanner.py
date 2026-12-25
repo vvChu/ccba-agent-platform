@@ -183,6 +183,22 @@ _SAFE_AUTH_CONFIG_ENUMS: frozenset[str] = frozenset(
 )
 
 
+_UNQUOTED_CODE_CALL_RE = re.compile(
+    r"^\[?[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\(\))?)+\(?$"
+)
+
+
+def _is_unquoted_code_call(val: str, key_hint: str) -> bool:
+    """Return True for unquoted code call fragments like `[doc.lower().split()` or `obj.get(`."""
+    if not val or "]" in val or not val.endswith(("(", "()")):
+        return False
+    if key_hint and key_hint.endswith(val):
+        prefix_len = len(key_hint) - len(val)
+        if prefix_len > 0 and key_hint[prefix_len - 1] in ("'", '"'):
+            return False
+    return bool(_UNQUOTED_CODE_CALL_RE.match(val))
+
+
 def _is_safe_auth_config_enum(key_stem: str, lower_val: str) -> bool:
     """Return True only when a non-secret config selector key holds an exact safe enum."""
     return (
@@ -232,6 +248,8 @@ def is_safe_or_template(val: str, key_hint: str = "") -> bool:
     ):
         return True
     if _is_safe_auth_config_enum(key_stem, lower):
+        return True
+    if _is_unquoted_code_call(stripped, key_hint):
         return True
     return stripped.startswith(_COLLECTION_PREFIXES)
 

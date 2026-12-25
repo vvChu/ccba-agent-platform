@@ -17,12 +17,12 @@ gpi:
 metadata:
   author: CCBA
   version: 1.0.0
-sync_commit: "3f8f8932107ad93e7e66d73b194c601079c4d662"
+sync_commit: "a6cc136909949a666e20c9ce36db7a62d643dedb"
 covered_sha256:
   packages/ccba-maskara/src/ccba_maskara/__init__.py: "b91f469756a712b010193590ca7d524e318a8bafae181917014493b7370830ca"
-  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "81aede37b608aec412d68fdbcb345b1a6e7fe2bf9479edac969a114985c50fb5"
+  packages/ccba-maskara/src/ccba_maskara/_scanner.py: "5077507ea92b72e6a15d62432fbc86fb3acf3579fa8ef0b2fb6db29dcf02c031"
   packages/ccba-maskara/src/ccba_maskara/_redactor.py: "edc5b1001c77162b4cb0c155b633cb1b9f77600f8a66046d18f0e5bfba7673ae"
-  packages/ccba-maskara/src/ccba_maskara/_rules.py: "89db39f2babb588da03219cdb0acce016115b9d7de3594d054a8707964d676cf"
+  packages/ccba-maskara/src/ccba_maskara/_rules.py: "0b4eab20186d35199ebf784b30ecb46ca444fc51911581df2c976880dde0b87c"
   packages/ccba-maskara/src/ccba_maskara/_locator.py: "e568f2801703a890835675541fa3cd5a5c2d128b6e528063b6c21f677992891f"
 verification_mode:
   - scaffold
@@ -47,10 +47,10 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-mas
 ## 🏛️ Platform-Aware Architecture Posture
 
 - **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp các Public Deep Seams của `ccba_maskara` (`MaskaraScanner`, `detect_secrets_in_text`, `redact_secrets_in_text`, `redact_secrets_and_pii`, `apply_raw_redactions`, `backup_and_write`, `is_binary`, `REGEX_PATTERNS`, `PII_REGEX_PATTERNS`) tương ứng với kỹ năng `ccba-maskara`.
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit cơ sở `3f8f8932107ad93e7e66d73b194c601079c4d662` (tổ tiên gần nhất của Wave 3B-2 `#1124`) kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit cơ sở `a6cc136909949a666e20c9ce36db7a62d643dedb` (Issue `#1152`) kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
-  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:323-349`), không gọi mạng tới LiteLLM Gateway thực.
-  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:531-548`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
+  - Việc kiểm chứng bằng `use_llm=True` cô lập qua mock `ccba_ai.ai.chat` (`_scanner.py:341-367`), không gọi mạng tới LiteLLM Gateway thực.
+  - Khi `scan_file` gặp symlink, thư mục, tệp nhị phân, tệp vượt `25 MB` (`MAX_FILE_SIZE`), hoặc tên tệp không thuộc nhóm session/config text (`_scanner.py:549-566`), hàm trả về `skipped=1` thay vì ném ngoại lệ (`bug_path_2`).
 
 ---
 
