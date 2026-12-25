@@ -49,6 +49,15 @@ from .inventory import (
     pptx_inventory,
     save_inventory,
 )
+from .master_template import (
+    CCBA_LAYOUT_NAMES,
+    MASTER_TEMPLATE_FILENAME,
+    CCBALayout,
+    build_ccba_component_kit,
+    build_ccba_master_template,
+    get_master_template_path,
+    load_ccba_master_template,
+)
 from .qa import (
     PPTXQAReport,
     audit_and_validate_pptx,
@@ -124,6 +133,14 @@ __all__ = [
     "audit_and_validate_pptx",
     "check_brand_compliance",
     "export_slides_com_safe",
+    # Master PowerPoint Template (.potx) & Component Kit
+    "CCBA_LAYOUT_NAMES",
+    "CCBALayout",
+    "MASTER_TEMPLATE_FILENAME",
+    "build_ccba_component_kit",
+    "build_ccba_master_template",
+    "get_master_template_path",
+    "load_ccba_master_template",
     # Inventory & Inspection
     "ParagraphData",
     "ShapeData",
