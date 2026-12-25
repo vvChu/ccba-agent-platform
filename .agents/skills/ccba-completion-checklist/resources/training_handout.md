@@ -10,11 +10,11 @@
 ## Mục tiêu
 
 Sau buổi tập huấn, học viên có khả năng:
-1. Hiểu cấu trúc 4 nhóm hồ sơ hoàn thành công trình theo NĐ 06/2021
+1. Hiểu cấu trúc 4 nhóm hồ sơ hoàn thành công trình theo NĐ 207/2026/NĐ-CP (Phụ lục VII)
 2. Xác định hồ sơ bắt buộc vs có điều kiện theo từng loại công trình
 3. Phân biệt trách nhiệm của các bên (CĐT, NT, TVGS, TV TK)
 4. Sử dụng checklist để kiểm tra tính đầy đủ hồ sơ
-5. Nhận biết các thay đổi dự kiến trong NĐ QLCL 2026
+5. Nhận biết quy định chuyển tiếp (Điều 53 NĐ 207/2026/NĐ-CP) cho công trình khởi công trước 01/07/2026
 
 ---
 
@@ -23,9 +23,10 @@ Sau buổi tập huấn, học viên có khả năng:
 ### Phần 1: Tổng quan (15 phút)
 
 #### 1.1. Căn cứ pháp lý
-- Nghị định 06/2021/NĐ-CP (được thay thế bởi NĐ 105/2025/NĐ-CP) — Phụ lục VIb
-- Nghị định 35/2023/NĐ-CP (sửa đổi)
-- Luật Xây dựng 2025 (hiệu lực 01/07/2026)
+- Nghị định 207/2026/NĐ-CP (Điều 28, Phụ lục VII — thay thế NĐ 06/2021/NĐ-CP từ 01/07/2026)
+- Nghị định 217/2026/NĐ-CP (quản lý hoạt động xây dựng, khảo sát xây dựng Điều 11–15)
+- Luật Xây dựng 2025 số 135/2025/QH15 (hiệu lực 01/07/2026)
+- Luật PCCC số 55/2024/QH15 và Nghị định 105/2025/NĐ-CP (lĩnh vực PCCC, hiệu lực 01/07/2025)
 
 #### 1.2. Tại sao hồ sơ hoàn thành quan trọng?
 - Cơ sở pháp lý cho nghiệm thu, bàn giao
@@ -106,11 +107,10 @@ Sau buổi tập huấn, học viên có khả năng:
 - Những thay đổi ảnh hưởng đến hồ sơ hoàn thành
 - {{Cập nhật chi tiết khi có NĐ hướng dẫn}}
 
-#### 4.2. Dự thảo NĐ QLCL 2026
-- Đang lấy ý kiến (tháng 3/2026)
-- Dự kiến thay thế NĐ 06/2021
-- Các điểm thay đổi chính dự kiến
-- {{Sử dụng bảng so sánh từ file "05. Bang so sanh ND moi va ND cu.pdf"}}
+#### 4.2. Nghị định 207/2026/NĐ-CP (hiệu lực 01/07/2026)
+- Chính thức thay thế NĐ 06/2021/NĐ-CP (và các phần sửa đổi tại NĐ 35/2023, NĐ 175/2024, NĐ 14/2026, NĐ 67/2026) theo Điều 52 Khoản 2
+- Danh mục hồ sơ hoàn thành công trình chuyển sang Phụ lục VII (Điều 28); nhật ký thi công và BVHC theo Phụ lục II (Điều 15)
+- Hồ sơ công trình khởi công trước 01/07/2026 áp dụng điều khoản chuyển tiếp tại Điều 53 NĐ 207/2026/NĐ-CP
 
 ---
 
