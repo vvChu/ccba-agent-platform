@@ -13,6 +13,12 @@ Both presets enforce a **single unified CCBA Brand v3.4 palette** (`#363883` Dar
 
 - **Bundled Master Template:** `ccba_ooxml/templates/assets/CCBA_Master_Template_v3.4.potx` — genuine OOXML Slide Master (`CCBA Brand v3.4` Theme Color Scheme + `Segoe UI` Vietnamese Font Scheme + locked IBST-BIM logo/red rule/tri-color footer slogan) with **10 named Slide Layouts** (`CCBALayout.TITLE_COVER` through `CCBALayout.BLANK_CHROME`, including full-bleed `#363883` `SECTION_DIVIDER_DARK`).
 - **Dual-use API:** Humans double-click `.potx` (or copy-paste from `build_ccba_component_kit()`); AI scripts call `prs = load_ccba_master_template()` and pass `master_backed=True` to `add_executive_chrome()` so newly added manual slides (`Ctrl+M`) inherit the exact same CCBA chrome and theme.
+- **One-line CLI Entry Points (`python -m ccba_ooxml ...`):**
+  - `pptx-template -o Templates/` — exports `.potx`, 12-slide Component Kit `.pptx`, 1-click `install_ccba_pptx_template.ps1`, and Vietnamese guide.
+  - `source-audit report.docx --target-year 2026` — Phase 1 arithmetic sum & year-consistency pre-audit.
+  - `exec-deck deck.yaml -o out.pptx` — declarative YAML-IR executive presentation compiler with automatic Brand v3.4 QA.
+  - `pptx-qa out.pptx --export-pngs qa_pngs/` — unified OOXML + geometry + title-wrap + Brand v3.4 gate & COM PNG exporter.
+  - `pptx-pdf out.pptx --with-notes` — Presentation PDF or Speaker-Notes read-ahead PDF via PowerPoint COM.
 
 ---
 
