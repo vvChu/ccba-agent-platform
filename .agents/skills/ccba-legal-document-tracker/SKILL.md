@@ -41,7 +41,7 @@ Skill hỗ trợ theo dõi, phân tích và so sánh các Văn bản Pháp luậ
 ## When to Use
 
 - Cần **cập nhật danh mục VBPL** đang theo dõi (thêm mới, thay đổi trạng thái)
-- Cần **so sánh VBPL cũ ↔ mới** (VD: NĐ 06/2021 vs dự thảo NĐ QLCL 2026) qua AST diff tự động
+- Cần **so sánh VBPL cũ ↔ mới** (VD: NĐ 06/2021 vs NĐ 207/2026) qua AST diff tự động
 - Cần **hợp nhất văn bản pháp luật** (Luật gốc + các Nghị định sửa đổi bổ sung)
 - Cần **đánh giá tác động** của VBPL mới lên quy trình CCBA
 - Cần **hướng dẫn NotebookLM** để đọc nhanh VBPL hoặc soạn thảo công văn

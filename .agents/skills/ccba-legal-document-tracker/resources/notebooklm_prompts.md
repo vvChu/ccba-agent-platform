@@ -10,14 +10,14 @@ Hướng dẫn sử dụng NotebookLM để đọc nhanh VBPL và soạn thảo 
 
 | Notebook | Sources nên upload | Mục đích |
 |----------|-------------------|----------|
-| `QLCL Công trình` | NĐ 06/2021, NĐ 35/2023, Dự thảo NĐ QLCL 2026 | Tra cứu QLCL |
-| `Luật XD 2025` | Luật XD 2025, Luật XD 2014, các NĐ hướng dẫn | Tra cứu luật |
-| `Hồ sơ hoàn thành` | Phụ lục VIb NĐ 06/2021, Phụ lục dự thảo NĐ mới | Checklist hồ sơ |
+| `QLCL Công trình` | NĐ 207/2026, Luật XD 135/2025 (đối chiếu lịch sử NĐ 06/2021) | Tra cứu QLCL |
+| `Luật XD 2025` | Luật XD 2025 (135/2025/QH15), NĐ 217/2026, NĐ 207/2026, NĐ 206/2026 | Tra cứu luật |
+| `Hồ sơ hoàn thành` | Phụ lục VII NĐ 207/2026 (Điều 28), Phụ lục II (nhật ký & BVHC) | Checklist hồ sơ |
 
 ### Tips upload sources:
 - Upload bản PDF gốc (không scan) cho chất lượng trích xuất tốt nhất
 - Nếu PDF scan → convert sang text (dùng skill `long-form-writer` hoặc LlamaParse) trước khi upload
-- Đặt tên source rõ ràng: `NĐ 06/2021 - QLCL Thi công XD`
+- Đặt tên source rõ ràng: `NĐ 207/2026 - QLCL Thi công XD`
 
 ---
 
@@ -111,7 +111,7 @@ Soạn công văn hướng dẫn nội bộ về việc áp dụng [TÊN VBPL] v
 
 ```
 Soạn thư kỹ thuật yêu cầu nhà thầu bổ sung hồ sơ, dựa trên:
-- Căn cứ: [VBPL liên quan, ví dụ NĐ 06/2021 Điều X Khoản Y]
+- Căn cứ: [VBPL liên quan, ví dụ NĐ 207/2026 Điều X Khoản Y]
 - Hồ sơ còn thiếu: [danh sách từ checklist]
 - Deadline: [thời hạn]
 
