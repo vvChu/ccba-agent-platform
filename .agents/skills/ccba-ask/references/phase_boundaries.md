@@ -23,7 +23,7 @@ Một **giai đoạn (Phase)** là một khối công việc độc lập trong 
 Khi đứng tại ranh giới giai đoạn, hãy duyệt cây quyết định từ trên xuống dưới. **Lựa chọn đầu tiên thỏa mãn điều kiện "Đúng" (Yes) sẽ được áp dụng**:
 
 ### 1. Bạn có thể tiếp tục (Continue) trong phiên này không?
-- **ĐIỀU KIỆN**: Giai đoạn tiếp theo bắt buộc phải dùng phiên làm việc này làm **Nguồn Gốc (Primary Source)**, HOẶC Context Budget còn đủ dung lượng trong vùng thông minh **Smart Zone** (~150k tokens) cho giai đoạn tiếp theo.
+- **ĐIỀU KIỆN**: Giai đoạn tiếp theo bắt buộc phải dùng phiên làm việc này làm **Nguồn Gốc (Primary Source)**, HOẶC Context Budget còn đủ dung lượng trong vùng thông minh **Smart Zone** theo ngưỡng hiệu năng thực tế của model hiện hành (mốc bảo thủ mặc định `< 120k tokens` theo `CONTEXT.md`) cho giai đoạn tiếp theo.
 - *Ví dụ*: Chuyển từ phỏng vấn (`/ccba-grilling`) sang bẻ spec và phân rã tác vụ (`/ccba-to-spec`) nên nằm trong **1 phiên duy nhất** để giữ nguyên lý do thiết kế ban đầu.
 - **Tiếp tục (Continue)** là phương án 0đ (không mất chi phí, không làm mất mát thông tin), hãy ưu tiên chọn trước tiên.
 
@@ -42,8 +42,8 @@ Khi đứng tại ranh giới giai đoạn, hãy duyệt cây quyết định t�
   - Tách một nhánh công việc phụ xuất hiện giữa chừng mà không muốn derail luồng chính.
 
 ### 4. Tác vụ có thể tự động chạy mà không cần người dùng can thiệp?
-- **HÀNH ĐỘNG**: Kích hoạt **Subagent**.
-- *Ví dụ*: Quét kiểm định code review (`/ccba-code-review`), tra cứu tài liệu pháp lý ngầm (`ccba-research`). Subagent chạy trong context độc lập và trả về báo cáo kết quả.
+- **HÀNH ĐỘNG**: Kích hoạt **Subagent**. Trước mọi lời gọi ủy quyền (`invoke_subagent` / `run_workflow`), **BẮT BUỘC** nạp [`delegation_matrix.md`](delegation_matrix.md) và tuân thủ nguyên vẹn các khóa an toàn `ADR-0035`.
+- *Ví dụ*: Quét kiểm định code review (`/ccba-code-review` `[_software]`), tra cứu tài liệu pháp lý ngầm (`/ccba-research` `[_software]`). Subagent chạy trong context độc lập và trả về báo cáo kết quả.
 
 ### 5. Nếu không thỏa mãn các điều kiện trên ➔ Nén Context (Compact Context)
 - **HÀNH ĐỘNG**: Thực hiện **Compact Context (Nén Context)** kèm chỉ thị định hướng cụ thể (ví dụ: "Nén context và bắt đầu giai đoạn triển khai lập trình cho ticket #1").
