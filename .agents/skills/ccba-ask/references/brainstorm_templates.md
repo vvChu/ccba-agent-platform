@@ -1,4 +1,4 @@
-# ccba-brainstorm — Reference Guide
+# Chế độ B của `/ccba-ask` — Brainstorming Reference Guide
 
 > **Mục đích & Ngữ cảnh sử dụng:** Khung mẫu quy trình động não phát tán ý tưởng (Hybrid Rhythm, Deferred Judgment, Party Mode) và hội tụ có kiểm chứng cho Chế độ B của `/ccba-ask`.
 
@@ -20,7 +20,7 @@ Agent bắt buộc đọc và gộp cấu hình chủ đề từ hai nguồn:
 2. **Cục bộ từ Spoke:** Kiểm tra tệp `.md/knowledge/brainstorm_topics.yaml`. Nếu có, đọc và gộp (tệp cục bộ được ghi đè các chủ đề trùng `topic_id` hoặc bổ sung chủ đề mới).
 
 **Xử lý đầu vào trực tiếp & tham số Bypass:**
-* **URL YouTube trong câu lệnh:** Điều phối bóc tách nội dung qua [`/ccba-youtube-learn`](../../ccba-youtube-learn/SKILL.md) (đúng seam video; **không** nạp URL YouTube vào `input_documents/` hay `/ccba-markdown-document-processing`), sau đó chuyển thẳng sang **Bước 4** với chủ đề phù hợp nhất.
+* **URL YouTube trong câu lệnh:** Điều phối bóc tách nội dung qua `/ccba-youtube-learn` `[_consulting]` (đúng seam video; **không** nạp URL YouTube vào `input_documents/` hay `/ccba-markdown-document-processing`), sau đó chuyển thẳng sang **Bước 4** với chủ đề phù hợp nhất.
 * **Đường dẫn ghi chú/tài liệu `.md` hoặc `.txt` bên ngoài:** Đọc trực tiếp tại chỗ để nắm ngữ cảnh (không bắt buộc sao chép vào `input_documents/`), sau đó chuyển thẳng sang **Bước 4**.
 * **Tham số sau ký tự `--` trùng `topic_id`:** Bypass Bước 2, đi thẳng sang **Bước 3** (nếu có tài liệu văn phòng cần chuyển đổi) hoặc **Bước 4**. Nếu không trùng khớp, in cảnh báo `⚠️ Chủ đề '[tham-so]' không tồn tại trong cấu hình.` và chạy Bước 2.
 * **Không có đầu vào trực tiếp và không có tham số:** Chạy **Bước 2**.
@@ -63,7 +63,7 @@ In ra danh sách các chỉ dẫn thảo luận đặc thù (`guidelines`) của
 
 * **Deferred Judgment:** Trong pha phát tán, ghi nhận bình đẳng mọi ý tưởng; giữ lại việc chấm điểm và loại trừ đến Bước 5 (trừ khi người dùng chủ động chọn kỹ thuật *Problem-First* để kiểm chứng giả định trước).
 * **Energy Checkpoint:** Sau mỗi 3–4 vòng, chủ động hỏi: tiếp tục hướng hiện tại, đổi kỹ thuật/bật Party Mode, hay chuyển sang Bước 5 tổng hợp?
-* **Nghiên cứu bổ sung:** Khi cần đối chiếu sâu tài liệu lớn, API ngoài hoặc VBPL, kích hoạt [`/ccba-research`](../../ccba-research/SKILL.md) ở chế độ chỉ đọc.
+* **Nghiên cứu bổ sung:** Khi cần đối chiếu sâu tài liệu lớn, API ngoài hoặc VBPL, kích hoạt `/ccba-research` `[_software]` ở chế độ chỉ đọc.
 
 - **Tiêu chí hoàn thành:** Đã hiển thị guidelines + gợi ý kỹ thuật và đặt đúng 1 câu hỏi mở đầu tiên theo Hybrid Rhythm.
 
@@ -73,13 +73,13 @@ In ra danh sách các chỉ dẫn thảo luận đặc thù (`guidelines`) của
 Chỉ chuyển sang bước này khi người dùng yêu cầu tổng hợp (hoặc chọn "tổng hợp" tại Energy Checkpoint):
 1. **Nhóm phân loại:** Gom toàn bộ ý tưởng thành 3–5 nhóm chủ đề tự nhiên.
 2. **Xếp hạng:** Mời người dùng chọn 3–5 ý tưởng ưu tiên nhất (Agent không tự xếp hạng thay).
-3. **Action items:** Chuyển các ý tưởng được chọn thành bước hành động cụ thể kèm gợi ý kỹ năng kế tiếp ([`/ccba-wayfinder`](../../ccba-wayfinder/SKILL.md), [`/ccba-grilling`](../../ccba-grilling/SKILL.md), hoặc [`/ccba-to-spec`](../../ccba-to-spec/SKILL.md)).
+3. **Action items:** Chuyển các ý tưởng được chọn thành bước hành động cụ thể kèm gợi ý kỹ năng kế tiếp ([`/ccba-wayfinder`](../../ccba-wayfinder/SKILL.md), `/ccba-grilling` `[_software]`, hoặc [`/ccba-to-spec`](../../ccba-to-spec/SKILL.md)).
 4. **Session Document (Ngoại lệ ghi tệp sau khi user xác nhận):** Tạo tệp Markdown trong `.md/knowledge/` (hoặc artifact phiên) ghi nhận đầy đủ:
    - **Intake:** Chủ đề, nguồn đầu vào, ràng buộc, ngày tháng
    - **Ý tưởng phát tán:** Nguyên văn gắn tag `(user)` hoặc `(AI)`
    - **Nhóm phân loại & Ưu tiên:** Bảng gom nhóm và Top lựa chọn của người dùng
    - **Action items:** Bước chuyển tiếp cụ thể
-5. **Khung Cược Trước & Chuyển tiếp Phản biện (Pre-Flight Conviction Handoff):** Ở cuối bản tổng hợp, xuất kèm khối 3 dòng cho phương án ưu tiên số 1 làm đầu vào trực tiếp cho [`/ccba-grilling`](../../ccba-grilling/SKILL.md), [`/ccba-wayfinder`](../../ccba-wayfinder/SKILL.md), hoặc [`/ccba-to-spec`](../../ccba-to-spec/SKILL.md):
+5. **Khung Cược Trước & Chuyển tiếp Phản biện (Pre-Flight Conviction Handoff):** Ở cuối bản tổng hợp, xuất kèm khối 3 dòng cho phương án ưu tiên số 1 làm đầu vào trực tiếp cho `/ccba-grilling` `[_software]`, [`/ccba-wayfinder`](../../ccba-wayfinder/SKILL.md), hoặc [`/ccba-to-spec`](../../ccba-to-spec/SKILL.md):
    ```markdown
    🎯 Cược của tôi: [Giả thuyết / quyết định cốt lõi và mức độ tin tưởng X%]
    💣 Điểm gãy: [Điều kiện thực tế hoặc dữ liệu nào xảy ra sẽ chứng minh cược này sai]
@@ -97,7 +97,7 @@ Khi người dùng yêu cầu *"nhiều góc nhìn"*, *"phản biện ý tưởn
 3. Người dùng vẫn giữ vai trò trung tâm — persona bổ sung góc nhìn, không thay thế quyết định.
 4. Kết thúc Party Mode khi người dùng yêu cầu hoặc sau Energy Checkpoint.
 
-> **Phân biệt với [`/ccba-grilling`](../../ccba-grilling/SKILL.md):** Party Mode phát tán ý tưởng từ nhiều vai trò; Grilling phỏng vấn xoáy để khóa thiết kế của một phương án đã chọn.
+> **Phân biệt với `/ccba-grilling` `[_software]`:** Party Mode phát tán ý tưởng từ nhiều vai trò; Grilling phỏng vấn xoáy để khóa thiết kế của một phương án đã chọn.
 
 - **Tiêu chí hoàn thành:** Ít nhất 2 persona đã đóng góp góc nhìn và được ghi nhận vào phiên, hoặc người dùng chuyển sang Bước 5.
 

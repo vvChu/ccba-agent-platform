@@ -19,6 +19,8 @@ topics:
       - "ccba-ai-pdf-preprocessor"
       - "ccba-legal-document-tracker"
       - "ccba-legal-advisor"
+      - "ccba-legal-intel"
+      - "ccba-legal-ingest"
       - "ccba-research"
     guidelines:
       - "Kiểm tra kỹ số hiệu, điều khoản, ngày ban hành và ngày có hiệu lực chính thức của văn bản pháp lý."
@@ -63,6 +65,7 @@ topics:
       - "bigbim-rase"
       - "bigbim-risk"
       - "bigbim-governance"
+      - "bigbim-vbpl-digest"
       - "ccba-grilling"
     guidelines:
       - "Kiểm tra quy chuẩn định danh duy nhất (Unique ID) cho cấu kiện từ giai đoạn A0."
@@ -87,11 +90,12 @@ topics:
       - "ccba-web-testing"
       - "ccba-ai-gateway-sdk"
       - "ccba-implement"
+      - "ccba-maskara"
       - "ccba-research"
       - "ccba-grilling"
       - "ccba-xia"
     guidelines:
-      - "Tuân thủ tiêu chuẩn chất lượng KISS (Keep It Simple, Stupid) và ưu tiên composition over inheritance."
-      - "Khi thảo luận ứng dụng mã nguồn mở (OSS), kiểm tra trực tiếp 3 chỉ số Live Facts (Stars, Commits, Tip Commit Date <= 120 ngày) và định tuyến qua Ma trận 4 Ô: ưu tiên trích xuất giải thuật tự chủ bằng /ccba-xia nếu repo đã STALE/ARCHIVED thay vì cài làm dependency trực tiếp."
+      - "Tuân thủ tiêu chuẩn chất lượng KISS (Keep It Simple, Stupid), kiểm tra Reuse-First Gate qua ccba-platform find-seam (ADR-0061) và ưu tiên composition over inheritance."
+      - "Khi thảo luận ứng dụng mã nguồn mở (OSS), kiểm tra Live Facts (Stars, Commits, sức sống upstream) và định tuyến qua /ccba-xia để trích xuất giải thuật tự chủ khi kho thượng nguồn đã ngủ đông/đóng băng thay vì cài làm dependency trực tiếp."
       - "Rà soát lỗi bảo mật (OWASP Top 10), rò rỉ API keys, thông tin nhạy cảm."
       - "Viết test suite tự động và tích hợp type hints, docstring Google style."

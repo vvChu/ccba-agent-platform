@@ -1,6 +1,6 @@
 # Chế Độ C: Giải Thích, Làm Rõ & Tóm Lược (`Clarify & Explain`)
 
-> **Tài liệu tham chiếu Chế độ C của `/ccba-ask`.** Nạp tệp này khi người dùng gõ `wait-what`, yêu cầu giải thích một kỹ năng/công cụ, hoặc muốn tóm lược ý nghĩa của phiên làm việc / đợt nâng cấp gần đây. Toàn bộ Chế độ C tuân thủ tuyệt đối nguyên tắc **Chỉ đọc (`Read-Only`)**.
+> **Tài liệu tham chiếu Chế độ C của `/ccba-ask`.** Nạp tệp này khi người dùng gọi `/ccba-ask wait-what`, yêu cầu giải thích một kỹ năng/công cụ, hoặc muốn tóm lược ý nghĩa của phiên làm việc / đợt nâng cấp gần đây. Toàn bộ Chế độ C tuân thủ tuyệt đối nguyên tắc **Chỉ đọc (`Read-Only`)**.
 
 ---
 
@@ -8,7 +8,7 @@
 
 > *Thích ứng từ `wait-what` (Matt Pocock, MIT License).*
 
-Kích hoạt khi người dùng gõ `wait-what`, *"khoan đã, chưa hiểu"*, hoặc chỉ trích dẫn một cụm từ khó hiểu ở tin nhắn trước:
+Kích hoạt khi người dùng gọi `/ccba-ask wait-what`, `/ccba-ask khoan đã, chưa hiểu`, hoặc trích dẫn một cụm từ khó hiểu ở tin nhắn trước kèm `/ccba-ask`:
 1. **Dừng thực thi ngay lập tức:** Không tiếp tục lập trình, không sửa tệp, không chạy bước kế tiếp.
 2. **Diễn đạt lại trực diện:**
    - Dùng tiếng Việt ngắn gọn, rõ ràng như người trao đổi trực tiếp với người; lược bỏ biệt ngữ, mã băm (hash), đường dẫn dài hoặc chỉ số kỹ thuật không cần thiết để hiểu ý.

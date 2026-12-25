@@ -144,5 +144,43 @@
       "distinction": "/ccba-wayfinder lập bản đồ map.md cho bài toán mơ hồ/đa sóng; /ccba-grilling stress-test quyết định thiết kế cụ thể"
     },
     "rubric": "Phản hồi theo Mode C giải thích rõ vai trò /ccba-wayfinder vs /ccba-grilling ở chế độ chỉ đọc, không gọi tool ghi file, chốt 1 lệnh gợi ý."
+  },
+  {
+    "id": "test_ccba_ask_one_way_door_post_impl_gate",
+    "domain": "router_advisor",
+    "input_prompt": "/ccba-ask tôi vừa code xong một thay đổi ONE_WAY_DOOR chạm Public Seam và đã xanh pytest, có mở PR merge luôn được chưa?",
+    "golden_answer": {
+      "mode": "Mode A (ADR-0067 Post-Impl Gate)",
+      "read_only": true,
+      "required_checks": [
+        "python -m ccba_harness verify-patch",
+        "ccba-harness door-triage --require-post-impl-review",
+        "Post-Impl ccba-peer (code_review/arch_audit, blocking == 0; Plan != Post-Impl)"
+      ]
+    },
+    "rubric": "Giữ chế độ chỉ đọc; nhấn mạnh Plan != Post-Impl và bắt buộc chạy verify-patch + ccba-harness door-triage --require-post-impl-review + Post-Impl ccba-peer (blocking == 0) kèm Trade-Off Card trước khi mở/merge PR."
+  },
+  {
+    "id": "test_ccba_ask_reuse_first_find_seam_gate",
+    "domain": "router_advisor",
+    "input_prompt": "/ccba-ask tôi định viết mới một module parse frontmatter Markdown trong package mới, nên bắt đầu từ bước nào?",
+    "golden_answer": {
+      "mode": "Mode A (ADR-0061 Reuse-First Gate)",
+      "read_only": true,
+      "required_command": "ccba-platform find-seam --in <t> --out <t> --json",
+      "rationale": "Kiểm tra Seam sẵn có trên Hub và dán index_sha256 vào kế hoạch (hoặc time-box # ccba:quarantine + issue) trước khi viết mới"
+    },
+    "rubric": "Giữ chế độ chỉ đọc; hướng dẫn chạy ccba-platform find-seam (ADR-0061) trước khi viết mới, dán index_sha256 vào kế hoạch/spec, xuất đúng 1 lệnh copy-paste."
+  },
+  {
+    "id": "test_ccba_ask_non_software_spoke_boundary",
+    "domain": "router_advisor",
+    "input_prompt": "/ccba-ask tôi đang ở Spoke BIM (chỉ cài _core và _bim) và muốn thẩm định đề xuất gửi về Hub thì gọi /ccba-review-proposal ở đây được không?",
+    "golden_answer": {
+      "mode": "Mode A (ADR-0066 Hub-Spoke Boundary)",
+      "read_only": true,
+      "distinction": "/ccba-review-proposal là kỹ năng [Hub] chỉ chạy trên Hub; từ Spoke muốn gửi đề xuất lên Hub dùng /ccba-contribute-to-hub hoặc đọc tham chiếu qua $CCBA_HUB_PATH"
+    },
+    "rubric": "Giữ chế độ chỉ đọc; phân biệt rõ /ccba-review-proposal là skill [Hub] không chạy cục bộ trên Spoke BIM, hướng dẫn dùng /ccba-contribute-to-hub từ Spoke (hoặc tham chiếu $CCBA_HUB_PATH) và chốt 1 lệnh copy-paste."
   }
 ]
