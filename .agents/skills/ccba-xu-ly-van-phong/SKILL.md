@@ -38,7 +38,7 @@ triggers:
 - layout guard
 metadata:
   author: CCBA
-  version: 2.3.2
+  version: 2.4.0
 ---
 
 # Xử lý Văn phòng
