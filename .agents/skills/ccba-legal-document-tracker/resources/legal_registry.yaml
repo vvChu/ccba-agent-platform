@@ -150,8 +150,11 @@ decrees:
   effective_date: '2023-06-20'
   id: ND-35-2023
   issued_date: '2023-06-20'
+  notes: Phần sửa đổi NĐ 06/2021 hết hiệu lực từ 01/07/2026 theo Điều 52 Khoản 2 NĐ 207/2026/NĐ-CP (xem chuyển tiếp tại Điều 53).
+  replaced_by: ND-207-2026
   short_name: NĐ 35/2023
-  status: current
+  status: superseded
+  superseded_date: '2026-07-01'
   title: Nghị định 35/2023/NĐ-CP sửa đổi bổ sung NĐ 06/2021
   topics:
   - quality_management
@@ -173,13 +176,14 @@ decrees:
     - CV lấy ý kiến dự thảo NĐ QLCL.pdf
     path: BIM_VBPL/2026/Dự thảo NĐQLCL2026 lấy ý kiến/
   monitor_url: https://moc.gov.vn/
-  notes: 'Bộ Xây dựng đang lấy ý kiến. File "05. Bang so sanh ND moi va ND cu.pdf"
-    chứa bảng so sánh chi tiết. Dự kiến trình Chính phủ tháng 4/2026.
+  notes: 'Đã được ban hành chính thức thành Nghị định 207/2026/NĐ-CP (hiệu lực 01/07/2026).
 
     '
+  replaced_by: ND-207-2026
   replaces: ND-06-2021
   short_name: Dự thảo NĐ QLCL 2026
-  status: draft
+  status: superseded
+  superseded_date: '2026-07-01'
   title: Dự thảo Nghị định QLCL thay thế NĐ 06/2021
   topics:
   - quality_management
@@ -225,9 +229,11 @@ decrees:
   effective_date: '2026-01-15'
   id: ND-14-2026
   issued_date: '2026-01-15'
-  notes: Sửa đổi mới nhất, đã được hợp nhất vào VBHN 19/VBHN-BXD
+  notes: Phần sửa đổi NĐ 06/2021 hết hiệu lực từ 01/07/2026 theo Điều 52 Khoản 2 NĐ 207/2026/NĐ-CP (xem chuyển tiếp tại Điều 53).
+  replaced_by: ND-207-2026
   short_name: NĐ 14/2026
-  status: current
+  status: superseded
+  superseded_date: '2026-07-01'
   title: Nghị định 14/2026/NĐ-CP sửa đổi bổ sung NĐ 06/2021
   topics:
   - quality_management
@@ -240,13 +246,14 @@ decrees:
   effective_date: '2026-03-25'
   id: VBHN-19-2026
   issued_date: '2026-03-25'
-  notes: 'Bản hợp nhất mới nhất về QLCL.  Sử dụng bản này để tra cứu trong giai đoạn
-    chuyển tiếp  trước khi NĐ QLCL 2026 chính thức có hiệu lực.
+  notes: 'Hết hiệu lực từ 01/07/2026 khi NĐ 207/2026/NĐ-CP thay thế NĐ 06/2021 và các nghị định sửa đổi (Điều 52 Khoản 2). Chỉ dùng đối chiếu chuyển tiếp theo Điều 53.
 
     '
+  replaced_by: ND-207-2026
   short_name: VBHN 19/2026
   source_url: https://moc.gov.vn/
-  status: current
+  status: superseded
+  superseded_date: '2026-07-01'
   title: Văn bản hợp nhất 19/VBHN-BXD (25/03/2026)
   topics:
   - quality_management

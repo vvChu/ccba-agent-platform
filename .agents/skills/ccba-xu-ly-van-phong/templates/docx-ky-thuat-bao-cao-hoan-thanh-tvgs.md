@@ -32,8 +32,8 @@ Kính gửi: {{TEN_CHU_DAU_TU}}
 Viện Khoa học Công nghệ Xây dựng (IBST) báo cáo về công tác tư vấn giám sát thi công xây dựng Gói thầu "{{TEN_GOI_THAU}}" thuộc dự án "{{TEN_DU_AN}}", địa điểm: {{DIA_DIEM_DU_AN}} với các nội dung sau:
 
 I. CÁC CĂN CỨ PHÁP LÝ & QUY CHUẨN
-1. Luật Xây dựng số 50/2014/QH13 và Luật sửa đổi số 62/2020/QH14.
-2. Nghị định số 06/2021/NĐ-CP về quản lý chất lượng công trình xây dựng.
+1. Luật Xây dựng số 135/2025/QH15 (hiệu lực từ 01/07/2026).
+2. Nghị định số 207/2026/NĐ-CP về quản lý chất lượng, thi công xây dựng và bảo trì công trình xây dựng *(công trình khởi công trước 01/07/2026 áp dụng chuyển tiếp theo Điều 53)*.
 3. Hợp đồng tư vấn giám sát số {{SO_HOP_DONG_TVGS}}.
 
 II. QUY MÔ & THÔNG TIN CÔNG TRÌNH
