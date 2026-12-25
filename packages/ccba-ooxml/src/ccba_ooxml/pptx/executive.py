@@ -161,17 +161,24 @@ def add_executive_chrome(
     *,
     subtitle: str | None = None,
     logo_path: str | Path | None = None,
+    master_backed: bool = False,
 ) -> None:
-    """Render CCBA Executive / Town Hall chrome with non-wrapping text boxes."""
-    resolved_logo = Path(logo_path) if logo_path else get_logo_asset_path("logo_ccba_full.png")
-    if resolved_logo and resolved_logo.exists():
-        slide.shapes.add_picture(
-            str(resolved_logo),
-            Inches(0.167),
-            Inches(0.167),
-            width=Inches(1.009),
-            height=Inches(0.550),
-        )
+    """Render CCBA Executive / Town Hall chrome with non-wrapping text boxes.
+
+    When `master_backed=True` (slide created from `CCBA_Master_Template_v3.4.potx`),
+    the fixed Slide Master shapes (logo, top-right red rule, bottom hairline, and
+    centered tri-color slogan) are inherited automatically without duplication.
+    """
+    if not master_backed:
+        resolved_logo = Path(logo_path) if logo_path else get_logo_asset_path("logo_ccba_full.png")
+        if resolved_logo and resolved_logo.exists():
+            slide.shapes.add_picture(
+                str(resolved_logo),
+                Inches(0.167),
+                Inches(0.167),
+                width=Inches(1.009),
+                height=Inches(0.550),
+            )
 
     kicker_tb = slide.shapes.add_textbox(Inches(7.604), Inches(0.44), Inches(5.00), Inches(0.28))
     kicker_tb.text_frame.word_wrap = True
@@ -183,7 +190,8 @@ def add_executive_chrome(
         align=PP_ALIGN.RIGHT,
         first=True,
     )
-    _add_styled_rect(slide, 11.404, 0.74, 1.20, 0.028, EXEC_RED)
+    if not master_backed:
+        _add_styled_rect(slide, 11.404, 0.74, 1.20, 0.028, EXEC_RED)
 
     if title:
         t_tb = slide.shapes.add_textbox(Inches(0.729), Inches(0.98), Inches(11.875), Inches(0.62))
@@ -206,7 +214,8 @@ def add_executive_chrome(
             first=True,
         )
 
-    _add_styled_rect(slide, 0.729, 6.82, 11.875, 0.015, EXEC_BORDER)
+    if not master_backed:
+        _add_styled_rect(slide, 0.729, 6.82, 11.875, 0.015, EXEC_BORDER)
     f_tb = slide.shapes.add_textbox(Inches(0.729), Inches(6.92), Inches(4.15), Inches(0.30))
     append_ooxml_bullet(
         f_tb.text_frame,
@@ -215,22 +224,23 @@ def add_executive_chrome(
         space_after=0.0,
         first=True,
     )
-    # Centered CCBA Brand v3.4 tri-color footer slogan
-    s_footer = slide.shapes.add_textbox(Inches(5.05), Inches(6.91), Inches(3.25), Inches(0.30))
-    append_ooxml_bullet(
-        s_footer.text_frame,
-        [
-            ("Smarter", 9.0, COLOR_CCBA_DARK_BLUE, FONT_EXEC_SEMI, True),
-            ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
-            ("Faster", 9.0, COLOR_IBST_RED, FONT_EXEC_SEMI, True),
-            ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
-            ("Better", 9.0, COLOR_BIM_BRIGHT_BLUE, FONT_EXEC_SEMI, True),
-        ],
-        bullet_char=None,
-        space_after=0.0,
-        align=PP_ALIGN.CENTER,
-        first=True,
-    )
+    if not master_backed:
+        # Centered CCBA Brand v3.4 tri-color footer slogan
+        s_footer = slide.shapes.add_textbox(Inches(5.05), Inches(6.91), Inches(3.25), Inches(0.30))
+        append_ooxml_bullet(
+            s_footer.text_frame,
+            [
+                ("Smarter", 9.0, COLOR_CCBA_DARK_BLUE, FONT_EXEC_SEMI, True),
+                ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
+                ("Faster", 9.0, COLOR_IBST_RED, FONT_EXEC_SEMI, True),
+                ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
+                ("Better", 9.0, COLOR_BIM_BRIGHT_BLUE, FONT_EXEC_SEMI, True),
+            ],
+            bullet_char=None,
+            space_after=0.0,
+            align=PP_ALIGN.CENTER,
+            first=True,
+        )
     p_tb = slide.shapes.add_textbox(Inches(11.804), Inches(6.88), Inches(0.80), Inches(0.34))
     append_ooxml_bullet(
         p_tb.text_frame,

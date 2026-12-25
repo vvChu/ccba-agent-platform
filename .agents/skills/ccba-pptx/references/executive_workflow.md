@@ -9,6 +9,11 @@
 
 Both presets enforce a **single unified CCBA Brand v3.4 palette** (`#363883` Dark Blue, `#005A9C` WCAG AA Primary UI Blue, `#DA251C` IBST Red, `#0093DD` BIM Bright Blue strictly for graphics & `BETTER`), `Segoe UI` (`Regular / Semibold / Black`) on Windows, and the centered tri-color footer slogan `Smarter · Faster · Better`.
 
+### Official Master PowerPoint Template (`.potx`) & Component Kit
+
+- **Bundled Master Template:** `ccba_ooxml/templates/assets/CCBA_Master_Template_v3.4.potx` — genuine OOXML Slide Master (`CCBA Brand v3.4` Theme Color Scheme + `Segoe UI` Vietnamese Font Scheme + locked IBST-BIM logo/red rule/tri-color footer slogan) with **10 named Slide Layouts** (`CCBALayout.TITLE_COVER` through `CCBALayout.BLANK_CHROME`, including full-bleed `#363883` `SECTION_DIVIDER_DARK`).
+- **Dual-use API:** Humans double-click `.potx` (or copy-paste from `build_ccba_component_kit()`); AI scripts call `prs = load_ccba_master_template()` and pass `master_backed=True` to `add_executive_chrome()` so newly added manual slides (`Ctrl+M`) inherit the exact same CCBA chrome and theme.
+
 ---
 
 ## 2. Standard 6-Phase Adaptive Workflow (Path A — Native Windows `ccba_ooxml.pptx`)
