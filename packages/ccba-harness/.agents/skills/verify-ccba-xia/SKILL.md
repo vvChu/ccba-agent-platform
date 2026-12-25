@@ -19,7 +19,7 @@ metadata:
   version: 1.0.3
 sync_commit: "778c25d5e9d30f28c3ec1049b3d531bb5e12b9c2"
 covered_sha256:
-  .agents/skills/ccba-xia/SKILL.md: "77f87f393f4edfb8ab27294315b7da90541845324f200d3ca02b0d3ca3b559ee"
+  .agents/skills/ccba-xia/SKILL.md: "cdbdb9df94e12decb1d13b8d09fe79f15bba7b6f68f353868840806619802da1"
   .agents/skills/ccba-xia/references/modes.md: "6784b9c698268d5ba798513034af572d276a3419295d7ce1ecb9293531a1b3bc"
   scripts/spoke/upstream_evaluator.py: "aa3cdf1ec7929f5ec3233b8b4a8c099b34d9a049b452c0831181e42526c404dc"
   scripts/spoke/_upstream_helpers.py: "8a97f40a64e633789828e658c449cabeb8137e09d03d5d6e7da5e7501e28117f"

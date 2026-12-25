@@ -64,7 +64,7 @@
 2. Xác định phạm vi thay đổi: thêm/bớt/rename thư mục, module, package, script nào.
 3. Thu thập số liệu thống kê thực tế:
    - Đếm thư mục con trong `.agents/skills/` → số lượng skills thực tế
-   - Đếm file `.md` trong `.agents/workflows/` → số lượng active workflows thực tế (hoặc `.md.bak` là archived workflows)
+   - Đếm thư mục con trong `.agents/skills/` → số lượng skills thực tế (lọc `tier: orchestrator` cho Tier 3)
    - Đếm thư mục con trong `packages/` → số lượng packages thực tế
    - Đếm entries `skill_path` trong `catalog.yaml` → số lượng catalog entries
 - **Tiêu chí hoàn thành:** Thu thập đầy đủ số liệu thống kê thực tế về skills, packages, workflows và catalog entries.
@@ -94,7 +94,7 @@ Nếu phát hiện sai lệch → ghi nhận và cập nhật ở Bước 3.
 
 **Tier 2 (khi ảnh hưởng):**
 - Rà soát các Skills và Workflows trong registry Tier 2 ở trên.
-- Tìm kiếm đường dẫn cũ bằng `grep_search` trên `.agents/skills/` và `.agents/workflows/`.
+- Tìm kiếm đường dẫn cũ bằng `grep_search` trên `.agents/skills/`.
 
 **Tier 3 (khi thay đổi lớn):**
 - Chỉ cập nhật ADRs nếu quyết định kiến trúc cũ bị thay thế → tạo ADR mới thay vì sửa ADR cũ.

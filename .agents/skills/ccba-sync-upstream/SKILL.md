@@ -96,7 +96,7 @@ python scripts/spoke/check_claudekit_updates.py --scan-all --repo claudekit-mark
   * **Zero-Duplicate Check:** Đối chiếu với danh mục kỹ năng hiện có trong `catalog.yaml` bằng thuật toán khử trùng lặp mờ.
   * **Khung Quyết Định Phân Rã Hai Giai Đoạn (ADR-0057):**
     - Cổng 0 (Determinism Gate): Tác vụ xác định 100% -> **Tier 1: Package Function / Deep Seam** trong `packages/*/src/`.
-    - Cổng 1 (Orchestration Gate): Tác vụ đa tác tử/checkpoints/HITL -> **Tier 3: Composite Orchestrator** trong `.agents/workflows/`.
+    - Cổng 1 (Orchestration Gate): Tác vụ đa tác tử/checkpoints/HITL -> **Tier 3: Composite Orchestrator** (`.agents/skills/`, `tier: orchestrator`).
     - Giai đoạn 2 (Chỉ số GPI): $GPI < 12.0$ -> **Tier 2A: Progressive Reference** trong `references/*.md`; $GPI \ge 12.0$ -> **Tier 2B: Standalone Kernel Skill** trong `.agents/skills/ccba-<name>/`.
   * **Đánh giá tương thích:** Khả năng chuyển đổi từ TS/Node sang chuẩn Python Monorepo (`ruff`, `mypy`, `pytest`).
 - **Tiêu chí hoàn thành:** Báo cáo [port_recommendations.md](../../../.md/knowledge/port_recommendations.md) được cập nhật và bảo vệ nguyên vẹn vùng ghi chú của kỹ sư (`Parse-Protection`).

@@ -96,7 +96,7 @@ python -m ccba_harness evaluate-gpi --name <tên-skill> --s <S> --k <K> --a <A> 
 ### Phần 3.3: Định tuyến Đầu ra Dựa trên JSON
 Agent bắt buộc đọc trường `tier` (chuỗi `ArchitectureTier.value` đầy đủ; lưu ý các mã ngắn `tier-1..tier-3` chỉ là tham số CLI của `--existing-tier`) và cờ top-level `allow_standalone_skill` trong JSON trả về (không chỉ dựa vào Exit Code 0):
 - **Cổng 0 (`tier: "Tier 1: Package Function / Deep Seam"`):** **DỪNG LẠI NGAY**, triển khai tại Tầng 1 (`packages/*/src/`). Nghiêm cấm tạo Skill phẳng độc lập.
-- **Cổng 1 (`tier: "Tier 3: Composite Orchestrator"`):** **DỪNG LẠI NGAY**, triển khai tại Tầng 3 (`.agents/workflows/` hoặc Orchestrator khai báo `tier: orchestrator`).
+- **Cổng 1 (`tier: "Tier 3: Composite Orchestrator"`):** **DỪNG LẠI NGAY**, triển khai tại Tầng 3 (`.agents/skills/` khai báo `tier: orchestrator`).
 - **Tier 2A (`tier: "Tier 2A: Progressive Reference"` hoặc `allow_standalone_skill: false`):** Tạo tệp tham chiếu tăng tiến tại `.agents/skills/<parent-skill>/references/<tên-skill>.md` (kèm cờ `--parent <parent>`). Dừng quy trình tạo thư mục skill riêng.
 - **Tier 2B (`tier: "Tier 2B: Standalone Kernel Skill"` và `allow_standalone_skill: true`):** Đủ điều kiện tạo thư mục kỹ năng riêng tại `.agents/skills/ccba-<tên-skill>/SKILL.md`. Sao chép chính xác 4 số $S, K, A, P$ từ kết quả JSON vào frontmatter (cấm giữ mẫu mặc định).
 

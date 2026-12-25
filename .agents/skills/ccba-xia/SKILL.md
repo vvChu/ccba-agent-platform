@@ -162,7 +162,7 @@ Soạn thảo kế hoạch triển khai chi tiết cho việc thích ứng và c
        - Tier 1: Package Function / Deep Seam (`packages/*/src/`) nếu thuần tất định.
        - Tier 2A: Progressive Reference (`references/*.md` trong Master Skill) nếu $GPI < 12.0$.
        - Tier 2B: Standalone Kernel Skill (`.agents/skills/ccba-<name>/`) nếu $GPI \ge 12.0$.
-       - Tier 3: Composite Orchestrator (`.agents/workflows/`) nếu điều phối đa tác tử / HITL.
+       - Tier 3: Composite Orchestrator (`tier: orchestrator`), nếu đa tác tử/HITL.
      * Lệnh CLI kiểm định: `python -m ccba_harness.cli evaluate-gpi --file <path>`.
    - Các file cần tạo mới `[NEW]`, chỉnh sửa `[MODIFY]`.
    - **Chiến lược Kiểm thử TDD (Red-Green-Refactor Plan):** Chỉ rõ test case nào sẽ được viết/port sang trước để chạy lỗi (Red), sau đó port code logic để test pass (Green).
