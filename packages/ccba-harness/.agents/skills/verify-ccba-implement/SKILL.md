@@ -20,7 +20,7 @@ metadata:
 sync_commit: "583299c4241367202a62140a0640a5103b075b3d"
 covered_sha256:
   .agents/skills/ccba-implement/SKILL.md: "622111fe2ac9c44ff59908b228f554a8bce7ca82188e121ff85d9b29026f54bc"
-  .agents/skills/ccba-implement/references/implement-spec.md: "9270269b622313826e15d9b9563d9dc649a467a1a1290b59292b87b9ac26c601"
+  .agents/skills/ccba-implement/references/implement-spec.md: "96accabcdfaeda25fa8cb27266292b800ae0a71ea178df5f8db14ab3344f0cc4"
   .agents/skills/ccba-implement/references/prototype_logic.md: "3f0ca646b4f1a686af637f65de0ee41b3b5a45b58559c5d070c3cefa7af20ca6"
   .agents/skills/ccba-implement/references/prototyping_patterns.md: "03bba3ace4cf31fb90130f40199689fbf02d55e41c9f21cc815b939c21eede49"
   scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"

@@ -20,7 +20,7 @@ triggers:
 ---
 # Quy trình Vòng lặp Tri thức & Định hướng (/ccba-knowledge-loop)
 
-Quy trình này hướng dẫn Agent kết hợp đồng bộ 4 kỹ năng cốt lõi của CCBA Agent Services Platform: [YouTube-Learn](../ccba-youtube-learn/SKILL.md) (Trinh sát tri thức video), [Research](../ccba-research/SKILL.md) (Nghiên cứu ngầm), [Brainstorm](../ccba-ask/references/brainstorm_templates.md) (Hội chẩn giải pháp) và [Wayfinder](../ccba-wayfinder/SKILL.md) (Lập lộ trình) để giải quyết một bài toán kỹ thuật/nghiệp vụ lớn và mơ hồ (Foggy Problem) mà không gây block phiên làm việc hoặc làm tràn ngữ cảnh (token bloating).
+Quy trình này hướng dẫn Agent kết hợp đồng bộ 4 kỹ năng cốt lõi của CCBA Agent Services Platform: `/ccba-youtube-learn` `[_consulting]` (Trinh sát tri thức video), `/ccba-research` `[_software]` (Nghiên cứu ngầm), [Brainstorm](../ccba-ask/references/brainstorm_templates.md) (Hội chẩn giải pháp) và [Wayfinder](../ccba-wayfinder/SKILL.md) (Lập lộ trình) để giải quyết một bài toán kỹ thuật/nghiệp vụ lớn và mơ hồ (Foggy Problem) mà không gây block phiên làm việc hoặc làm tràn ngữ cảnh (token bloating).
 
 > **Ranh giới với [`/ccba-ask`](../ccba-ask/SKILL.md):** Dùng `/ccba-ask` (Chế độ B) cho phiên tư vấn/brainstorm gọn trong **1 phiên** với 1 URL YouTube hoặc 1 ghi chú đơn lẻ. Dùng `/ccba-knowledge-loop` khi cần **orchestrator đa nguồn / đa phiên**, chạy subagent nghiên cứu ngầm song song, nuôi kho tri thức dài hạn `.md/knowledge/wiki/` và điều phối Frontier Tickets trên `map.md`.
 
@@ -42,9 +42,9 @@ Quy trình chỉ được coi là thực thi thành công khi đáp ứng:
 
 ### Phase 1: Trinh sát & Thu thập Tri thức Sơ cấp (Reconnaissance)
 Khi đối mặt với yêu cầu mới hoặc vùng tri thức chưa được định hình rõ ràng:
-1. **Bóc tách video/bài giảng:** Agent chạy [/ccba-youtube-learn](../ccba-youtube-learn/SKILL.md) trên các video hướng dẫn của chuyên gia, webinar công nghệ hoặc seminar tập huấn liên quan để thu thập tri thức thực hành và các slide tĩnh.
+1. **Bóc tách video/bài giảng:** Agent chạy `/ccba-youtube-learn` `[_consulting]` trên các video hướng dẫn của chuyên gia, webinar công nghệ hoặc seminar tập huấn liên quan để thu thập tri thức thực hành và các slide tĩnh.
    * *Đầu ra:* `notes_concept_[video_id].md` và thế giới quan `notes_worldview_[video_id].md`.
-2. **Nghiên cứu ngầm tài liệu sơ cấp:** Agent chính kích hoạt [/ccba-research](../ccba-research/SKILL.md) để spawn subagent chạy ngầm quét các văn bản pháp lý (VBPL), API docs của bên thứ ba, hoặc cấu trúc code hiện có.
+2. **Nghiên cứu ngầm tài liệu sơ cấp:** Agent chính kích hoạt `/ccba-research` `[_software]` để spawn subagent chạy ngầm quét các văn bản pháp lý (VBPL), API docs của bên thứ ba, hoặc cấu trúc code hiện có.
    * *Đầu ra:* File báo cáo `.md/knowledge/research_and_studies/research_[chủ_đề]_[timestamp].md`.
 3. **Đọc và nạp ngữ cảnh:** Agent chính nạp các tài liệu được sinh ra ở trên vào thư mục tri thức nháp của dự án để chuẩn bị làm ngữ cảnh cho Phase tiếp theo.
 
@@ -82,7 +82,7 @@ Tổ chức các Action Items rời rạc thành một lộ trình có cấu tr�
 
 ### Phase 4: Vận hành Thực thi Song song & Đóng gói Quyết định
 Giải quyết các Frontier Tickets và mở rộng bản đồ:
-1. **Phân phối AFK:** Với các ticket thuộc loại **Research [AFK]**, Agent chính kích hoạt [/ccba-research](../ccba-research/SKILL.md) để spawn subagent chạy ngầm xử lý, đồng thời tiếp tục nhận các yêu cầu khác từ người dùng trong khi subagent đang chạy.
+1. **Phân phối AFK:** Với các ticket thuộc loại **Research [AFK]**, Agent chính kích hoạt `/ccba-research` `[_software]` để spawn subagent chạy ngầm xử lý, đồng thời tiếp tục nhận các yêu cầu khác từ người dùng trong khi subagent đang chạy.
 2. **Tự động cập nhật:** Khi subagent nghiên cứu hoàn thành và xuất báo cáo (xác nhận file báo cáo thực sự tồn tại), Agent chính hấp thụ kết quả, đóng (close) ticket tương ứng, cập nhật vào mục **Quyết định đã chốt (Decisions so far)** trên bản đồ.
 3. **Mở rộng biên giới:** Dựa trên kết quả vừa chốt, chuyển đổi các vùng mờ trong mục *Not yet specified* thành các ticket Frontier mới.
 4. **Giải quyết vùng mờ đột xuất:** Nếu biên giới bản đồ gặp sương mù quá dày không thể tự quyết, Agent đề xuất chạy một phiên [/ccba-ask (brainstorm)](../ccba-ask/references/brainstorm_templates.md) mini với User để thống nhất hướng đi tiếp theo.

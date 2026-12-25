@@ -17,7 +17,7 @@ Nếu bạn đang tìm kiếm quy trình:
 
 👉 **Vui lòng truy cập kỹ năng chuẩn hóa duy nhất:**
 - **Lệnh thực thi:** `/ccba-sync-upstream`
-- **Đặc tả chi tiết:** [`.agents/skills/ccba-sync-upstream/SKILL.md`](../../ccba-sync-upstream/SKILL.md)
+- **Đặc tả chi tiết (`[Hub]`):** `.agents/skills/ccba-sync-upstream/SKILL.md` (đọc tham chiếu qua `$CCBA_HUB_PATH` khi đứng tại Spoke)
 - **Danh mục nguồn theo dõi:** [`.md/knowledge/upstream_sources.yaml`](../../../../.md/knowledge/upstream_sources.yaml)
 
 ---

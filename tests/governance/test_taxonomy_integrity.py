@@ -4,6 +4,7 @@ Ensures all workflow/skill applies_to declarations, CLI choices, and bootstrap
 defaults remain 100% consistent with catalog.yaml bundles.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -410,3 +411,70 @@ def test_all_skills_declare_valid_scope_posture_and_preserve_guardrails() -> Non
             assert marker in text, (
                 f"{skill_name}/SKILL.md missing preserved guardrail marker {marker!r}"
             )
+
+
+def _iter_cross_skill_relative_links(
+    md_file: Path, skills_root: Path, src_skill: str
+) -> list[tuple[int, str, str]]:
+    """Extract (lineno, dst_skill, rel_target) for relative links to other skills' files."""
+    link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    results: list[tuple[int, str, str]] = []
+    in_fence = False
+    for lineno, line in enumerate(md_file.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        cleaned_line = re.sub(r"`[^`]+`", "", line)
+        for raw_target in link_re.findall(cleaned_line):
+            target = raw_target.strip()
+            if target.startswith(("http://", "https://", "#", "mailto:", "file://")):
+                continue
+            clean_target = target.split("#")[0].split("?")[0].strip()
+            if not clean_target:
+                continue
+            resolved = (md_file.parent / clean_target).resolve()
+            try:
+                rel = resolved.relative_to(skills_root)
+            except ValueError:
+                continue
+            if rel.parts and rel.parts[0] != src_skill:
+                results.append((lineno, rel.parts[0], rel.as_posix()))
+    return results
+
+
+def test_hub_wide_no_universal_to_hub_or_core_to_noncore_relative_links() -> None:
+    """Enforce ADR-0066 link boundaries across all Hub skills (including references/resources)."""
+    skills_root = SKILLS_DIR.resolve()
+    skill_meta: dict[str, tuple[str, str]] = {}
+    for sf in sorted(skills_root.glob("*/SKILL.md")):
+        fm = yaml.safe_load(sf.read_text(encoding="utf-8").split("---", 2)[1]) or {}
+        skill_meta[sf.parent.name] = (str(fm.get("bundle", "")), str(fm.get("scope", "")))
+
+    violations: list[str] = []
+    for src_skill, (src_bundle, src_scope) in sorted(skill_meta.items()):
+        if src_scope != "universal":
+            continue
+        for md_file in sorted((skills_root / src_skill).rglob("*.md")):
+            if ".skill_versions" in md_file.parts:
+                continue
+            for lineno, dst_skill, rel_target in _iter_cross_skill_relative_links(
+                md_file, skills_root, src_skill
+            ):
+                if dst_skill not in skill_meta:
+                    continue
+                dst_bundle, dst_scope = skill_meta[dst_skill]
+                if dst_scope == "hub":
+                    violations.append(
+                        f"{md_file.relative_to(skills_root)}:{lineno} [universal->hub] -> {rel_target}"
+                    )
+                elif src_bundle == "_core" and dst_bundle != "_core":
+                    violations.append(
+                        f"{md_file.relative_to(skills_root)}:{lineno} [_core->{dst_bundle}] -> {rel_target}"
+                    )
+
+    assert not violations, (
+        "Found Hub-Spoke ADR-0066 relative link violations (use inline code + bundle/[Hub] tag):\n"
+        + "\n".join(violations)
+    )

@@ -43,7 +43,7 @@ Khi người dùng cung cấp một đặc tả kỹ thuật (Spec) đi kèm t�
 ### Bước 4: Thực Thi Ticket bằng Implementer Subagent (Canary trước, Fan-out sau)
 - Với ticket đầu tiên (**First-Unit Canary**) — và sau khi Canary pass thì áp dụng song song cho các tickets trên **Frontier** — khởi chạy một **Implementer Subagent** mới (`fresh context window`) trong worktree riêng (`.worktrees/ticket-<id>`):
   1. Xác nhận worktree đang dựa trên đầu nhánh `integration branch` hiện tại (reset về `integration branch` nếu lệch).
-  2. Triệu hồi quy trình [`/ccba-tdd`](../../ccba-tdd/SKILL.md) để xây dựng ticket theo lát cắt dọc (Red $\to$ Green $\to$ Refactor).
+  2. Triệu hồi quy trình `/ccba-tdd` `[_software]` để xây dựng ticket theo lát cắt dọc (Red $\to$ Green $\to$ Refactor).
   3. Trước khi báo cáo hoàn tất, subagent kéo và hợp nhất đầu nhánh `integration branch` mới nhất vào nhánh worktree của chính nó, tự giải quyết xung đột cục bộ và chạy kiểm thử xác nhận để đảm bảo Orchestrator có thể hợp nhất dạng fast-forward.
 - **Tiêu chí hoàn thành:** Implementer Subagent hoàn thành TDD trên nhánh worktree riêng và đồng bộ sạch sẽ với tip của `integration branch`.
 
@@ -63,7 +63,7 @@ Khi người dùng cung cấp một đặc tả kỹ thuật (Spec) đi kèm t�
 - **Tiêu chí hoàn thành:** Toàn bộ các tickets trong Task Graph lần lượt đi qua Frontier và được hợp nhất vào `integration branch`.
 
 ### Bước 7: Rà Soát Mã Nguồn Toàn Nhánh (`/ccba-code-review`)
-- Khi tất cả tickets trong Spec đã hợp nhất xong, triệu hồi [`/ccba-code-review`](../../ccba-code-review/SKILL.md) trên toàn bộ diff của `integration branch`.
+- Khi tất cả tickets trong Spec đã hợp nhất xong, triệu hồi `/ccba-code-review` `[_software]` trên toàn bộ diff của `integration branch`.
 - Nếu phát hiện lỗi chặn (*Verified Findings*), khởi chạy **1 Implementer Subagent mới (`fresh context window`)** để khắc phục triệt để toàn bộ các điểm lỗi đó và chạy lại `verify-patch`.
 - **Tiêu chí hoàn thành:** Nhánh `integration branch` vượt qua `/ccba-code-review` và `verify-patch` không còn lỗi chặn.
 

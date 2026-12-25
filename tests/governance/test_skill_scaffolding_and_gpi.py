@@ -1039,7 +1039,7 @@ def test_ccba_skill_repair_v110_contractual_invariants() -> None:
     required_body_tokens = [
         # Role-split contract with ccba-build-skill & review checklist (COND-07, GAP-04, COND-S1)
         "/ccba-build-skill",
-        "../ccba-build-skill/references/skill_review_checklist.md",
+        ".agents/skills/ccba-build-skill/references/skill_review_checklist.md",
         "ArchitectureTier.value",
         "Tier 1: Package Function / Deep Seam",
         # Step 0 Hub vs Spoke Pre-flight (COND-06, COND-08, GAP-03, COND-S3)
