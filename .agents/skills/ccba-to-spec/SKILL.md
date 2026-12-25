@@ -29,7 +29,7 @@ triggers:
 - to-questionnaire
 ---
 
-This skill takes the current conversation context and codebase understanding and produces a spec (you may know this document as a PRD). Do NOT interview the user — just synthesize what you already know.
+This skill synthesizes the current conversation context and codebase understanding into a spec (PRD) and publishes it to the project issue tracker. Do NOT interview the user — synthesize what you already know.
 
 The issue tracker and triage label vocabulary should have been provided to you — run `/ccba-setup-skills` if not.
 
@@ -37,96 +37,33 @@ The issue tracker and triage label vocabulary should have been provided to you �
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching.
+1. Explore the repo to understand the current state of the codebase. Use the project's domain glossary vocabulary and respect any ADRs in the area you're touching.
+   - **Completion Criterion:** Domain vocabulary and applicable ADRs identified from codebase files.
 
-2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
+2. **Reuse-First Seam Discovery (`ADR-0061`):** Run `ccba-platform find-seam --in <t> --out <t> --json` before sketching new seams. Paste `index_sha256` into the spec. Prefer existing high-level seams; if introducing a temporary bypass, require `# ccba:quarantine` with a linked issue and time-box. Confirm the chosen seams with the user.
+   - **Completion Criterion:** `find-seam` receipt (`index_sha256`) recorded and seams confirmed.
 
-Check with the user that these seams match their expectations.
+3. **Door Classification & Post-Impl Gate (`ADR-0067`):** Classify the planned change as `TWO_WAY_DOOR`, `PAVED_ROAD`, or `ONE_WAY_DOOR` (`Blast Radius`). When touching `ONE_WAY_DOOR` or `pre-live`, declare the required `TradeoffCard` criteria and Post-Impl verification gate: `ccba-harness door-triage --require-post-impl-review` plus fresh Post-Impl `ccba-peer` (`code_review` / `arch_audit`, `blocking == 0`). Remember **`Plan != Post-Impl`**.
+   - **Completion Criterion:** Door tier, `TradeoffCard` criteria (if applicable), and Post-Impl gate documented in spec.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
-
-If no tracker is configured or if using Local Markdown tracker, write the spec directly to a local Markdown file under `.md/knowledge/specs/spec-{feature_slug}.md` (using a safe kebab-case ASCII name, removing special characters and spaces).
-
-<spec-template>
-
-## Problem Statement
-
-The problem that the user is facing, from the user's perspective.
-
-## Solution
-
-The solution to the problem, from the user's perspective.
-
-## User Stories
-
-A LONG, numbered list of user stories. Each user story should be in the format of:
-
-1. As an <actor>, I want a <feature>, so that <benefit>
-
-<user-story-example>
-1. As a mobile bank customer, I want to see balance on my accounts, so that I can make better informed decisions about my spending
-</user-story-example>
-
-This list of user stories should be extremely extensive and cover all aspects of the feature.
-
-## Implementation Decisions
-
-A list of implementation decisions that were made. This can include:
-
-- The modules that will be built/modified
-- The interfaces of those modules that will be modified
-- Technical clarifications from the developer
-- Architectural decisions
-- Schema changes
-- API contracts
-- Specific interactions
-
-Do NOT include specific file paths or code snippets. They may end up being outdated very quickly.
-
-Exception: if a prototype produced a snippet that encodes a decision more precisely than prose can (state machine, reducer, schema, type shape), inline it within the relevant decision and note briefly that it came from a prototype. Trim to the decision-rich parts — not a working demo, just the important bits.
-
-- **Experiment-Settled vs. Product or Preference Choices (`sharpen` v0.15.42):** For any open technical choice that a quick experiment, benchmark, or prototype can settle, require the agent to verify it empirically and recommend an option grounded in observed evidence. Reserve open questions exclusively for product or preference decisions that no experiment can settle.
-- **Stateful & Concurrent Behavior Statechart Pointer (`statechart` v0.15.42):** If the feature involves state transitions, retry-or-fallback loops, background workers, or race-sensitive flows, read [statechart_verification_guide.md](../ccba-mermaid-diagram/references/statechart_verification_guide.md) and include a verified `stateDiagram-v2` (with `breaks`, `mayBreak`, `bugPath`, `repeats` classes) in Implementation Decisions.
-
-## Testing Decisions
-
-A list of testing decisions that were made. Include:
-
-- A description of what makes a good test (only test external behavior, not implementation details)
-- Which modules will be tested
-- Prior art for the tests (i.e. similar types of tests in the codebase)
-
-## Out of Scope
-
-A description of the things that are out of scope for this spec.
-
-## Further Notes
-
-Any further notes about the feature.
-
-</spec-template>
+4. Read [`references/spec_template.md`](references/spec_template.md), fill the template, and publish it to the project issue tracker with the `ready-for-agent` triage label. If no tracker is configured or using Local Markdown tracker, write to `.md/knowledge/specs/spec-{feature_slug}.md` (safe ASCII kebab-case).
+   - **Completion Criterion:** Spec published to tracker or `.md/knowledge/specs/spec-{feature_slug}.md`.
 
 ---
 
 ## Atomic Micro-Task Slicing Invariant (Sprint 1 Rule)
 
-To maintain high development velocity and prevent review fatigue (per Cursor 2,500 PRs/month model and Decision Log), every spec decomposed into tickets MUST adhere to the following invariants:
+Every spec decomposed into tickets MUST satisfy:
 
-1. **Strict Blast Radius Budget**:
-   - Each individual ticket/micro-task must target a diff budget of **$\le 150-200$ lines of code** (excluding tests and markdown).
-   - If a User Story requires > 200 LOC, it MUST be sliced into multiple sequential tracer-bullet tickets.
-2. **Single Seam Anchor**:
-   - A ticket should touch at most **1 Public Deep Seam** registered in `catalog.yaml`. Never span multiple unrelated seams in one ticket.
-3. **Deterministic Acceptance Command**:
-   - Every ticket description MUST declare an exact verification command that exits with code 0 upon completion (e.g. `pytest packages/<pkg>/tests/test_<feature>.py -v` or `python -m ccba_harness verify-patch --preset code`).
-4. **Context Hygiene & Clean Agent Execution**:
-   - Each ticket is designed to be executed in a brand-new, clean Agent context window (`/ccba-implement` or `/ccba-tdd`) to eliminate hallucination caused by context window bloating.
+1. **Strict Blast Radius Budget:** Target diff **$\le 150-200$ lines of code** per ticket (excluding tests and markdown). Slice larger User Stories into sequential tracer-bullet tickets.
+2. **Single Seam Anchor:** Touch at most **1 Public Deep Seam** registered in `catalog.yaml`.
+3. **Deterministic Acceptance Command:** Declare an exact verification command exiting `0` (e.g. `pytest packages/<pkg>/tests/test_<feature>.py -v` or `python -m ccba_harness verify-patch --preset code`).
+4. **Context Hygiene:** Execute each ticket in a fresh Agent session (`/ccba-implement` or `/ccba-tdd`).
 
 ## Progressive Disclosure & Reference Index (Level 3)
 
-Khi thực thi các tác vụ chuyên sâu, Agent sử dụng công cụ `view_file` để nạp hướng dẫn chi tiết theo nhu cầu:
-
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/spec_decomposition.md` | Kỹ thuật phân rã tài liệu đặc tả thành danh mục nhiệm vụ (tickets) chi tiết |
-| `references/interactive_questionnaire.md` | Kỹ thuật xây dựng bảng khảo sát thu thập yêu cầu từ người dùng |
+| [`references/spec_template.md`](references/spec_template.md) | Khuôn mẫu đặc tả kỹ thuật đầy đủ (`ADR-0061` Seam Receipt, `ADR-0067` Door Classification, Statechart pointer) |
+| [`references/spec_decomposition.md`](references/spec_decomposition.md) | Kỹ thuật phân rã tài liệu đặc tả thành danh mục nhiệm vụ (tickets) chi tiết |
+| [`references/interactive_questionnaire.md`](references/interactive_questionnaire.md) | Kỹ thuật xây dựng bảng khảo sát thu thập yêu cầu từ người dùng |
