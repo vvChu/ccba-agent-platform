@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [synthesize] | Session Retrospective — Refactor Chống Drift 3 Sóng Trên `14` Hub Skills (`PR #1174`–`#1176`, `#1184` @ `0bc8c528`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md](decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md), [../wayfinder/hub-skills-anti-drift-refactor/map.md](../wayfinder/hub-skills-anti-drift-refactor/map.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hồi cứu phiên `c06fe66c` (`417` steps, `118` turns, `14.21M` tok, `~$18.05`, `0` `ERROR`/`CLEARED`/`TOOL_EXCEPTION`): cập nhật gọn `RULE-2.21` (`rglob` `packages/ccba-harness/.agents/skills/verify-ccba-*`), `RULE-3.1` (`PL VII`/`Đ.28`, `NĐ 217 Đ.11-15`, `PCCC 55/2024+105/2025`), và `RULE-4.21` (`&&` sau `gh pr merge` + rollup strict up-to-date cho SSOT docs) giữ `session_learnings.md <= 10.0 KB`; lưu biên bản chi tiết & kiểm toán `7dd2ac83`/`0a3426ee` vào `archive/session_learnings_history.md`; hoàn tất 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-25] [synthesize] | Session Retrospective — `/ccba-ask` v1.5.0 & Hub-Wide Link Guard (`PR #1168`, `PR #1169`, `PR #1171`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

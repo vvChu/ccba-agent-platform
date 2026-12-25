@@ -15,8 +15,8 @@
 - **RULE-1.24 [ADR46]**:15 ROLE_ID(IDOP-CCBA-WAY);Hub SSOT idop_bridge.py;no ROLE_ID in SystemPrompt.
 - **RULE-1.25 [24KB]**:docs/rules/*.md<=24KB(test_rule_invariants.py);sync_layer2_rules rm LEGACY_MONOLITHIC_RULES(is_symlink()|exists()).
 - **RULE-1.26 [Trig]**:Không dùng...(<=180c,ADR-0040);description/triggers:(score_skill_match,STAY_OFF_ROUTING_MATRIX);Layer07;5-dest /ccba-contribute-to-hub(TVPLCrawler+SHA-256);SKILL_DEPRECATION_ALIASES.
-- **RULE-1.27 [Wave2]**:Cross-bundle demote(`_core`->`_software`) keeps non-SW sync(`DEPRECATED_REPLACED` if target synced,else `RETIRED_HUB_SKILLS` `REMOVED` on `--prune-unscoped`,CI disjoint);`mi_ceiling=3500` LF(`test_real_codebase_skill_token_budget_ratchet`);rm `.skill_versions/` post-delete;`CANONICAL_ANCHORS`(30) immutable.
-- **RULE-1.28 [Wave3]**:4 CI Health Ratchets:AGENTS.md<=3000+symmetric `## Core Invariants`;Skills 1:1(`portals.yaml==index.html==**/SKILL.md`)<=72,dmi!=True<=21,model-only<=13,0 dmi=False in token baseline;strict_quarantine=True+legacy_bypasses==[];ccba_ooxml(22+59 shims)&ccba_harness(32+218 shims,governance=47,sunset 2027-06-30).
+- **RULE-1.27 [Wave2]**:`_core`->`_software` keeps non-SW sync(`DEPRECATED_REPLACED`|`RETIRED_HUB_SKILLS` `REMOVED` on `--prune-unscoped`);`mi_ceiling=3500` LF;rm `.skill_versions/` post-del;`CANONICAL_ANCHORS`(30).
+- **RULE-1.28 [Wave3]**:4 Ratchets:AGENTS.md<=3k+sym `## Core Invariants`;Skills 1:1<=72,dmi!=True<=21,model<=13,0 dmi=False in baseline;strict_quarantine+bypasses==[];ooxml(22+59)&harness(32+218,gov=47,2027-06-30);0 `.agents/workflows` in `.md`+catalog `workflows==[]`.
 
 ## Miền 2. CI & Chất Lượng
 - **RULE-2.1 [Mypy]**:No ignore_errors=true on ccba_harness._* or new internal pkgs(test_rule_invariants.py);3P ignore_missing_imports=true(pyproject.toml);--preset ci->mypy packages/*/src --follow-imports=silent;opt yaml_mod:Any=None.
@@ -26,11 +26,11 @@
 - **RULE-2.5 [ADR58]**:eval_*.json->archetypes.py(no fallback NĐ30/general);VelocitySignalState v2;Holdout pre-commit;allow_mock_simulator=False;audit_skill_effectiveness+run_eval_pipeline;_run_pre_eval_guards!=delta;verify-patch --preset skill.
 - **RULE-2.9 [Env]**:conftest.py clears Hub/Legal env;E2E CCBA_SKIP_GIT_PULL=1+SHA-256 spoke_registry.yaml;is_ephemeral_spoke_path+is_protected_hub_root.
 - **RULE-2.20 [AST]**:fn<=50L,main<=40L,mod<=800L(peer<650L,0 # ccba:quarantine in harness);_LAZY_EXPORTS+_probe_lazy_export_symbol;NEVER globals()-cache `_DEPRECATED_SHIMS`+`if TYPE_CHECKING: X as X`;DynamicExportsUnpackViolation;visit_Call dynamic imports(args[1],level-1);facade parity(governance.py);parse_markdown_frontmatter;2-Edit+MutProof;statechart_anti_lie+BFS;no 2>/dev/null;B009!=attr.
-- **RULE-2.21 [Hrn]**:20 verify-ccba-* & run_harness_evals --all(--ci-matrix,-n auto --dist=loadfile);covered_sha256(LF)+sync_commit origin/main;SKILL_CONTRACT_TEST_PATHS(-c pyproject.toml);wiki/index.md;--semantic-exit-codes 0|1|2|4|124;$CCBA_HUB_PATH.
+- **RULE-2.21 [Hrn]**:20 `packages/ccba-harness/.agents/skills/verify-ccba-*`(rglob)+run_harness_evals --all(--ci-matrix,-n auto --dist=loadfile);covered_sha256(LF)+sync_commit origin/main;SKILL_CONTRACT_TEST_PATHS;wiki/index.md;--semantic-exit-codes 0|1|2|4|124;$CCBA_HUB_PATH.
 - **RULE-2.22 [Mem]**:compact_session_learnings.py --upsert-rule(10240B)/--append-entry;--compact checks find_dropped_rules!=RULE-X.Y,_rebase_archive_links;.md/knowledge/index.md.
 
 ## Miền 3. Pháp Lý
-- **RULE-3.1 [07/26]**:135/2025/QH15,217/2026/NĐ-CP,207/2026/NĐ-CP,206/2026/NĐ-CP(!=175/24,15/21,06/21).
+- **RULE-3.1 [07/26]**:135/2025/QH15,217/2026/NĐ-CP(Đ11-15),207/2026/NĐ-CP(PL VII/Đ28,Đ52 K2),206/2026/NĐ-CP,PCCC 55/24+105/25(!=175/24,15/21,06/21,136/20).
 - **RULE-3.2 [ADR 0031]**:T1(part=-100 PDF)->T2(part=-1&docx=1)->T3(part=0).
 - **RULE-3.3 [Bảng]**:Strip ^[0-9]+[)\.]\s*;| :--- |.
 - **RULE-3.4 [ADR59]**:Sync CONTEXT.md,canonical_construction_taxonomy.yaml,SKILL.md(7 levels 1812/QĐ-BXD);ImmutableSpanMasker.unmask() trims original.count("\n").
@@ -47,7 +47,7 @@
 - **RULE-4.18 [Clean]**:ADR/OBE->not_planned|completed;upstream_evaluator(120d,COMMERCIAL_LICENSED,partial->ADOPTED,evaluate_triage_gate()==SKIP)+compile_skills(...,include_references=True).
 - **RULE-4.19 [WD]**:90s/+45s,no GROK_BACKEND_SEARCH/MCPS;AutoSynth(max_turns=2);COND-DEGRADED-REASONING;_auto_discover_resume_session_id(!=Plan->Code,<=3P,blk==0);>400L/>20KB;dedup status.json;never overwrite grok_*.md.
 - **RULE-4.20 [Peer]**:Strict YAML(prose #/`/@)+reviewed_sha256({}!=None,__DELETED__,excl peer_exchange/);L1 Gate(verify-patch+door-triage+non_reasoning_review,Plan!=Code);co_review->code_review;signoff 4t+resume<=56k+CD[60..21600s]+ACCOUNT_FORBIDDEN 15s/4h(!=proxy403);failover_overhead(omit 0)+wall_s;Reasoning-First audit_plan/code_review;dedup 900s(--force);REFUSAL 1x/1800s;WARN-FUTURE-TS>60s;MCP ccba-peer(bg,960s,3ch);rag:8005->[FALLBACK].
-- **RULE-4.21 [WT]**:Dirty main->git worktree from origin/<def>(fetch --prune,rm pre-merge,REST PUT /pulls/N/merge,door-triage --enforce-tradeoff-card);CCBA_SKIP_GIT_PULL=1 sync_spoke --prune-unscoped;env -u DATABASE_URL pytest;<=2 sub,>=3 RO run_workflow;grep skips .md/scratch/backups/.
+- **RULE-4.21 [WT]**:Dirty main->worktree origin/<def>(fetch,rm pre-merge,`gh pr merge &&` del-br,strict rollup,REST PUT /merge,door-triage --enforce-tradeoff-card);CCBA_SKIP_GIT_PULL=1 sync_spoke --prune-unscoped;env -u DATABASE_URL pytest;<=2 sub,>=3 RO run_workflow;grep skips .md/scratch/backups/.
 - **RULE-4.22 [Ablation]**:Sandbox-safe A/B via `run_workflow`(research,`parallel<=3`,token-matched `<=5%` LF delta)+cross-family blinded `ccba-peer`(`audit_direct`,`no_tools=true`,shuffled X/Y)+0-regression per-probe cut rule;check `sanitize_review_diff` regex on docstrings(`TOKEN:`);`door-triage` card requires exact `Core Invariant`/`Invalidation Condition`/`Git Hunk Reference`(`<=30L`).
 - **RULE-4.23 [AutoCtx]**:`_peer_prompt_context.py`(PR#1149,`CCBA_PEER_AUTO_CONTEXT=0` in dedup key+`merge-base` SHA in digest):`24KB` strict prod-first diff(`target_ref=="HEAD"`->noop;trailer counted;symlink/secret refused;5/6/None)/`12KB` anchors(clamp->omitted;7 on `>=3`/0 omitted);`<=40960B` local post-check;global `Anti-duplicate-read`;`try/except` ONLY on `prepare_effective_prompt_file`(preserve `test_peer:2467/2484`);cp worktree `grok_review_*` pre-rm.
 
