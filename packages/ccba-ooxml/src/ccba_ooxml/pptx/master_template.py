@@ -251,12 +251,122 @@ def build_ccba_component_kit(
     return _build_kit(output_path, template_path=template_path)
 
 
+_INSTALLER_PS1 = r"""<#
+.SYNOPSIS
+    Cai dat 1-click CCBA Master Template v3.4 (.potx) vao PowerPoint Personal Templates.
+.DESCRIPTION
+    Sao chep CCBA_Master_Template_v3.4.potx vao thu muc Custom Office Templates de
+    hien thi ngay trong PowerPoint -> File -> New -> Personal (Ca nhan).
+#>
+$ErrorActionPreference = "Stop"
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$potxSource = Join-Path $scriptDir "CCBA_Master_Template_v3.4.potx"
+
+if (-not (Test-Path $potxSource)) {
+    Write-Error "Khong tim thay file mau: $potxSource"
+    exit 1
+}
+
+$regPath = "HKCU:\Software\Microsoft\Office\16.0\PowerPoint\Options"
+$customDir = $null
+if (Test-Path $regPath) {
+    $prop = Get-ItemProperty -Path $regPath -Name "PersonalTemplates" -ErrorAction SilentlyContinue
+    if ($prop -and $prop.PersonalTemplates) {
+        $customDir = $prop.PersonalTemplates
+    }
+}
+if (-not $customDir) {
+    $docs = [Environment]::GetFolderPath("MyDocuments")
+    $customDir = Join-Path $docs "Custom Office Templates"
+}
+
+New-Item -ItemType Directory -Path $customDir -Force | Out-Null
+$dest = Join-Path $customDir "CCBA_Master_Template_v3.4.potx"
+Copy-Item -Path $potxSource -Destination $dest -Force
+
+# Dam bao PowerPoint nhan dien thu muc PersonalTemplates
+if (-not (Test-Path $regPath)) {
+    New-Item -Path $regPath -Force | Out-Null
+}
+Set-ItemProperty -Path $regPath -Name "PersonalTemplates" -Value $customDir
+
+Write-Host ""
+Write-Host "=================================================================" -ForegroundColor Cyan
+Write-Host "  CAI DAT THANH CONG: CCBA Master Template v3.4 (.potx)" -ForegroundColor Green
+Write-Host "=================================================================" -ForegroundColor Cyan
+Write-Host "  Thu muc cai dat : $dest"
+Write-Host "  Cach su dung    : Mo PowerPoint -> File -> New -> Personal (Ca nhan)"
+Write-Host "                    -> Chon 'CCBA_Master_Template_v3.4'"
+Write-Host ""
+"""
+
+_GUIDE_MD = """# Hướng Dẫn Sử Dụng Bộ Mẫu Trình Chiếu Chuẩn CCBA (v3.4)
+
+## 1. Cài đặt 1-Click vào PowerPoint (khuyến nghị)
+1. Bấm chuột phải vào tệp `install_ccba_pptx_template.ps1` → chọn **Run with PowerShell** (hoặc chạy trong PowerShell: `.\\install_ccba_pptx_template.ps1`).
+2. Mở Microsoft PowerPoint → chọn **File → New → Personal (Cá nhân)** → bấm **CCBA_Master_Template_v3.4**.
+3. Từ nay mỗi lần tạo bài trình bày mới, PowerPoint tự tạo bản sao sạch có sẵn bảng màu CCBA Brand v3.4, font `Segoe UI`, logo IBST-BIM và slogan 3 màu ở chân trang.
+
+> Nếu không muốn cài đặt, có thể bấm đúp trực tiếp tệp `CCBA_Master_Template_v3.4.potx` để tạo bản trình chiếu mới mà không làm hỏng tệp mẫu gốc.
+
+## 2. Danh mục 10 Slide Layouts trong `New Slide`
+| # | Tên Layout | Mục đích sử dụng |
+| :-: | :--- | :--- |
+| 01 | `01_Title_Cover` | Trang bìa chính thức (Ngày/Địa điểm, Tiêu đề, Tên đơn vị) |
+| 02 | `02_Section_Divider_Dark` | Chuyển chương nền đậm `#363883` tạo nhịp nghỉ thị giác |
+| 03 | `03_Title_and_Content` | Slide nội dung tiêu chuẩn (Tiêu đề + Dẫn ý + Nội dung) |
+| 04 | `04_Two_Column_Split` | So sánh 02 cột cân đối 50/50 |
+| 05 | `05_Three_Column_KPI` | 03 thẻ KPI hoặc 03 trụ cột hoạt động |
+| 06 | `06_Data_and_Chart_Focus` | 38% phân tích bên trái + 62% biểu đồ/bảng bên phải |
+| 07 | `07_Image_and_Demo_Showcase` | 38% mô tả trái + 62% khung chèn ảnh/phần mềm 1-click |
+| 08 | `08_Four_Grid_Pillars` | Lưới 2×2 cho 04 trọng tâm, nhóm giải pháp hoặc hạn chế |
+| 09 | `09_Closing_Slogan` | Trang kết thúc kèm thanh 3 màu & `SMARTER · FASTER · BETTER` |
+| 10 | `10_Blank_Chrome` | Khung trắng đã có sẵn logo/footer để vẽ sơ đồ tự do |
+
+## 3. Kho Component Mẫu (`CCBA_Component_Kit_v3.4.pptx`)
+Mở tệp `CCBA_Component_Kit_v3.4.pptx` để sao chép nhanh các thành phần nâng cao: **Dashboard 3 thẻ KPI**, **Biểu đồ cột ghép native (Edit Data)**, **Bảng chuẩn `#363883`**, **Tiến trình 4 mũi tên Chevron**, **Thanh chênh lệch chiến lược**, và **Thư viện 6 khung ảnh Phụ lục (3×2)**.
+
+## 4. 05 Quy tắc Nhận diện Bắt buộc (Brand v3.4 & RULE-6.1)
+- **Màu chuẩn:** `#363883` (Xanh đậm CCBA) · `#005A9C` (Xanh UI đọc rõ WCAG AA) · `#DA251C` (Đỏ IBST) · `#0093DD` (chỉ dùng cho đồ họa và chữ `Better`).
+- **Font chữ:** Thống nhất họ **`Segoe UI`** (`Regular / Semibold / Black`).
+- **Danh xưng (RULE-6.1):** Dùng **IBST** và **CCBA** độc lập; tránh ghép lặp tiền tố hành chính.
+- **Ảnh chụp màn hình:** Cắt sạch thanh tab/bookmark cá nhân; tuyệt đối không lộ tài khoản/mật khẩu.
+- **Kiểm định tự động:** Chạy `ccba-ooxml pptx-qa <file.pptx>` trước khi phát hành.
+"""
+
+
+def export_ccba_template_bundle(
+    output_dir: str | Path,
+    *,
+    include_installer: bool = True,
+) -> dict[str, Path]:
+    """Export the complete CCBA Master Template bundle (`.potx`, Component Kit, installer, guide)."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    potx_path = build_ccba_master_template(out_dir / MASTER_TEMPLATE_FILENAME)
+    kit_path = build_ccba_component_kit(
+        out_dir / "CCBA_Component_Kit_v3.4.pptx", template_path=potx_path
+    )
+    results: dict[str, Path] = {"potx": potx_path, "component_kit": kit_path}
+
+    if include_installer:
+        ps1_path = out_dir / "install_ccba_pptx_template.ps1"
+        ps1_path.write_text(_INSTALLER_PS1, encoding="utf-8-sig")
+        guide_path = out_dir / "HUONG_DAN_SU_DUNG_TEMPLATE.md"
+        guide_path.write_text(_GUIDE_MD, encoding="utf-8")
+        results["installer_ps1"] = ps1_path
+        results["guide_md"] = guide_path
+    return results
+
+
 __all__ = [
     "CCBA_LAYOUT_NAMES",
     "CCBALayout",
     "MASTER_TEMPLATE_FILENAME",
     "build_ccba_component_kit",
     "build_ccba_master_template",
+    "export_ccba_template_bundle",
     "get_master_template_path",
     "load_ccba_master_template",
 ]
