@@ -8,10 +8,10 @@ Chọn palette phù hợp với chủ đề. Không default sang xanh dương ge
 
 | Preset | Primary | Secondary / Accent | Slogan 3 màu bắt buộc (Brand v3.4) | Dùng cho |
 |---|---|---|---|---|
-| **Preset A · CCBA Executive / Town Hall** | `#1E3A8A` (Navy) | `#DA251C` (IBST Red) · `#3B82F6` (Blue) · `#16A34A` (Green) · `#F9FAFB` (Card) | `SMARTER` `#363883` · `FASTER` `#DA251C` · `BETTER` `#0093DD` | Báo cáo tổng kết năm, Hội nghị, Báo cáo Ban Lãnh đạo Viện |
-| **Preset B · CCBA Swiss v3.4 (`DeckBuilder`)** | `#363883` (CCBA Dark Blue) | `#DA251C` (IBST Red) · `#0093DD` (BIM Bright Blue) · `#F8FAFC` (Card) | `Smarter` `#363883` · `Faster` `#DA251C` · `Better` `#0093DD` | Thuyết trình nhanh từ Markdown, báo cáo kỹ thuật nội bộ |
+| **Preset A · CCBA Executive / Town Hall** | `#363883` (CCBA Dark Blue) | `#DA251C` (IBST Red) · `#005A9C` (Primary UI Blue, WCAG AA) · `#16A34A` (Green) · `#F9FAFB` (Card) | `SMARTER` `#363883` · `FASTER` `#DA251C` · `BETTER` `#0093DD` *(kèm giữa footer mọi slide)* | Báo cáo tổng kết năm, Hội nghị, Báo cáo Ban Lãnh đạo Viện |
+| **Preset B · CCBA Swiss v3.4 (`DeckBuilder`)** | `#363883` (CCBA Dark Blue) | `#DA251C` (IBST Red) · `#005A9C` (UI Blue) · `#0093DD` (BIM Bright Blue — chỉ đồ họa) · `#F8FAFC` (Card) | `Smarter` `#363883` · `Faster` `#DA251C` · `Better` `#0093DD` | Thuyết trình nhanh từ Markdown, báo cáo kỹ thuật nội bộ |
 
-> **Quy tắc bắt buộc:** Cả 02 Preset dùng đồng nhất họ font **`Segoe UI`** (`Regular / Semibold / Black`) trên Windows để chống nhảy font tiếng Việt và luôn giữ đúng 3 màu thương hiệu cho slogan `Smarter · Faster · Better`.
+> **Quy tắc bắt buộc:** Cả 02 Preset thống nhất **01 bộ màu CCBA Brand v3.4 duy nhất** (`#363883 / #005A9C / #DA251C / #0093DD`, không dùng `#1E3A8A / #3B82F6`), dùng đồng nhất họ font **`Segoe UI`** (`Regular / Semibold / Black`) trên Windows, và được cưỡng chế tự động qua `audit_and_validate_pptx(check_brand=True)`.
 
 ---
 

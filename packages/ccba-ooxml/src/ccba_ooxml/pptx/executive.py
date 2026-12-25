@@ -28,14 +28,16 @@ from .templates import (
     COLOR_BIM_BRIGHT_BLUE,
     COLOR_CCBA_DARK_BLUE,
     COLOR_IBST_RED,
+    COLOR_PRIMARY_UI_BLUE,
     FONT_OFFICE_SAFE,
     get_logo_asset_path,
 )
 
-# CCBA Executive / Town Hall Color Tokens
-EXEC_NAVY = RGBColor(0x1E, 0x3A, 0x8A)
-EXEC_RED = COLOR_IBST_RED
-EXEC_BLUE = RGBColor(0x3B, 0x82, 0xF6)
+# CCBA Executive / Town Hall Color Tokens (100% Unified with CCBA Brand Guidelines v3.4)
+EXEC_NAVY = COLOR_CCBA_DARK_BLUE  # #363883 — Primary Brand Dark Blue
+EXEC_RED = COLOR_IBST_RED  # #DA251C — IBST Brand Red
+EXEC_BLUE = COLOR_PRIMARY_UI_BLUE  # #005A9C — WCAG AA Primary UI Blue on light surfaces
+EXEC_BRIGHT_BLUE = COLOR_BIM_BRIGHT_BLUE  # #0093DD — Graphical accents & slogan 'BETTER' only
 EXEC_GREEN = RGBColor(0x16, 0xA3, 0x4A)
 EXEC_AMBER = RGBColor(0xD9, 0x77, 0x06)
 EXEC_DARK = RGBColor(0x11, 0x18, 0x27)
@@ -205,12 +207,28 @@ def add_executive_chrome(
         )
 
     _add_styled_rect(slide, 0.729, 6.82, 11.875, 0.015, EXEC_BORDER)
-    f_tb = slide.shapes.add_textbox(Inches(0.729), Inches(6.92), Inches(6.50), Inches(0.30))
+    f_tb = slide.shapes.add_textbox(Inches(0.729), Inches(6.92), Inches(4.15), Inches(0.30))
     append_ooxml_bullet(
         f_tb.text_frame,
-        [(footer_tag.upper(), 9.0, EXEC_CHROME, FONT_EXEC_SEMI, False)],
+        [(footer_tag.upper(), 8.8, EXEC_CHROME, FONT_EXEC_SEMI, False)],
         bullet_char=None,
         space_after=0.0,
+        first=True,
+    )
+    # Centered CCBA Brand v3.4 tri-color footer slogan
+    s_footer = slide.shapes.add_textbox(Inches(5.05), Inches(6.91), Inches(3.25), Inches(0.30))
+    append_ooxml_bullet(
+        s_footer.text_frame,
+        [
+            ("Smarter", 9.0, COLOR_CCBA_DARK_BLUE, FONT_EXEC_SEMI, True),
+            ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
+            ("Faster", 9.0, COLOR_IBST_RED, FONT_EXEC_SEMI, True),
+            ("  ·  ", 9.0, EXEC_CHROME, FONT_EXEC_SEMI, True),
+            ("Better", 9.0, COLOR_BIM_BRIGHT_BLUE, FONT_EXEC_SEMI, True),
+        ],
+        bullet_char=None,
+        space_after=0.0,
+        align=PP_ALIGN.CENTER,
         first=True,
     )
     p_tb = slide.shapes.add_textbox(Inches(11.804), Inches(6.88), Inches(0.80), Inches(0.34))

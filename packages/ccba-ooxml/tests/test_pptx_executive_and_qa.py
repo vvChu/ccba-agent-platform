@@ -8,13 +8,16 @@ from unittest.mock import MagicMock, patch
 import pytest
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 
 from ccba_ooxml.pptx import (
     COLOR_BIM_BRIGHT_BLUE,
     COLOR_CCBA_DARK_BLUE,
     COLOR_IBST_RED,
+    COLOR_PRIMARY_UI_BLUE,
+    EXEC_BLUE,
     EXEC_BODY,
     EXEC_GREEN,
     EXEC_NAVY,
@@ -30,6 +33,7 @@ from ccba_ooxml.pptx import (
     add_tricolor_slogan,
     append_ooxml_bullet,
     audit_and_validate_pptx,
+    check_brand_compliance,
     crop_browser_screenshot,
     export_slides_com_safe,
 )
@@ -94,8 +98,51 @@ def test_executive_chrome_ooxml_bullets_and_tricolor_slogan_pass_qa(tmp_path: Pa
     report = audit_and_validate_pptx(out, inventory_output=inv_json)
     assert report.ooxml_valid is True
     assert report.inventory_issue_count == 0
+    assert report.brand_issues == []
     assert report.passed is True
     assert inv_json.exists()
+    assert EXEC_NAVY == COLOR_CCBA_DARK_BLUE
+    assert EXEC_BLUE == COLOR_PRIMARY_UI_BLUE
+
+
+@pytest.mark.fast
+def test_check_brand_compliance_catches_all_4_invariants_and_allows_opt_out(tmp_path: Path) -> None:
+    """Brand compliance gate must flag RULE-6.1, non-Segoe font, #0093DD WCAG, and #1E3A8A drift."""
+    prs = _new_exec_prs()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    tb = slide.shapes.add_textbox(Inches(0.8), Inches(1.0), Inches(10.0), Inches(3.0))
+    tb.text_frame.word_wrap = True
+    p = tb.text_frame.paragraphs[0]
+
+    r1 = p.add_run()
+    r1.text = "Ký tại Viện IBST "
+    r1.font.name = "Arial"
+    r1.font.size = Pt(14)
+    r1.font.color.rgb = RGBColor(0x1E, 0x3A, 0x8A)
+
+    r2 = p.add_run()
+    r2.text = "Số liệu sai tương phản"
+    r2.font.name = "Segoe UI"
+    r2.font.size = Pt(14)
+    r2.font.color.rgb = COLOR_BIM_BRIGHT_BLUE
+
+    bad_pptx = tmp_path / "brand_violations.pptx"
+    prs.save(str(bad_pptx))
+
+    issues = check_brand_compliance(bad_pptx)
+    joined = "\n".join(issues)
+    assert "Viện IBST" in joined
+    assert "Arial" in joined
+    assert "#1E3A8A" in joined
+    assert "#0093DD" in joined
+
+    strict_report = audit_and_validate_pptx(bad_pptx, check_brand=True)
+    assert strict_report.passed is False
+    assert len(strict_report.brand_issues) == 4
+
+    opt_out_report = audit_and_validate_pptx(bad_pptx, check_brand=False)
+    assert opt_out_report.brand_issues == []
+    assert opt_out_report.passed is True
 
 
 @pytest.mark.fast

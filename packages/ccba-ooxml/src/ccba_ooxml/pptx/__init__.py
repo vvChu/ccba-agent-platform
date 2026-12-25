@@ -19,6 +19,7 @@ from .executive import (
     EXEC_BLUE,
     EXEC_BODY,
     EXEC_BORDER,
+    EXEC_BRIGHT_BLUE,
     EXEC_CARD,
     EXEC_CHROME,
     EXEC_DARK,
@@ -48,7 +49,12 @@ from .inventory import (
     pptx_inventory,
     save_inventory,
 )
-from .qa import PPTXQAReport, audit_and_validate_pptx, export_slides_com_safe
+from .qa import (
+    PPTXQAReport,
+    audit_and_validate_pptx,
+    check_brand_compliance,
+    export_slides_com_safe,
+)
 from .rearrange import rearrange_presentation, rearrange_slides
 from .replace import apply_replacements, pptx_replace_text
 from .templates import (
@@ -101,6 +107,7 @@ __all__ = [
     "EXEC_NAVY",
     "EXEC_RED",
     "EXEC_BLUE",
+    "EXEC_BRIGHT_BLUE",
     "EXEC_GREEN",
     "EXEC_AMBER",
     "EXEC_DARK",
@@ -115,6 +122,7 @@ __all__ = [
     # Deterministic QA & Safe COM Visual Export
     "PPTXQAReport",
     "audit_and_validate_pptx",
+    "check_brand_compliance",
     "export_slides_com_safe",
     # Inventory & Inspection
     "ParagraphData",
