@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [synthesize] | Phát Hành `/ccba-ask` `v1.5.0` & Rào Chắn Liên Kết Toàn Hub (`PR #1168 @ fff8dd4d`, `PR #1169 @ 2ae1967f`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-research` + `/ccba-grilling` + `/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-25_ccba_ask_v150_and_hub_link_guard_grilling_resolution.md](decisions/2026-12-25_ccba_ask_v150_and_hub_link_guard_grilling_resolution.md), [research_and_studies/research-ccba-ask-fitness-and-adaptability.md](research_and_studies/research-ccba-ask-fitness-and-adaptability.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất nghiên cứu phản biện kép, phỏng vấn `/ccba-grilling` (`Q1`–`Q5`) và hợp nhất thành công cả 2 Micro-PR vào `origin/main`: `PR #1168` (`fff8dd4d`, nâng `/ccba-ask` `v1.5.0` `3,606 / 4,013` LF tokens `-127`, phản ánh `ADR-0061`/`0066`/`0067` & `/ccba-knowledge-loop`, thêm 3 ca eval + CI `brainstorm_topics.yaml`) và `PR #1169` (`2ae1967f`, bật luật chặn toàn Hub `72` skills `universal -> hub` & `_core/universal -> non-_core` mọi subpath tại `test_taxonomy_integrity.py`, dọn 8 dòng ở 4 skill `_core` còn lại, đồng bộ `covered_sha256` giữ nguyên `Base-Ancestor` `583299c4` & `778c25d5`). Pre-Impl `80530214` (`0` blk) + Post-Impl `89dec505` **`FINAL_ACCEPT`** (`Risk 1`, `0` blk), TRIHT `12/12` (`100% Hermetic`) và Hub CI `8/8` PASS trên cả 2 PR.
+
 ## [2026-12-25] [synthesize] | Session Retrospective — Gia Cố Peer Review Hậu PR `#1149` (`PR #1163`, `PR #1164`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
