@@ -82,37 +82,23 @@ You need raw XML access for: comments, speaker notes, slide layouts, animations,
 ## Creating a new PowerPoint presentation **without a template** (or from content docs)
 
 Choose the engine by host environment and deck purpose:
-- **Path A — Windows Native `python-pptx` + `ccba_ooxml.pptx` (Recommended Default on Windows / Executive Decks):** Zero Node/LibreOffice dependency; supports **02 Official Presets** — **Preset A: CCBA Executive / Town Hall** (`add_executive_chrome`, `add_native_chart`, `append_ooxml_bullet`, `add_tricolor_slogan`, `add_browser_showcase_frame`, `add_photo_gallery_grid`) for annual reports/leadership conferences, and **Preset B: CCBA Swiss v3.4** (`DeckBuilder` / `CCBAPresentationTheme`) for fast Markdown decks.
-- **Path B — `html2pptx` (Node.js + Playwright + PptxGenJS):** Use only when the host has `pptxgenjs`, `playwright`, `sharp`, `soffice`, and `pdftoppm` installed.
-- **Template Warning:** Never run `unpack/replace.py` on a reference `.pptx` whose charts/cards are raster PNGs (`0` native charts); instead extract its logo/design tokens and rebuild natively via **Path A**.
+- **Path A — Windows Native `python-pptx` + `ccba_ooxml.pptx` (Default on Windows / Executive Decks):** Zero Node/LibreOffice dependency; supports **Preset A: CCBA Executive / Town Hall** (`add_executive_chrome`, `add_native_chart`, `append_ooxml_bullet`, `add_tricolor_slogan`, `add_browser_showcase_frame`, `add_photo_gallery_grid`) and **Preset B: CCBA Swiss v3.4** (`DeckBuilder`). Never run `unpack/replace.py` on static-PNG reference decks; rebuild natively.
+- **Path B — `html2pptx` (Node.js + Playwright + PptxGenJS):** Optional when `pptxgenjs`, `playwright`, `sharp`, `soffice`, and `pdftoppm` are installed.
 
-### Standard 6-Phase Adaptive Workflow (Path A — Native `ccba_ooxml.pptx`)
+### Standard 6-Phase Adaptive Workflow (Path A — Read `references/executive_workflow.md`)
 
-1. **Phase 1 — Source Audit & Reference Autopsy (Automatic):** Verify arithmetic totals, rounding, years, and duplicates across all source tables/documents; inspect any reference `.pptx` for dimensions, colors, fonts, logo asset, and static PNG traps.
-   **Completion Criterion:** Toàn bộ sai lệch số học/lỗi năm/mục trùng trong tài liệu nguồn và cấu trúc mẫu tham chiếu được liệt kê rõ ràng trước khi dựng slide.
-2. **Phase 2 — Adaptive Alignment Gate (3–5 Quick Decisions):** Before generating `.pptx`, ask 3–5 concise questions covering audience & duration, resolution of any source data discrepancies, tone for sensitive/limitation slides, photo/appendix strategy, and Speaker Notes (skip only if the user explicitly requests a straight build).
-   **Completion Criterion:** Các quyết định cốt lõi về khán giả, số liệu chốt và sắc thái nội dung được người dùng xác nhận hoặc ủy quyền mặc định.
-3. **Phase 3 — 06 Mandatory Brand, Security & Governance Guardrails:**
-   - **CCBA Brand v3.4 & Typography:** Use `Segoe UI` (`Regular / Semibold / Black`) for zero-drift Vietnamese rendering on Windows; render the tri-color slogan **`SMARTER` (`#363883`) · `FASTER` (`#DA251C`) · `BETTER` (`#0093DD`)** via `add_tricolor_slogan()`.
-   - **Native Charts (`show_value=True`) & OOXML Bullets:** Always use `add_native_chart()` (which enforces `data_labels.show_value = True` so PowerPoint displays bar/column numbers) and `append_ooxml_bullet()` (`<a:buChar>`, single `text_frame` per card to prevent vertical overlap).
-   - **Zero Blank Photo Boxes on Main Slides:** Never leave empty dashed photo placeholders on main presentation slides unless explicitly requested; move waiting image slots to an Appendix `3×2` gallery via `add_photo_gallery_grid()`.
-   - **Screenshot Hygiene & Zero Credentials:** Strip personal browser tabs/bookmarks via `crop_browser_screenshot()` and wrap in `add_browser_showcase_frame()`; NEVER embed usernames, passwords, or secrets in slides, scripts, or blueprints.
-   - **CCBA Institutional Hierarchy (Auto-active for CCBA/IBST decks):** Keep advisory phrasing (`tham mưu`) strictly at Institute Leadership (`Lãnh đạo Viện`), never directly advising Ministry Leadership.
-   - **Safe File Saving:** Always save through `ccba_ooxml.pptx.deck_builder._save_presentation_safe()` to handle OneDrive/PowerPoint file locks gracefully.
-   **Completion Criterion:** Script dựng slide áp dụng đầy đủ 06 rào chắn và không chứa thông tin nhạy cảm hay khung ảnh trống trên mạch chính.
-4. **Phase 4 — Native Build & Speaker Notes:** Generate the `.pptx` with 100% native editable charts/tables and concise Speaker Notes per slide.
-   **Completion Criterion:** File `.pptx` được sinh thành công và mở hợp lệ bằng `python-pptx`.
-5. **Phase 5 — Deterministic `ccba_ooxml` QA Gate:** Run `audit_and_validate_pptx(out_path)` (unifying `OOXMLValidator` + `extract_text_inventory(issues_only=True)`). Fix every error until `ooxml_valid == True` and `inventory_issue_count == 0`.
-   **Completion Criterion:** `PPTXQAReport.passed == True` (`0` lỗi XSD/relationships và `0` lỗi overflow/overlap/manual bullet).
-6. **Phase 6 — Visual QA Loop (Windows COM Temp-Copy Export):** Export slide PNGs via `export_slides_com_safe()` (opens an isolated temp copy so PowerPoint never renders a stale cached version of an open deck) and visually inspect every slide for hidden chart labels, orphan single-word wraps, card bottom overflow, or misaligned bars; iterate until clean.
-   **Completion Criterion:** Toàn bộ ảnh PNG xuất từ bản mới nhất được soi trực quan và xác nhận không còn lỗi hiển thị.
+1. **Source Audit & Reference Autopsy:** Verify source table math/years/duplicates and inspect reference `.pptx` tokens/logo/static-PNG traps.
+   **Completion Criterion:** Toàn bộ sai lệch số học/lỗi nguồn và cấu trúc mẫu tham chiếu được liệt kê trước khi dựng slide.
+2. **Adaptive Alignment Gate (3–5 Questions):** Confirm audience, length, data discrepancies, sensitive tone, appendix/photos, and Speaker Notes (skip only if user requests straight build).
+   **Completion Criterion:** Các quyết định cốt lõi về khán giả, số liệu chốt và sắc thái nội dung được xác nhận.
+3. **Apply 06 Guardrails & Native Build:** Enforce Brand v3.4 tri-color slogan (`add_tricolor_slogan`), `Segoe UI`, `add_native_chart` (`show_value=True`), `append_ooxml_bullet` (`<a:buChar>`), zero blank photo boxes on main deck (`add_photo_gallery_grid` in Appendix), `crop_browser_screenshot` + zero credentials, CCBA institutional hierarchy (`tham mưu` stops at Institute Leadership), and `_save_presentation_safe()`.
+   **Completion Criterion:** File `.pptx` native editable kèm Speaker Notes được sinh thành công và tuân thủ đủ 06 rào chắn.
+4. **Deterministic QA & COM Visual Loop:** Run `audit_and_validate_pptx()` (`report.passed == True`, `0` XSD/overflow/overlap issues) and `export_slides_com_safe()` (temp-copy PNG export), then visually inspect and iterate until clean.
+   **Completion Criterion:** `PPTXQAReport.passed == True` và toàn bộ ảnh PNG xuất từ bản copy tạm sạch lỗi hiển thị.
 
-### Path B — Legacy `html2pptx` Workflow (Optional when Node/LibreOffice available)
-
-1. **MANDATORY - READ ENTIRE FILE**: Read [`html2pptx.md`](references/html2pptx.md) completely from start to finish with no range limits before presentation creation.
-   **Completion Criterion:** Việc đọc toàn bộ file `html2pptx.md` được ghi nhận rõ ràng trong nhật ký suy nghĩ (thought trace) của Agent.
-2. Create HTML slides (`720pt × 405pt`), convert with [`html2pptx.js`](scripts/html2pptx.js), add PptxGenJS charts/tables, and run visual thumbnail QA via `python scripts/thumbnail.py`.
-   **Completion Criterion:** File `.pptx` và lưới thumbnail được tạo thành công, xác nhận không có lỗi hiển thị.
+### Path B — Legacy `html2pptx` Workflow (Optional)
+1. Read [`html2pptx.md`](references/html2pptx.md), convert HTML slides with `html2pptx.js`, and validate thumbnails via `python scripts/thumbnail.py`.
+   **Completion Criterion:** File `.pptx` và lưới thumbnail được tạo thành công, không lỗi hiển thị.
 
 ## Editing an existing PowerPoint presentation
 
@@ -156,6 +142,7 @@ Use OOXML directly when modifying existing decks:
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
+| `references/executive_workflow.md` | Quy trình 6 Pha Adaptive, 02 Preset chính thức (Executive/Town Hall & Swiss v3.4), 06 Rào chắn bắt buộc và vòng Visual QA Windows COM |
 | `references/html2pptx.md` | Quy trình chuyển đổi HTML/CSS sang PPTX qua pptxgenjs và playwright |
 | `references/ooxml.md` | Cấu trúc định dạng OpenXML (.pptx) và chỉnh sửa trực tiếp XML của slide |
 | `references/design_palettes_and_templates.md` | Bộ 18 bảng màu thiết kế, chi tiết styling hình khối/chart, lược đồ `text-inventory.json` & `replacement-text.json`, và tùy chọn thumbnail/PDF |
