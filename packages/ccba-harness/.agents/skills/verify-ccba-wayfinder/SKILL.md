@@ -19,7 +19,7 @@ metadata:
   version: 1.0.1
 sync_commit: "778c25d5e9d30f28c3ec1049b3d531bb5e12b9c2"
 covered_sha256:
-  .agents/skills/ccba-wayfinder/SKILL.md: "48cd64aaa1e988b6aa68261aadd5d3af375e0e32a80fcdb5dc98f9cd2e615b6e"
+  .agents/skills/ccba-wayfinder/SKILL.md: "35f2fe2b5d635e0f64f80d2e21df49ee691439d6f30af37824766e80eb459468"
   packages/ccba-harness/src/ccba_harness/evals/simulators/platform_tooling.py: "79cea186141dfd100b496d589051c4ed43a3a8e4101c97cd7476ad52de32fc5d"
   packages/ccba-harness/src/ccba_harness/evals/archetypes_catalog.yaml: "b189f12d245b7185841d5749f1c3343d8b0681bc714f9e7099f34046b480de48"
   scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
