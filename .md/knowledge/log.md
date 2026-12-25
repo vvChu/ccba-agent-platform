@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [synthesize] | Phát Hành Gia Cố Vận Hành Peer Review Hậu PR `#1149` (`PR #1163 @ 333753a5`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất PR `#1163` (`333753a5`, `--squash` từ `04550b57`, `24` files, `+660/-83`, xóa worktree & branch local/remote): đóng gói P0 (`ACCOUNT_FORBIDDEN` fail-fast `15s` + cooldown `4h` + vá `_COOLDOWN_REASON_RE`), P1a (`failover_overhead_seconds` + `median_chain_wall_s`), P1b (Reasoning-First `audit_plan`/`code_review` + `[WARN-NON-REASONING-REVIEW]` + `covered_sha256`), và P2 (YAML `#` & leading backtick/at-sign guard). Pre-Impl `9277f3bc` **`APPROVE_PLAN`**, Post-Impl `local-coder` `f784586f` (`0` blk, `3/3` advisory `[REBUT_WITH_EVIDENCE]`), TRIHT `12/12` PASS (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `2777d007` PASS trên `origin/main`.
+
 ## [2026-12-25] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`) & Peer Plan Audit Pass 2 `APPROVE_PLAN` — Gia Cố Vận Hành Peer Review Hậu PR `#1149`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
 - **Affected Files**: [decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
