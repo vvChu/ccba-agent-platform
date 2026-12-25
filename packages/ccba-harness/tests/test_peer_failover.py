@@ -20,9 +20,9 @@ def test_resolve_target_models_4tier_and_legacy_compat() -> None:
         "grok-4.7",
         "claude-opus-5-5-high",
         "apikeyfun-claude-opus-5-5",
-        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
         "local-coder",
+        "copilot-gpt-4-1",
     ]
 
     legacy_spec = {"model": "grok-4.7", "fallback_model": "gemini-4-neon-xhigh"}
@@ -297,7 +297,6 @@ def test_invoke_grok_cli_4tier_failover_and_same_family_advisory(
         "grok-4.7",
         "claude-opus-5-5-high",
         "apikeyfun-claude-opus-5-5",
-        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
     ]
     cooldowns = load_active_cooldowns(now=time.time())
@@ -2362,7 +2361,7 @@ def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
     assert "Active Cooldowns (code_review): claude-opus-5-5-high [code_review]" in cap2.out
     assert (
         "Effective Chain (code_review): grok-4.7 -> apikeyfun-claude-opus-5-5 "
-        "-> copilot-gpt-4-1 -> gemini-4-hydrogen-xhigh" in cap2.out
+        "-> gemini-4-hydrogen-xhigh -> local-coder -> copilot-gpt-4-1" in cap2.out
     )
     assert "Active Cooldowns (arch_audit):" not in cap2.out
 
@@ -2378,8 +2377,8 @@ def test_dry_run_dispatch_and_co_review_profile_cooldown_and_future_ts(
         "-> gemini-4-carbon-high" in cap3.out
     )
     assert (
-        "Effective Chain (code_review): apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1 "
-        "-> gemini-4-hydrogen-xhigh -> local-coder" in cap3.out
+        "Effective Chain (code_review): apikeyfun-claude-opus-5-5 "
+        "-> gemini-4-hydrogen-xhigh -> local-coder -> copilot-gpt-4-1" in cap3.out
     )
 
 

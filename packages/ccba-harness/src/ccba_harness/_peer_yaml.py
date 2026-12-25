@@ -16,6 +16,8 @@ _UNQUOTED_KV_RE = re.compile(r"^(\s*(?:-\s+)?)([A-Za-z_][A-Za-z0-9_-]*):[ \t]+(.
 _DOUBLE_QUOTED_LINE_RE = re.compile(r'^(\s*(?:-\s+|[A-Za-z_][A-Za-z0-9_-]*:[ \t]+))"(.*)"[ \t]*$')
 _SKIP_PLAIN_PREFIXES: tuple[str, ...] = ("'", '"', "[", "{", "|", ">", "&", "*", "!", "?", "%")
 _VALID_YAML_ESCAPES: frozenset[str] = frozenset('0abtnvfre "/\\N_LPxuU')
+_PROSE_SCALAR_KEYS: frozenset[str] = frozenset({"summary", "description", "subject"})
+_INLINE_HASH_RE = re.compile(r"[ \t]+#\S")
 
 
 def _block_header_parent_indent(line: str) -> int | None:
@@ -55,7 +57,7 @@ def _repair_single_line(line: str, next_indent: int | None) -> str:
         if (
             val
             and not val.startswith(_SKIP_PLAIN_PREFIXES)
-            and (": " in val or val.endswith(":"))
+            and (": " in val or val.endswith(":") or val.startswith(("`", "@")))
             and (next_indent is None or next_indent <= len(prefix))
         ):
             return f"{prefix}{key}: {json.dumps(val, ensure_ascii=False)}"
@@ -89,6 +91,46 @@ def _repair_frontmatter_yaml_lines(raw_yaml: str) -> str:
     return "\n".join(repaired) + suffix
 
 
+def _quote_prose_hash_line(line: str, next_indent: int | None) -> str:
+    """Quotes unquoted single-line prose scalars containing ' #<token>' to prevent silent truncation."""
+    kv_match = _UNQUOTED_KV_RE.match(line)
+    if not kv_match:
+        return line
+    prefix, key, val = kv_match.group(1), kv_match.group(2), kv_match.group(3)
+    if (
+        key in _PROSE_SCALAR_KEYS
+        and val
+        and not val.startswith(_SKIP_PLAIN_PREFIXES)
+        and _INLINE_HASH_RE.search(val)
+        and (next_indent is None or next_indent <= len(prefix))
+    ):
+        return f"{prefix}{key}: {json.dumps(val, ensure_ascii=False)}"
+    return line
+
+
+def _quote_prose_hash_lines(raw_yaml: str) -> str:
+    """Pre-quotes inline '#' prose scalars while skipping block scalar interiors and comments."""
+    lines = raw_yaml.splitlines()
+    out: list[str] = []
+    block_parent_indent: int | None = None
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if block_parent_indent is not None:
+            if not stripped or indent > block_parent_indent:
+                out.append(line)
+                continue
+            block_parent_indent = None
+        header_indent = _block_header_parent_indent(line)
+        if header_indent is not None:
+            block_parent_indent = header_indent
+            out.append(line)
+            continue
+        out.append(_quote_prose_hash_line(line, _next_nonempty_indent(lines, idx + 1)))
+    suffix = "\n" if raw_yaml.endswith("\n") else ""
+    return "\n".join(out) + suffix
+
+
 def safe_load_frontmatter_yaml(raw_yaml: str) -> Any:
     """Parses YAML frontmatter strictly first, recovering only proven LLM ScannerError shapes.
 
@@ -98,12 +140,13 @@ def safe_load_frontmatter_yaml(raw_yaml: str) -> Any:
     Returns:
         Parsed YAML object on success, or None when strict and bounded recovery both fail.
     """
+    prepped = _quote_prose_hash_lines(raw_yaml)
     try:
-        return yaml.safe_load(raw_yaml)
+        return yaml.safe_load(prepped)
     except yaml.YAMLError:
         pass
-    repaired = _repair_frontmatter_yaml_lines(raw_yaml)
-    if repaired == raw_yaml:
+    repaired = _repair_frontmatter_yaml_lines(prepped)
+    if repaired == prepped:
         return None
     try:
         return yaml.safe_load(repaired)

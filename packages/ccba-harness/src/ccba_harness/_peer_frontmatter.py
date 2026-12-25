@@ -411,6 +411,9 @@ def render_prompt_header(envelope: PeerPromptEnvelope) -> str:
 def render_verdict_header(verdict: PeerVerdictBlock) -> str:
     """Renders YAML frontmatter block for a verdict block."""
     payload = verdict.model_dump(exclude_none=True)
+    tel = payload.get("telemetry")
+    if isinstance(tel, dict) and float(tel.get("failover_overhead_seconds") or 0.0) == 0.0:
+        tel.pop("failover_overhead_seconds", None)
     yaml_str = yaml.dump(payload, sort_keys=False, allow_unicode=True)
     return f"---\n{yaml_str}---\n"
 

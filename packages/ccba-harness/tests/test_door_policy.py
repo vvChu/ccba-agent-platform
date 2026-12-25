@@ -1561,4 +1561,77 @@ def test_local_only_review_evidence_flag_and_stderr_warning(
     payload = json.loads(cap.out)
     assert payload["post_impl_review_evidence"]["valid"] is True
     assert payload["post_impl_review_evidence"]["local_only_review"] is True
+    assert payload["post_impl_review_evidence"]["non_reasoning_review"] is False
     assert "[WARN-LOCAL-ONLY-REVIEW]" in cap.err
+    assert "[WARN-NON-REASONING-REVIEW]" not in cap.err
+
+
+def test_door_triage_flags_and_warns_non_reasoning_review(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Surface non_reasoning_review=True and [WARN-NON-REASONING-REVIEW] for copilot-gpt-4-1 evidence."""
+    import datetime
+    import json
+    from unittest.mock import patch
+
+    from ccba_harness._door_evidence import is_non_reasoning_review
+    from ccba_harness._peer_models import PeerVerdictBlock, PeerVerdictTelemetry
+    from ccba_harness.cli import main
+    from ccba_harness.door_policy import DoorClassificationResult, OneWayDoorCategory
+
+    v_nr = PeerVerdictBlock(
+        request_id="r-nr",
+        verdict="FINAL_ACCEPT",
+        telemetry=PeerVerdictTelemetry(session_id="s-nr", primary_model="copilot-gpt-4-1"),
+    )
+    v_r = PeerVerdictBlock(
+        request_id="r-r",
+        verdict="FINAL_ACCEPT",
+        telemetry=PeerVerdictTelemetry(session_id="s-r", primary_model="grok-4.7"),
+    )
+    assert is_non_reasoning_review(v_nr) is True
+    assert is_non_reasoning_review(v_r) is False
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    (pe_dir / "prompt_nr.md").write_text(
+        f"---\nrequest_id: req-nr-1\nfrom_agent: antigravity\nto_agent: grok\n"
+        f"request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        f"subject: S\ntimestamp: '{now_iso}'\noutput_path: .md/peer_exchange/grok_nr.md\n---\n",
+        encoding="utf-8",
+    )
+    (pe_dir / "grok_nr.md").write_text(
+        f"---\nrequest_id: req-nr-1\nverdict: FINAL_ACCEPT\nrisk_score: 1\n"
+        f"conditions:\n  - id: COND-NON-REASONING-FALLBACK\n    description: nr\n    blocking: false\n"
+        f"summary: ok\ntimestamp: '{now_iso}'\nreviewed_files_sha256: {{}}\n"
+        f"telemetry:\n  session_id: sid-nr-1\n  primary_model: copilot-gpt-4-1\n---\nOK\n",
+        encoding="utf-8",
+    )
+    one_way = DoorClassificationResult(
+        door_type="ONE_WAY_DOOR", matched_categories=[OneWayDoorCategory.AUTHZ_SECURITY]
+    )
+    with (
+        patch("ccba_harness.door_policy.load_recent_merges_from_git", return_value=[]),
+        patch(
+            "ccba_harness._door_evidence.resolve_changed_files_freshness",
+            return_value=(None, {}, {}, {}, None),
+        ),
+        patch("ccba_harness.door_policy.classify_pr_door", return_value=one_way),
+    ):
+        rc = main(
+            [
+                "door-triage",
+                "a.py",
+                "--root",
+                str(tmp_path),
+                "--require-post-impl-review",
+                "--json",
+            ]
+        )
+    cap = capsys.readouterr()
+    assert rc == 0
+    payload = json.loads(cap.out)
+    assert payload["post_impl_review_evidence"]["valid"] is True
+    assert payload["post_impl_review_evidence"]["non_reasoning_review"] is True
+    assert "[WARN-NON-REASONING-REVIEW]" in cap.err

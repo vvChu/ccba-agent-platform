@@ -41,6 +41,7 @@ from ._peer_failover_signals import (  # noqa: F401
     DEFAULT_ERROR_SNIPPET_MAX_CHARS as DEFAULT_ERROR_SNIPPET_MAX_CHARS,
     DEFAULT_STDERR_SNIPPET_MAX_CHARS as DEFAULT_STDERR_SNIPPET_MAX_CHARS,
     UpdatesFailureSignals as UpdatesFailureSignals,
+    _ACCOUNT_FORBIDDEN_RE as _ACCOUNT_FORBIDDEN_RE,
     _GATEWAY_COOLDOWN_WAIT_RE as _GATEWAY_COOLDOWN_WAIT_RE,
     _QUOTA_PATTERNS as _QUOTA_PATTERNS,
     _SUBSCRIPTION_EXHAUSTION_RE as _SUBSCRIPTION_EXHAUSTION_RE,
@@ -118,7 +119,9 @@ def _resolve_cooldown_ttl(reason: str) -> float:
     base_ttl = _env_float("CCBA_PEER_COOLDOWN_TTL", DEFAULT_COOLDOWN_TTL_SECONDS)
     if base_ttl <= 0:
         return 0.0
-    if _SUBSCRIPTION_EXHAUSTION_RE.search(reason or ""):
+    if _SUBSCRIPTION_EXHAUSTION_RE.search(reason or "") or _ACCOUNT_FORBIDDEN_RE.search(
+        reason or ""
+    ):
         sub_raw = os.getenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "").strip()
         if sub_raw:
             return _env_float(
@@ -236,7 +239,7 @@ def handle_candidate_failure(
         candidate=candidate,
         env=diag_out.get("env"),
     )
-    if reason == "QUOTA_EXHAUSTED":
+    if reason in ("QUOTA_EXHAUSTED", "ACCOUNT_FORBIDDEN"):
         record_quota_cooldown(candidate, snippet)
     elif reason == "MODEL_REFUSAL":
         record_model_refusal(
@@ -543,6 +546,7 @@ def run_candidates_with_failover(
 ) -> bool:
     """Iterate candidate models, calling dispatch_fn(cand, diag_out, is_fb) until success."""
     sandbox_blocked = False
+    failover_overhead = 0.0
     for idx, cand in enumerate(candidates):
         if is_peer_shutdown_requested():
             return False
@@ -553,11 +557,13 @@ def run_candidates_with_failover(
                 on_candidate_start(cand)
             except Exception:
                 pass
-        diag_out: dict[str, Any] = {}
+        diag_out: dict[str, Any] = {"failover_overhead_seconds": round(failover_overhead, 2)}
         is_fb = (not explicit_model) and bool(primary_model) and (cand != primary_model)
+        t_cand = time.time()
         if dispatch_fn(cand, diag_out, is_fb):
             clear_model_refusals(cand, profile=profile)
             return True
+        failover_overhead += max(0.0, time.time() - t_cand)
         if is_peer_shutdown_requested():
             return False
         if handle_candidate_failure(cand, diag_out, profile=profile) == "SANDBOX_PROXY_BLOCKED":

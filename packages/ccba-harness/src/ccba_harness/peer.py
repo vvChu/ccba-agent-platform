@@ -329,6 +329,8 @@ def _finalize_grok_verdict_and_telemetry(
             parent_session_id=parent_session_id,
         )
         if telemetry:
+            fo = round(float((verdict_ctx or {}).get("failover_overhead_seconds") or 0.0), 2)
+            telemetry.failover_overhead_seconds = fo
             verdict.telemetry = merge_overwritten_telemetry(output_file, telemetry)
 
     _attach_verdict_lineage(verdict, prompt_path, prompt_content)
@@ -473,6 +475,8 @@ def _execute_candidate_once(
         return False
     cmd_kw = strip_internal_grok_opts(eff_opts)
     verdict_ctx = build_verdict_ctx(eff_opts, is_fallback)
+    if diag_out and diag_out.get("failover_overhead_seconds"):
+        verdict_ctx["failover_overhead_seconds"] = float(diag_out["failover_overhead_seconds"])
     try:
         cmd = build_grok_cmd(eff_prompt, candidate, worktree=worktree, session_id=eff_sid, **cmd_kw)
         return _run_single_grok_attempt(

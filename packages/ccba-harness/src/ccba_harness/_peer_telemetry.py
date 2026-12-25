@@ -380,6 +380,9 @@ def merge_overwritten_telemetry(
             "exact" if prior.cost_mode == "exact" and current.cost_mode == "exact" else "estimated"
         ),
         duration_seconds=round(prior.duration_seconds + current.duration_seconds, 2),
+        failover_overhead_seconds=round(
+            prior.failover_overhead_seconds + current.failover_overhead_seconds, 2
+        ),
         degraded_reasoning=current.degraded_reasoning,
     )
 

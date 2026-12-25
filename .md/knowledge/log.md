@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q5`) & Peer Plan Audit Pass 2 `APPROVE_PLAN` — Gia Cố Vận Hành Peer Review Hậu PR `#1149`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
+- **Affected Files**: [decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hậu đánh giá thực tế sau PR `#1149` (phát hiện 3 phiên `claude-opus-5-5-high` treo `300s` vì `503` bọc `403 PERMISSION_DENIED` / `TOS_VIOLATION`, `4/4` biên bản rơi về `copilot-gpt-4-1` non-reasoning, `audit_peer_effectiveness.py` báo ảo `21.16s` vs `318–415s` wall-clock, và `summary:` bị cắt ngang ở `#1152`), chốt trọn gói 4 hạng mục (`P0` `ACCOUNT_FORBIDDEN` fail-fast `15s` + cooldown `14400s` + vá `_COOLDOWN_REASON_RE`; `P1a` `failover_overhead_seconds` ẩn khi `0.0` + `median_chain_wall_s`; `P1b` Reasoning-First cho `audit_plan`/`code_review` + `[WARN-NON-REASONING-REVIEW]` ở `door-triage`; `P2` pre-quote 3 khóa văn xuôi chứa ` #` trong `_peer_yaml.py`). Hoàn tất Pre-Impl Peer Plan Audit 2 Pass (`aa58a85d` `3B/3A` $\to$ `9277f3bc` **`APPROVE_PLAN`**, Risk `1`, `0` blocking).
+
 ## [2026-12-24] [synthesize] | Session Retrospective — Living Docs Sync & 3-Tier Anti-Drift (`PR #1153`, `#1154`, `#1155`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

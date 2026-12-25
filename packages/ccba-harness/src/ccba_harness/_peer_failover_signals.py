@@ -17,7 +17,11 @@ DEFAULT_ERROR_SNIPPET_MAX_CHARS = 280
 DEFAULT_STDERR_SNIPPET_MAX_CHARS = 240
 DEFAULT_TERMINAL_COOLDOWN_ABORT_MIN_SECONDS = 60.0
 _SUBSCRIPTION_EXHAUSTION_RE = re.compile(
-    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window",
+    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window", re.IGNORECASE
+)
+_ACCOUNT_FORBIDDEN_RE = re.compile(
+    r"account\s+forbidden|tos_violation|terms\s+of\s+service\s+violation|"
+    r"account\s+appears\s+to\s+be\s+disabled|removed\s+from\s+the\s+scheduling\s+pool",
     re.IGNORECASE,
 )
 _NO_ELIGIBLE_ACCOUNTS_RE = re.compile(r"no\s+eligible\s+accounts\s+are\s+available", re.IGNORECASE)
@@ -36,8 +40,7 @@ _QUOTA_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 _HTTP_400_403_RE = re.compile(
-    r"\b(?:status\s+|HTTP\s+)?(?:400|403)\b|400\s+Bad\s+Request|403\s+Forbidden",
-    re.IGNORECASE,
+    r"\b(?:status\s+|HTTP\s+)?(?:400|403)\b|400\s+Bad\s+Request|403\s+Forbidden", re.IGNORECASE
 )
 _DIRECT_IP_PROXY_RE = re.compile(r"Direct\s+IP\s+access\s+is\s+not\s+allowed", re.IGNORECASE)
 _PROXY_ENV_KEYS: tuple[str, ...] = ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy")
@@ -67,12 +70,10 @@ def _is_stderr_warnings_only(stderr_text: str) -> bool:
 def _is_loopback_host(host: str) -> bool:
     """Return True when host resolves syntactically to localhost or a loopback IP."""
     cleaned = host.strip().lower().strip("[]")
-    if not cleaned:
-        return False
     if cleaned == "localhost":
         return True
     try:
-        return ipaddress.ip_address(cleaned).is_loopback
+        return bool(cleaned) and ipaddress.ip_address(cleaned).is_loopback
     except ValueError:
         return False
 
@@ -143,23 +144,17 @@ def _clean_error_message(upd: dict[str, Any]) -> str:
     """Extract a clean single-line error message from a structured update or envelope dict."""
     err = upd.get("error")
     data = err.get("data") if isinstance(err, dict) else None
-    candidates: list[str] = []
-    if isinstance(data, dict) and data.get("message") is not None:
-        candidates.append(str(data["message"]))
-    elif isinstance(data, str):
-        candidates.append(data)
-    if upd.get("reason") is not None:
-        candidates.append(str(upd["reason"]))
-    if isinstance(err, dict) and err.get("message") is not None:
-        candidates.append(str(err["message"]))
-    elif isinstance(err, str):
-        candidates.append(err)
-    for fallback_key in ("message", "agent_result"):
-        if upd.get(fallback_key) is not None:
-            candidates.append(str(upd[fallback_key]))
-    for raw in candidates:
-        cleaned = " ".join(raw.split())
-        if cleaned:
+    raw_items = (
+        data.get("message")
+        if isinstance(data, dict)
+        else (data if isinstance(data, str) else None),
+        upd.get("reason"),
+        err.get("message") if isinstance(err, dict) else (err if isinstance(err, str) else None),
+        upd.get("message"),
+        upd.get("agent_result"),
+    )
+    for raw in raw_items:
+        if raw is not None and (cleaned := " ".join(str(raw).split())):
             return cleaned[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     return ""
 
@@ -215,10 +210,8 @@ def _slice_current_turn(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _safe_int(value: Any) -> int:
     """Convert raw numeric usage field to int, returning 0 on bool or malformed values."""
-    if isinstance(value, bool) or value is None:
-        return 0
     try:
-        return int(value)
+        return 0 if (isinstance(value, bool) or value is None) else int(value)
     except (TypeError, ValueError):
         return 0
 
@@ -253,7 +246,7 @@ def _is_quota_update(evt: dict[str, Any], msg: str) -> bool:
         evt.get("stop_reason") == "rate_limit"
         or evt.get("stopReason") == "rate_limit"
         or evt.get("is_rate_limited") is True
-        or bool(msg and _QUOTA_PATTERNS.search(msg))
+        or bool(msg and (_QUOTA_PATTERNS.search(msg) or _ACCOUNT_FORBIDDEN_RE.search(msg)))
     )
 
 
@@ -346,16 +339,19 @@ def _extract_updates_failure_signals(
 ) -> UpdatesFailureSignals:
     """Extract structured current-turn failure and usage signals from updates.jsonl."""
     events = _read_jsonl_tail_events(session_id, session_root, max_bytes=max_bytes)
-    if not events:
-        return UpdatesFailureSignals()
-    return _signals_from_turn_events(_slice_current_turn(events), candidate=candidate)
+    return (
+        _signals_from_turn_events(_slice_current_turn(events), candidate=candidate)
+        if events
+        else UpdatesFailureSignals()
+    )
 
 
 def is_refusal_stop(session_id: str, session_root: Path | None = None) -> bool:
     """Return True when the current turn in updates.jsonl ended with stop_reason='refusal'."""
-    if not session_id:
-        return False
-    return _extract_updates_failure_signals(session_id, session_root).stop_reason == "refusal"
+    return (
+        bool(session_id)
+        and _extract_updates_failure_signals(session_id, session_root).stop_reason == "refusal"
+    )
 
 
 def has_terminal_quota_retry(
@@ -376,6 +372,7 @@ def has_terminal_quota_retry(
         return False
     if (
         _SUBSCRIPTION_EXHAUSTION_RE.search(msg)
+        or _ACCOUNT_FORBIDDEN_RE.search(msg)
         or _NO_ELIGIBLE_ACCOUNTS_RE.search(msg)
         or _ALL_DEPLOYMENTS_COOLDOWN_RE.search(msg)
     ):
@@ -403,7 +400,7 @@ def _extract_stdout_json_quota(stdout_text: str) -> str | None:
         or payload.get("is_rate_limited") is True
     ):
         return msg or "rate_limit"
-    if msg and _QUOTA_PATTERNS.search(msg):
+    if msg and (_QUOTA_PATTERNS.search(msg) or _ACCOUNT_FORBIDDEN_RE.search(msg)):
         return msg
     return None
 
@@ -415,6 +412,11 @@ def _format_sandbox_proxy_blocked_msg(snippet: str) -> str:
         "allow unsandboxed ccba-harness peer-* in Antigravity Permissions."
     )
     return f"{snippet or 'HTTP 400/403'} — {guidance}"[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+
+
+def _quota_code(msg: str) -> str:
+    """Return ACCOUNT_FORBIDDEN when msg matches permanent account lockout, else QUOTA_EXHAUSTED."""
+    return "ACCOUNT_FORBIDDEN" if _ACCOUNT_FORBIDDEN_RE.search(msg) else "QUOTA_EXHAUSTED"
 
 
 def classify_dispatch_failure(
@@ -440,15 +442,20 @@ def classify_dispatch_failure(
         )
     )
     if eff.is_quota:
-        return "QUOTA_EXHAUSTED", (eff.message or "rate_limit")[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
-    if stderr_text and (match := _QUOTA_PATTERNS.search(stderr_text)):
-        hit = next(
-            (ln.strip() for ln in stderr_text.splitlines() if _QUOTA_PATTERNS.search(ln)),
-            match.group(0),
-        )
-        return "QUOTA_EXHAUSTED", hit[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+        msg = (eff.message or "rate_limit")[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+        return _quota_code(msg), msg
+    if stderr_text:
+        for pat, code in (
+            (_ACCOUNT_FORBIDDEN_RE, "ACCOUNT_FORBIDDEN"),
+            (_QUOTA_PATTERNS, "QUOTA_EXHAUSTED"),
+        ):
+            if m := pat.search(stderr_text):
+                hit = next(
+                    (ln.strip() for ln in stderr_text.splitlines() if pat.search(ln)), m.group(0)
+                )
+                return code, hit[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     if json_quota := _extract_stdout_json_quota(stdout_text):
-        return "QUOTA_EXHAUSTED", json_quota[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
+        return _quota_code(json_quota), json_quota[:DEFAULT_ERROR_SNIPPET_MAX_CHARS]
     primary_err = (
         eff.message
         if (eff.message and (not stderr_text.strip() or _is_stderr_warnings_only(stderr_text)))
@@ -595,7 +602,7 @@ _PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
 )
 _FAILOVER_TAIL_RE = re.compile(r"^(\[PEER-FAILOVER\]\s+\S+\s+failed\s*\([^)]*\)):\s*.*$")
 _COOLDOWN_REASON_RE = re.compile(
-    r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:\s*[^)]*(\).*)$"
+    r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:.*$"
 )
 _PREFLIGHT_ENV_ERR_RE = re.compile(r"^(\[PREFLIGHT-ENVELOPE-ERROR\]\s+Prompt\s+'[^']+').*$")
 _PREFLIGHT_OVERWRITE_RE = re.compile(
@@ -614,7 +621,7 @@ def sanitize_progress_log_line(line: str) -> str:
     if m_fail := _FAILOVER_TAIL_RE.match(cleaned):
         cleaned = m_fail.group(1)
     elif m_cd := _COOLDOWN_REASON_RE.match(cleaned):
-        cleaned = f"{m_cd.group(1)}{m_cd.group(2)}"
+        cleaned = f"{m_cd.group(1)})"
     elif m_env := _PREFLIGHT_ENV_ERR_RE.match(cleaned):
         cleaned = m_env.group(1)
     elif cleaned.startswith("[PREFLIGHT-ENVELOPE-ERROR]"):
