@@ -662,3 +662,24 @@ def test_clean_room_commercial_derivatives_guard() -> None:
             assert not overlap, (
                 f"Clean-room violation in {rel_target}: verbatim 8-word overlap {next(iter(overlap))}"
             )
+
+
+def test_hub_skills_pass_maskara_precommit_scan() -> None:
+    """Issue #1152: Ensure all synced Hub skill markdown docs pass Maskara pre-commit severity gate."""
+    from ccba_maskara import MaskaraScanner
+
+    scanner = MaskaraScanner(project_root=HUB_ROOT)
+    blocking_severities = {"critical", "high", "medium"}
+    violations: list[str] = []
+    for md_path in sorted((HUB_ROOT / ".agents" / "skills").rglob("*.md")):
+        findings, _, _ = scanner.scan_file("hub-skills", md_path)
+        for finding in findings:
+            if finding.get("severity") in blocking_severities:
+                rel = md_path.relative_to(HUB_ROOT).as_posix()
+                violations.append(
+                    f"{rel}:{finding['line']} | {finding['rule_id']} ({finding['severity']})"
+                )
+    assert not violations, (
+        "Hub skill docs failed Maskara pre-commit scan (would block Spoke sync):\n"
+        + "\n".join(violations)
+    )

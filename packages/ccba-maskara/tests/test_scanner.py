@@ -199,3 +199,41 @@ def test_lazy_default_scanner_not_created_at_import() -> None:
         "assert ccba_maskara._default_scanner is not None\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_env_secret_excludes_nlp_tokenizers_and_code_calls_without_losing_recall(
+    scanner: MaskaraScanner,
+) -> None:
+    """Issue #1152: Avoid false positives on tokenized/tokenizer/code calls while keeping recall."""
+    safe_code_samples = [
+        "tokenized = [doc.lower().split() for doc in corpus]",
+        'tokenized_corpus = [self._tokenize(c["text"]) for c in self._chunks]',
+        'tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")',
+        'tokenizer_name = "cl100k_base"',
+        "tokenize = lambda text: text.lower().split()",
+        'tokenization_mode = "whitespace_split"',
+        'auth_tokenizer = AutoTokenizer.from_pretrained("bert-base")',
+        "tokenised = [doc.lower().split() for doc in corpus]",
+        "token_list = [doc.lower().split() for doc in corpus]",
+        'page_token = resp.get("nextPageToken")',
+    ]
+    for sample in safe_code_samples:
+        assert scanner.scan_text(sample) == [], f"Unexpected false positive on: {sample}"
+
+    gh_val = "ghp_" + "1234567890abcdef1234567890abcdef123456"
+    jwt_val = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig123456789"
+    secret_samples = [
+        "API_TOKEN" + "=" + gh_val,
+        "MY_AUTH_TOKEN" + '="' + "abc123456789xyz" + '"',
+        "JWT_TOKEN" + "=" + jwt_val,
+        "AUTH_TOKEN" + "=" + "live_bearer_secret_9876",
+        "SECRET_KEY" + '="' + "super_secret_value_2026" + '"',
+        "TOKENIZER_API_KEY" + '="' + "real_service_key_12345" + '"',
+        "TOKENIZER_SECRET" + '="' + "real_tokenizer_secret_99" + '"',
+        "DB_PASSWORD" + "=" + "My.Pass(2026)",
+        "API_TOKEN" + '="' + "doc.lower().split()" + '"',
+        "API_SECRET" + "=" + "[real_bracketed_secret_12345]",
+    ]
+    for sample in secret_samples:
+        findings = scanner.scan_text(sample)
+        assert findings, f"Missed true positive secret: {sample}"
