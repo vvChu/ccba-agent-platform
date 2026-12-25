@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [synthesize] | Session Retrospective — `/ccba-ask` v1.5.0 & Hub-Wide Link Guard (`PR #1168`, `PR #1169`, `PR #1171`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên `b073395c` (`338` steps, `108` turns, `9.10M` tok, `~\$11.62`, `0` `ERROR`, `0` `CLEARED`, `0` `TOOL_EXCEPTION`): cập nhật `RULE-1.18 [ADR66]` (khóa 0 relative link `universal -> hub` / `_core -> non-_core` mọi subpath + `brainstorm_topics.yaml` parity), `RULE-4.2 [Slash]` (tránh bẫy `` `cmd`/nh `` với `SLASH_CMD_RE`) và tinh gọn nhẹ `RULE-1.27` giữ `session_learnings.md <= 10.0 KB`; lưu tường thuật chi tiết & kiểm toán phản biện `80530214`/`89dec505` vào `archive/session_learnings_history.md`; xác nhận `0` `SKILL.md` cần sửa thêm (`already-covered`) và vượt trọn bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-25] [synthesize] | Phát Hành `/ccba-ask` `v1.5.0` & Rào Chắn Liên Kết Toàn Hub (`PR #1168 @ fff8dd4d`, `PR #1169 @ 2ae1967f`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-research` + `/ccba-grilling` + `/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-25_ccba_ask_v150_and_hub_link_guard_grilling_resolution.md](decisions/2026-12-25_ccba_ask_v150_and_hub_link_guard_grilling_resolution.md), [research_and_studies/research-ccba-ask-fitness-and-adaptability.md](research_and_studies/research-ccba-ask-fitness-and-adaptability.md), [index.md](index.md), [log.md](log.md)
