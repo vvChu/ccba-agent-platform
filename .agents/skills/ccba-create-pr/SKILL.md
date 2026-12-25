@@ -14,7 +14,7 @@ disable-model-invocation: true
 command: /ccba-create-pr
 user-invocable: true
 metadata:
-  version: "1.3.7"
+  version: "1.3.8"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -56,7 +56,7 @@ Quy trình kiểm định chất lượng tại chỗ (Shift-Left Gate), bảo v
      ```
    - **Legal Spokes:** `python scripts/validate_legal_spoke.py`
    - **Software / Enterprise Spokes:** `python .agents/skills/verify-<spoke>/harness/runner.py` (nếu có) hoặc `python -m pytest tests/ -q && python scripts/_guardrails/check_spoke_cleanliness.py`.
-   - **Reuse-First & Quarantine (`ADR-0061`):** Xác nhận diff tuân thủ Seam (`ccba-platform find-seam`, `index_sha256`) và không để lọt `# ccba:quarantine` thiếu issue hoặc quá hạn.
+   - **Reuse-First & Quarantine (`ADR-0061`):** Xác nhận diff tuân thủ Seam (`ccba-platform find-seam`, `index_sha256`) và không để lọt `# ccba:quarantine` thiếu issue hoặc quá hạn. Nếu diff chạm tệp được bảo vệ bởi verifier Profile-B, quét `rglob("verify-ccba-*/SKILL.md")` (gồm `packages/ccba-harness/.agents/skills/`) để re-anchor LF `covered_sha256` (giữ nguyên Base-Ancestor `sync_commit`).
    - **Nhánh chính bận (`RULE-4.21`):** Kiểm định và mở PR trên `git worktree` cô lập từ `origin/<default_branch>`.
 - **Tiêu chí hoàn thành:** Mọi kiểm chuẩn cục bộ (`verify-patch`, scoped pytest, `sanitize_review_diff.py --check`, rà `# ccba:quarantine`) trả Exit Code `0`.
 

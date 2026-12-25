@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.15"
+  version: "1.3.16"
   author: "CCBA Hub"
 triggers:
 - release
@@ -60,7 +60,7 @@ Tích hợp mã nguồn (merge PR), đối soát review, đóng issue và dọn 
 3. **Review Gate:** Kiểm tra `reviewRequests`/`reviews` xong rồi chạy `python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validation/audit_pr_comments.py"`. Giải trình vào `.md/knowledge/reports/walkthrough.md` kèm `review_id` (`RULE-4.10`).
 4. **Chiến lược Merge (`RULE-2.21`):**
    - Nhờ `Base-Ancestor` (`verify-ccba-*/SKILL.md` neo `sync_commit` + `covered_sha256` LF), dùng `gh pr merge --squash --delete-branch` an toàn cho toàn bộ PR; hậu kiểm `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD`.
-   - *Ngoại lệ `git worktree` cô lập (`RULE-4.21`):* chạy `gh pr merge [PR_NUMBER] --squash` (không kèm `--delete-branch`), tháo worktree sau merge rồi `git branch -D <branch>`. REST fallback: `merge_method=squash` (Mục 5.4 L3).
+   - *Ngoại lệ `git worktree` cô lập (`RULE-4.21`):* chạy `gh pr merge [PR_NUMBER] --squash` (không kèm `--delete-branch`), tháo worktree sau merge và **chỉ** xóa nhánh khi merge thoát mã `0` (`gh pr merge [PR_NUMBER] --squash && git branch -D <branch> && git push origin --delete <branch>` nếu `delete_branch_on_merge=false`; cấm chạy xóa nhánh rời khi merge fail để tránh GitHub auto-close PR). REST fallback: `merge_method=squash` (Mục 5.4 L3).
 **Tiêu chí hoàn thành:** CI xanh, `audit_pr_comments.py` sạch, PR đã merge.
 
 ---

@@ -19,7 +19,7 @@ metadata:
   version: 1.0.7
 sync_commit: "4dc875c7f0866af9937aa059a51efe0b09f3b7d2"
 covered_sha256:
-  .agents/skills/ccba-create-pr/SKILL.md: "9f3e7ff87d6211c16110a354df15363737439c6ca504ee3cb6d83c4a79953ba3"
+  .agents/skills/ccba-create-pr/SKILL.md: "680dc39440e5ff63683b3c7ae8ea24ca29266e07b29a9a4433fbbdf60343b9ac"
   .github/pull_request_template.md: "0ba93316462fe7a08c4a637dbd6d80bf89a64f577319bc6d76c1735cb8f20918"
   scripts/spoke/sync/coordinator.py: "68a6f640728c0f77e102930e2253ce3e808cec75cb628ad2d7ab11996f8b21a6"
 verification_mode:

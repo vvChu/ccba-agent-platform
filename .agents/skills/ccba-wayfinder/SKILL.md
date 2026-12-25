@@ -10,7 +10,7 @@ disable-model-invocation: true
 user-invocable: true
 command: /ccba-wayfinder
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: "CCBA Hub"
 gpi:
   s: 4.0
@@ -87,7 +87,7 @@ Mỗi ticket con đại diện cho một câu hỏi cần làm rõ, tương ứn
 
 ### Bước 1: Khởi lập bản đồ (Chart the map)
 - Khi nhận yêu cầu mơ hồ, thực hiện phỏng vấn `/ccba-grilling` để xác định **Điểm đích (Destination)**.
-- Phác thảo bản đồ đầu tiên: Liệt kê các quyết định cần làm rõ, xác định các ticket unblocked ở biên giới (Frontier), đưa các phần chưa rõ ràng vào mục **Chưa xác định rõ (Not yet specified)**. **Nếu quá trình này không phát hiện vùng mờ (fog) nào** — lộ trình đến đích đã hoàn toàn rõ ràng — bạn không cần lập bản đồ Wayfinder. Hãy dừng lại và đề xuất thực hiện trực tiếp qua `/ccba-implement` hoặc `/ccba-tdd`.
+- Phác thảo bản đồ đầu tiên: Liệt kê các quyết định cần làm rõ, xác định các ticket unblocked ở biên giới (Frontier), đưa các phần chưa rõ ràng vào mục **Chưa xác định rõ (Not yet specified)**. Khi rà chồng lấn `covered_paths` của verifier Profile-B, bắt buộc dùng `rglob("verify-ccba-*/SKILL.md")` (bao gồm `packages/ccba-harness/.agents/skills/`, không chỉ quét `.agents/skills/`). **Nếu quá trình này không phát hiện vùng mờ (fog) nào** — lộ trình đến đích đã hoàn toàn rõ ràng — bạn không cần lập bản đồ Wayfinder. Hãy dừng lại và đề xuất thực hiện trực tiếp qua `/ccba-implement` hoặc `/ccba-tdd`.
 - Tạo các ticket con unblocked. Nếu sử dụng tracker thật, hãy thiết lập liên kết chặn bản địa (native dependency) của tracker (ví dụ: native blocking của GitHub/GitLab).
 - **Kích hoạt Sub-agent nghiên cứu song song (Parallel Research Dispatch):** Đối với các ticket loại `Research [AFK]` vừa khởi tạo tại Biên giới, Agent khởi chạy ngay sub-agent `/ccba-research` dưới nền để tự động thu thập tài liệu/API song song trong khi hoàn tất phác thảo bản đồ.
 - **Tiêu chí hoàn thành:** Đã phác thảo xong bản đồ Wayfinder đầu tiên với đầy đủ các mục (Destination, Notes, Decisions so far, Not yet specified, Out of scope), khởi tạo các ticket unblocked ở biên giới và kích hoạt sub-agent nghiên cứu ngầm nếu có.
