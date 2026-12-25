@@ -14,6 +14,31 @@ from .deck_builder import (
     SlideType,
     build_presentation_from_markdown,
 )
+from .executive import (
+    EXEC_AMBER,
+    EXEC_BLUE,
+    EXEC_BODY,
+    EXEC_BORDER,
+    EXEC_CARD,
+    EXEC_CHROME,
+    EXEC_DARK,
+    EXEC_GREEN,
+    EXEC_LINE,
+    EXEC_MUTED,
+    EXEC_NAVY,
+    EXEC_RED,
+    EXEC_SOFT_GRAY,
+    EXEC_WHITE,
+    ChartSeriesSpec,
+    GalleryTileSpec,
+    add_browser_showcase_frame,
+    add_executive_chrome,
+    add_native_chart,
+    add_photo_gallery_grid,
+    add_tricolor_slogan,
+    append_ooxml_bullet,
+    crop_browser_screenshot,
+)
 from .inventory import (
     ParagraphData,
     PresentationInventory,
@@ -23,6 +48,7 @@ from .inventory import (
     pptx_inventory,
     save_inventory,
 )
+from .qa import PPTXQAReport, audit_and_validate_pptx, export_slides_com_safe
 from .rearrange import rearrange_presentation, rearrange_slides
 from .replace import apply_replacements, pptx_replace_text
 from .templates import (
@@ -62,6 +88,34 @@ __all__ = [
     "SlideType",
     "CardItem",
     "build_presentation_from_markdown",
+    # Executive / Town Hall Preset & Components
+    "ChartSeriesSpec",
+    "GalleryTileSpec",
+    "add_executive_chrome",
+    "append_ooxml_bullet",
+    "add_native_chart",
+    "add_tricolor_slogan",
+    "crop_browser_screenshot",
+    "add_browser_showcase_frame",
+    "add_photo_gallery_grid",
+    "EXEC_NAVY",
+    "EXEC_RED",
+    "EXEC_BLUE",
+    "EXEC_GREEN",
+    "EXEC_AMBER",
+    "EXEC_DARK",
+    "EXEC_BODY",
+    "EXEC_MUTED",
+    "EXEC_CHROME",
+    "EXEC_BORDER",
+    "EXEC_LINE",
+    "EXEC_CARD",
+    "EXEC_SOFT_GRAY",
+    "EXEC_WHITE",
+    # Deterministic QA & Safe COM Visual Export
+    "PPTXQAReport",
+    "audit_and_validate_pptx",
+    "export_slides_com_safe",
     # Inventory & Inspection
     "ParagraphData",
     "ShapeData",

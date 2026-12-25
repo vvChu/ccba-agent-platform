@@ -79,15 +79,17 @@ Không default Arial. Chọn cặp font có cá tính:
 
 ---
 
-## Điều cấm
+## Điều cấm & 06 Rào chắn Bắt buộc (CCBA PPTX Guardrails)
 
-| Điều cấm | Lý do |
+| Điều cấm / Rào chắn | Lý do & Cách tuân thủ |
 |---|---|
-| Không copy-paste bảng Word vào slide | Bể format, không editable |
-| Không dùng accent line dưới title | Dấu hiệu slide AI generic |
-| Không để default placeholder text | "Click to add text" = amateur |
-| Không quá 6 bullet trên 1 slide | Quá tải thông tin |
-| Không dùng animation phức tạp | Gây phân tâm, chậm trình chiếu |
+| Không copy-paste bảng Word vào slide | Bể format, không editable — luôn dùng native PowerPoint table/chart |
+| Không quên `data_labels.show_value = True` | Trong `python-pptx`, chỉ đặt `has_data_labels=True` sẽ khiến PowerPoint ẩn nhãn số; dùng `ccba_ooxml.pptx.add_native_chart()` |
+| Không tách rời textbox cho từng bullet `•` | Gây chồng chữ dọc khi mở khác máy; gộp 1 `text_frame` + OOXML `<a:buChar>` (`append_ooxml_bullet`) |
+| Không để khung chờ ảnh trống trên mạch chính | Mạch chính phải sẵn sàng trình chiếu ngay; gom các khung chờ ảnh sang Phụ lục lưới `3×2` (`add_photo_gallery_grid`) |
+| Không giữ thanh bookmark cá nhân hay credentials | Cắt sạch thanh trình duyệt bằng `crop_browser_screenshot()`; tuyệt đối cấm ghi user/password lên slide hoặc script |
+| Tuân thủ cấp hành chính (khi báo cáo mang danh CCBA) | Công tác **tham mưu** dừng ở cấp **Lãnh đạo Viện** (`IBST`), không viết trực tiếp "tham mưu Lãnh đạo Bộ" |
+| Không quá 6 bullet trên 1 slide / tránh từ mồ côi | Quá tải thông tin & gây mất cân đối thị giác; phải soi kiểm qua Visual QA |
 
 ---
 

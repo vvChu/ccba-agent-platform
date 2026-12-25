@@ -22,7 +22,7 @@ keywords:
 license: Proprietary. LICENSE.txt has complete terms
 metadata:
   author: CCBA
-  version: 1.1.0
+  version: 1.2.0
 bundle: _consulting
 scope: universal
 posture: seam-exempt
@@ -79,31 +79,26 @@ You need raw XML access for: comments, speaker notes, slide layouts, animations,
 2. **Sample slide content**: Examine `ppt/slides/slide1.xml` for actual font usage (`<a:rPr>`) and colors
 3. **Search for patterns**: Use Select-String (PowerShell) or git grep to find color (`<a:solidFill>`, `<a:srgbClr>`) and font references across all XML files
 
-## Creating a new PowerPoint presentation **without a template**
+## Creating a new PowerPoint presentation **without a template** (or from content docs)
 
-When creating a new PowerPoint presentation from scratch, use the **html2pptx** workflow to convert HTML slides to PowerPoint with accurate positioning.
+Choose the engine by host environment and deck purpose:
+- **Path A — Windows Native `python-pptx` + `ccba_ooxml.pptx` (Default on Windows / Executive Decks):** Zero Node/LibreOffice dependency; supports **Preset A: CCBA Executive / Town Hall** (`add_executive_chrome`, `add_native_chart`, `append_ooxml_bullet`, `add_tricolor_slogan`, `add_browser_showcase_frame`, `add_photo_gallery_grid`) and **Preset B: CCBA Swiss v3.4** (`DeckBuilder`). Never run `unpack/replace.py` on static-PNG reference decks; rebuild natively.
+- **Path B — `html2pptx` (Node.js + Playwright + PptxGenJS):** Optional when `pptxgenjs`, `playwright`, `sharp`, `soffice`, and `pdftoppm` are installed.
 
-### Design Principles
+### Standard 6-Phase Adaptive Workflow (Path A — Read `references/executive_workflow.md`)
 
-**CRITICAL**: Before creating any presentation, analyze the content and choose appropriate design elements:
-1. **Consider the subject matter**: What is this presentation about? What tone, industry, or mood does it suggest?
-2. **Check for branding**: If the user mentions a company/organization, consider their brand colors and identity
-3. **Match palette to content**: Select colors that reflect the subject
-4. **State your approach**: Explain your design choices before writing code
+1. **Source Audit & Reference Autopsy:** Verify source table math/years/duplicates and inspect reference `.pptx` tokens/logo/static-PNG traps.
+   **Completion Criterion:** Toàn bộ sai lệch số học/lỗi nguồn và cấu trúc mẫu tham chiếu được liệt kê trước khi dựng slide.
+2. **Adaptive Alignment Gate (3–5 Questions):** Confirm audience, length, data discrepancies, sensitive tone, appendix/photos, and Speaker Notes (skip only if user requests straight build).
+   **Completion Criterion:** Các quyết định cốt lõi về khán giả, số liệu chốt và sắc thái nội dung được xác nhận.
+3. **Apply 06 Guardrails & Native Build:** Enforce Brand v3.4 tri-color slogan (`add_tricolor_slogan`), `Segoe UI`, `add_native_chart` (`show_value=True`), `append_ooxml_bullet` (`<a:buChar>`), zero blank photo boxes on main deck (`add_photo_gallery_grid` in Appendix), `crop_browser_screenshot` + zero credentials, CCBA institutional hierarchy (`tham mưu` stops at Institute Leadership), and `_save_presentation_safe()`.
+   **Completion Criterion:** File `.pptx` native editable kèm Speaker Notes được sinh thành công và tuân thủ đủ 06 rào chắn.
+4. **Deterministic QA & COM Visual Loop:** Run `audit_and_validate_pptx()` (`report.passed == True`, `0` XSD/overflow/overlap issues) and `export_slides_com_safe()` (temp-copy PNG export), then visually inspect and iterate until clean.
+   **Completion Criterion:** `PPTXQAReport.passed == True` và toàn bộ ảnh PNG xuất từ bản copy tạm sạch lỗi hiển thị.
 
-**Requirements & Layout Rules**:
-- State your content-informed design approach before writing code; pick 3-5 topic-matched colors with high contrast and use web-safe fonts only (`Arial`, `Helvetica`, `Times New Roman`, `Georgia`, `Courier New`, `Verdana`, `Tahoma`, `Trebuchet MS`, `Impact`).
-- For charts/tables, use a full-slide layout or a two-column layout (`40%/60%`); never vertically stack charts/tables under text in a single column. See `references/design_palettes_and_templates.md` for 18 curated palettes and styling options.
-
-### Workflow
-1. **MANDATORY - READ ENTIRE FILE**: Read [`html2pptx.md`](references/html2pptx.md) completely from start to finish with no range limits before presentation creation.
-   **Completion Criterion:** Việc đọc toàn bộ file `html2pptx.md` được ghi nhận rõ ràng trong nhật ký suy nghĩ (thought trace) của Agent.
-2. Create an HTML file per slide (`720pt × 405pt` for 16:9) using `<p>`, `<h1>`-`<h6>`, `<ul>`, `<ol>`, `class="placeholder"` for chart/table slots, and Sharp-rasterized PNGs for gradients/icons.
-   **Completion Criterion:** Các file HTML slide được ghi xuống đĩa thành công và chứa đúng cấu trúc thẻ quy định.
-3. Convert slides with [`html2pptx.js`](scripts/html2pptx.js), add PptxGenJS charts/tables into placeholders, and save via `pptx.writeFile()`.
-   **Completion Criterion:** Script chạy thành công và tạo ra file `.pptx` tại đường dẫn chỉ định.
-4. **Visual validation**: Run `python scripts/thumbnail.py output.pptx workspace/thumbnails --cols 4` and inspect thumbnails for text cutoff, overlap, margin issues, or contrast bugs; iterate until clean.
-   **Completion Criterion:** File hình ảnh lưới thumbnail (`thumbnails.jpg`) được tạo thành công và Agent xác nhận không có lỗi hiển thị (overlap, cutoff, contrast).
+### Path B — Legacy `html2pptx` Workflow (Optional)
+1. Read [`html2pptx.md`](references/html2pptx.md), convert HTML slides with `html2pptx.js`, and validate thumbnails via `python scripts/thumbnail.py`.
+   **Completion Criterion:** File `.pptx` và lưới thumbnail được tạo thành công, không lỗi hiển thị.
 
 ## Editing an existing PowerPoint presentation
 
@@ -147,6 +142,7 @@ Use OOXML directly when modifying existing decks:
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
+| `references/executive_workflow.md` | Quy trình 6 Pha Adaptive, 02 Preset chính thức (Executive/Town Hall & Swiss v3.4), 06 Rào chắn bắt buộc và vòng Visual QA Windows COM |
 | `references/html2pptx.md` | Quy trình chuyển đổi HTML/CSS sang PPTX qua pptxgenjs và playwright |
 | `references/ooxml.md` | Cấu trúc định dạng OpenXML (.pptx) và chỉnh sửa trực tiếp XML của slide |
 | `references/design_palettes_and_templates.md` | Bộ 18 bảng màu thiết kế, chi tiết styling hình khối/chart, lược đồ `text-inventory.json` & `replacement-text.json`, và tùy chọn thumbnail/PDF |
