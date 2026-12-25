@@ -39,6 +39,8 @@ def test_ccba_release_feature_triht_merge_and_rest_locks() -> None:
         "không kèm `--delete-branch`",
         "door-triage",
         "--enforce-tradeoff-card",
+        "--require-post-impl-review",
+        "Plan != Post-Impl",
         "audit_pr_comments.py",
         ".md/knowledge/reports/walkthrough.md",
         "ensure_single_instance('pytest')",
