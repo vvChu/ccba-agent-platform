@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [synthesize] | Session Retrospective — Gia Cố Peer Review Hậu PR `#1149` (`PR #1163`, `PR #1164`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên `d64b0e61` (`368` steps, `98` turns, `10.19M` tok, `~\$12.99`, `2` lỗi `edit_file` do kéo `origin/main` song song, `0` `CLEARED`): nén và cập nhật `RULE-4.20 [Peer]` trong `session_learnings.md` (`<= 10.0 KB`) với các bất biến mới (`ACCOUNT_FORBIDDEN` `15s`/`4h` tách biệt proxy `403`, `failover_overhead_seconds` + `wall_s`, Reasoning-First `audit_plan`/`code_review` + `non_reasoning_review`, YAML `#`/backtick/`@`, lọc `.md/peer_exchange/` khỏi `door-triage`), ghi 5 bài học chi tiết & adversarial audit `local-coder` `f784586f` vào `archive/session_learnings_history.md`, xác nhận `0` `SKILL.md` cần sửa (`already-covered`), và vượt bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-25] [synthesize] | Phát Hành Gia Cố Vận Hành Peer Review Hậu PR `#1149` (`PR #1163 @ 333753a5`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-25_peer_review_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
