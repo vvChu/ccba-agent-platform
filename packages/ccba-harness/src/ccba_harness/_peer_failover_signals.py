@@ -11,34 +11,24 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
-from ._door_evidence import is_unrecovered_retry_gap, resolve_wasted_usage_model
+# isort: skip_file
+from ._door_evidence import (
+    _ACCOUNT_FORBIDDEN_RE as _ACCOUNT_FORBIDDEN_RE,
+    _ALL_DEPLOYMENTS_COOLDOWN_RE as _ALL_DEPLOYMENTS_COOLDOWN_RE,
+    _BILLING_EXHAUSTION_RE as _BILLING_EXHAUSTION_RE,
+    _GATEWAY_COOLDOWN_WAIT_RE as _GATEWAY_COOLDOWN_WAIT_RE,
+    _NO_ELIGIBLE_ACCOUNTS_RE as _NO_ELIGIBLE_ACCOUNTS_RE,
+    _QUOTA_PATTERNS as _QUOTA_PATTERNS,
+    _SUBSCRIPTION_EXHAUSTION_RE as _SUBSCRIPTION_EXHAUSTION_RE,
+    find_unrecovered_forbidden_retry,
+    is_unrecovered_retry_gap,
+    resolve_wasted_usage_model,
+)
 
 DEFAULT_ERROR_SNIPPET_MAX_CHARS = 280
 DEFAULT_STDERR_SNIPPET_MAX_CHARS = 240
 DEFAULT_TERMINAL_COOLDOWN_ABORT_MIN_SECONDS = 60.0
-_SUBSCRIPTION_EXHAUSTION_RE = re.compile(
-    r"subscription:free-usage-exhausted|rolling\s+24-?hour\s+window", re.IGNORECASE
-)
-_ACCOUNT_FORBIDDEN_RE = re.compile(
-    r"account\s+forbidden|tos_violation|terms\s+of\s+service\s+violation|"
-    r"account\s+appears\s+to\s+be\s+disabled|removed\s+from\s+the\s+scheduling\s+pool",
-    re.IGNORECASE,
-)
-_NO_ELIGIBLE_ACCOUNTS_RE = re.compile(r"no\s+eligible\s+accounts\s+are\s+available", re.IGNORECASE)
-_ALL_DEPLOYMENTS_COOLDOWN_RE = re.compile(r"all_deployments_in_cooldown", re.IGNORECASE)
-_GATEWAY_COOLDOWN_WAIT_RE = re.compile(
-    r"(?:Cooldown\s+wait|Try\s+again\s+in)\s+(\d+(?:\.\d+)?)\s*(?:s|sec(?:ond)?s?)\b",
-    re.IGNORECASE,
-)
 _CLOUD_GROK_PREFIXES: tuple[str, ...] = ("grok-",)  # ccba:allow-raw-model
-_QUOTA_PATTERNS = re.compile(
-    r"subscription:free-usage-exhausted|"
-    r"no\s+eligible\s+accounts\s+are\s+available|all_deployments_in_cooldown|"
-    r'"stop_reason"\s*:\s*"rate_limit"|"is_rate_limited"\s*:\s*true|'
-    r"\b(?:status\s+)?(?:402|429)\b|rate.?limit|usage.?limit|quota|"
-    r"budget\s+exceeded|insufficient.*(?:credit|quota|balance)|billing|spending.?limit",
-    re.IGNORECASE,
-)
 _HTTP_400_403_RE = re.compile(
     r"\b(?:status\s+|HTTP\s+)?(?:400|403)\b|400\s+Bad\s+Request|403\s+Forbidden", re.IGNORECASE
 )
@@ -266,6 +256,11 @@ def _signals_from_turn_completed(
     tc_quota = _is_quota_update(tc, msg)
     sr = str(tc.get("stop_reason") or tc.get("stopReason") or "").strip().lower()
     eff_tc_idx = (len(events) - 1) if tc_idx is None else tc_idx
+    if sr in ("cancelled", "error") and not (msg and _ACCOUNT_FORBIDDEN_RE.search(msg)):
+        if fb_evt := find_unrecovered_forbidden_retry(events, _clean_error_message, eff_tc_idx):
+            return UpdatesFailureSignals(
+                True, _clean_error_message(fb_evt), w_tok, w_cost, stop_reason=sr
+            )
     if (
         not tc_quota
         and sr in ("cancelled", "error")
@@ -313,6 +308,8 @@ def _signals_from_turn_events(
             candidate,
             tc_idx=tc_idx,
         )
+    if fb_evt := find_unrecovered_forbidden_retry(events, _clean_error_message):
+        return UpdatesFailureSignals(True, _clean_error_message(fb_evt), 0, 0.0)
     fallback_evts = (
         exhausted_retries
         or failed_retries
@@ -372,6 +369,7 @@ def has_terminal_quota_retry(
         return False
     if (
         _SUBSCRIPTION_EXHAUSTION_RE.search(msg)
+        or _BILLING_EXHAUSTION_RE.search(msg)
         or _ACCOUNT_FORBIDDEN_RE.search(msg)
         or _NO_ELIGIBLE_ACCOUNTS_RE.search(msg)
         or _ALL_DEPLOYMENTS_COOLDOWN_RE.search(msg)

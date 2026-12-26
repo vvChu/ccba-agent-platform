@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-25] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai `feat/peer-failover-and-diff-exclusion` — Tối Ưu Failover `ACCOUNT_FORBIDDEN`/`402` & Auto-Diff Exclusion Cho `ccba-peer`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
+- **Affected Files**: [decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md](decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Chốt 4 câu hỏi Grilling (`Q1`–`Q4`), vượt Pre-Impl Peer Plan Audit 2 Pass (`715fdddc` `4B/2A` $\to$ `30e274f6` **`APPROVE_PLAN`**, `0` blk), triển khai trên nhánh `feat/peer-failover-and-diff-exclusion` (`9` files, `+473/-54`, `verify-patch --preset ci` `8/8` PASS, `310/310` peer & door_policy tests PASS, mọi module dưới ngưỡng `< 650L`/`< 800L`), và vượt Post-Impl `code_review` (`local-coder` `0d4bf5ca`, `APPROVE_WITH_CONDITIONS`, Risk `2`, `0` blk, `4/4` advisory đã đối soát `§20.3`).
+
 ## [2026-12-25] [synthesize] | Session Retrospective — Refactor Chống Drift 3 Sóng Trên `14` Hub Skills (`PR #1174`–`#1176`, `#1184` @ `0bc8c528`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md](decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md), [../wayfinder/hub-skills-anti-drift-refactor/map.md](../wayfinder/hub-skills-anti-drift-refactor/map.md), [index.md](index.md), [log.md](log.md)

@@ -1483,3 +1483,292 @@ def test_peer_yaml_preserves_prose_inline_hash_and_edges() -> None:
         == '`"verify-ccba-harness/SKILL.md"` covers updated hash'
     )
     assert parsed_bt["summary"] == "@reviewer confirmed clean"
+
+
+def test_compute_target_files_bytes_skips_excluded_artifacts_only(tmp_path: Path) -> None:
+    """compute_target_files_bytes skips docs/index.html, lockfiles, and minified assets only."""
+    from ccba_harness._peer_refusal_guard import (
+        compute_target_files_bytes,
+        is_excluded_peer_artifact_path,
+    )
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "src" / "docs").mkdir(parents=True)
+    (tmp_path / ".md" / "peer_exchange").mkdir(parents=True)
+    (tmp_path / "docs" / "index.html").write_bytes(b"h" * 250_000)
+    (tmp_path / "dist" / "app.min.js").write_bytes(b"j" * 80_000)
+    (tmp_path / "dist" / "app.min.css").write_bytes(b"c" * 20_000)
+    (tmp_path / "dist" / "app.js.map").write_bytes(b"m" * 30_000)
+    (tmp_path / "uv.lock").write_bytes(b"l" * 50_000)
+    (tmp_path / ".md" / "peer_exchange" / "grok_x.md").write_bytes(b"p" * 10_000)
+    (tmp_path / "src" / "app.py").write_bytes(b"a" * 120)
+    (tmp_path / "src" / "docs" / "index.html").write_bytes(b"d" * 80)
+    (tmp_path / "src" / "min.js").write_bytes(b"n" * 50)
+
+    assert is_excluded_peer_artifact_path("./docs/index.html") is True
+    assert is_excluded_peer_artifact_path("docs\\index.html") is True
+    assert is_excluded_peer_artifact_path("src/docs/index.html") is False
+    assert is_excluded_peer_artifact_path("src/min.js") is False
+
+    total = compute_target_files_bytes(
+        [
+            "docs/index.html",
+            "./docs/index.html",
+            "dist/app.min.js",
+            "dist/app.min.css",
+            "dist/app.js.map",
+            "uv.lock",
+            ".md/peer_exchange/grok_x.md",
+            "src/app.py",
+            "src/docs/index.html",
+            "src/min.js",
+        ],
+        tmp_path,
+    )
+    assert total == 250
+
+
+def test_masked_account_forbidden_under_429_cooldown_and_3s_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unmask 503 ACCOUNT_FORBIDDEN buried under 429 all_deployments_in_cooldown with 3s abort."""
+    from ccba_harness._peer_failover import (
+        DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS,
+        handle_candidate_failure,
+        has_account_forbidden_retry,
+        load_active_cooldowns,
+    )
+    from ccba_harness._peer_watchdog import _should_abort_liveness_state
+
+    cd_file = tmp_path / ".ccba_quota_cooldown.json"
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_file))
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+
+    sess_root = tmp_path / "sessions"
+    sid = "af9305d4-d289-4697-983a-e9961e56e68b"
+    sdir = sess_root / "repo" / sid
+    sdir.mkdir(parents=True)
+    msg_503 = (
+        "API error (status 503 Service Unavailable): [Account Forbidden / Permission Denied] "
+        "[gemini-4-hydrogen-xhigh] Upstream returned HTTP 403 PERMISSION_DENIED (TOS_VIOLATION)."
+    )
+    msg_429 = (
+        "API error (status 429 Too Many Requests): all_deployments_in_cooldown: "
+        "No deployments available for selected model, Try again in 180 seconds."
+    )
+    base_events = [
+        {"sessionUpdate": "user_message_chunk"},
+        {"sessionUpdate": "retry_state", "type": "retrying", "attempt": 1, "message": msg_503},
+        {"sessionUpdate": "retry_state", "type": "retrying", "attempt": 2, "message": msg_503},
+        {"sessionUpdate": "retry_state", "type": "retrying", "attempt": 1, "message": msg_429},
+    ]
+    (sdir / "updates.jsonl").write_text(
+        "\n".join(json.dumps({"params": {"update": u}}) for u in base_events) + "\n",
+        encoding="utf-8",
+    )
+
+    assert has_account_forbidden_retry(sid, session_root=sess_root) is True
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:waiting_for_model", 2.9, sid, session_root=sess_root
+        )
+        is False
+    )
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:waiting_for_model", 3.0, sid, session_root=sess_root
+        )
+        is True
+    )
+
+    diag = {
+        "stderr": "",
+        "stdout": "",
+        "returncode": 1,
+        "timed_out": False,
+        "session_id": sid,
+        "session_root": sess_root,
+    }
+    assert handle_candidate_failure("gemini-4-hydrogen-xhigh", diag) == "ACCOUNT_FORBIDDEN"
+    rec = load_active_cooldowns()["gemini-4-hydrogen-xhigh"]
+    assert (rec["expires_at"] - rec["recorded_at"]) == pytest.approx(
+        DEFAULT_SUBSCRIPTION_COOLDOWN_TTL_SECONDS, abs=2.0
+    )
+
+    # After watchdog SIGTERM writes turn_completed(cancelled), ACCOUNT_FORBIDDEN stays preserved
+    cancelled = [*base_events, {"sessionUpdate": "turn_completed", "stop_reason": "cancelled"}]
+    (sdir / "updates.jsonl").write_text(
+        "\n".join(json.dumps({"params": {"update": u}}) for u in cancelled) + "\n",
+        encoding="utf-8",
+    )
+    assert handle_candidate_failure("gemini-4-hydrogen-xhigh", diag) == "ACCOUNT_FORBIDDEN"
+
+
+def test_account_forbidden_retry_gap_false_positive_guards(tmp_path: Path) -> None:
+    """Recovered turns, prior-turn retries, and non-waiting phases must never trigger 3s abort."""
+    from ccba_harness._peer_failover import has_account_forbidden_retry
+    from ccba_harness._peer_watchdog import _should_abort_liveness_state
+
+    sess_root = tmp_path / "sessions"
+    msg_503 = "API error (status 503): [Account Forbidden / Permission Denied] TOS_VIOLATION"
+
+    def _write(sid: str, events: list[dict[str, Any]]) -> None:
+        sdir = sess_root / "repo" / sid
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "updates.jsonl").write_text(
+            "\n".join(json.dumps({"params": {"update": u}}) for u in events) + "\n",
+            encoding="utf-8",
+        )
+
+    # 1. Recovered mid-turn via retry_state(recovered) or assistant message chunk
+    _write(
+        "sid-rec-1",
+        [
+            {"sessionUpdate": "user_message_chunk"},
+            {"sessionUpdate": "retry_state", "type": "retrying", "message": msg_503},
+            {"sessionUpdate": "retry_state", "type": "recovered"},
+        ],
+    )
+    _write(
+        "sid-rec-2",
+        [
+            {"sessionUpdate": "user_message_chunk"},
+            {"sessionUpdate": "retry_state", "type": "retrying", "message": msg_503},
+            {"sessionUpdate": "agent_message_chunk", "content": {"text": "ok"}},
+        ],
+    )
+    assert has_account_forbidden_retry("sid-rec-1", session_root=sess_root) is False
+    assert has_account_forbidden_retry("sid-rec-2", session_root=sess_root) is False
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:waiting_for_model", 3.0, "sid-rec-1", session_root=sess_root
+        )
+        is False
+    )
+
+    # 2. Prior-turn stale ACCOUNT_FORBIDDEN isolated by new user_message_chunk
+    _write(
+        "sid-stale",
+        [
+            {"sessionUpdate": "retry_state", "type": "retrying", "message": msg_503},
+            {"sessionUpdate": "turn_completed", "stop_reason": "end_turn"},
+            {"sessionUpdate": "user_message_chunk"},
+        ],
+    )
+    assert has_account_forbidden_retry("sid-stale", session_root=sess_root) is False
+
+    # 3. Non-waiting phase (streaming_reasoning) never aborts even with retry event; plain 429 stays 15s
+    _write(
+        "sid-live",
+        [
+            {"sessionUpdate": "user_message_chunk"},
+            {"sessionUpdate": "retry_state", "type": "retrying", "message": msg_503},
+        ],
+    )
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:streaming_reasoning", 5.0, "sid-live", session_root=sess_root
+        )
+        is False
+    )
+    _write(
+        "sid-429-wait",
+        [
+            {"sessionUpdate": "user_message_chunk"},
+            {
+                "sessionUpdate": "retry_state",
+                "type": "retrying",
+                "message": "API error (status 429): Cooldown wait 180s.",
+            },
+        ],
+    )
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:waiting_for_model", 10.0, "sid-429-wait", session_root=sess_root
+        )
+        is False
+    )
+    assert (
+        _should_abort_liveness_state(
+            "phase_changed:waiting_for_model", 15.0, "sid-429-wait", session_root=sess_root
+        )
+        is True
+    )
+
+
+def test_billing_exhaustion_4h_cooldown_and_negative_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Billing depletion (402/INSUFFICIENT_BALANCE) gets 4h cooldown while ordinary warnings stay 30m."""
+    from ccba_harness._peer_failover import _resolve_cooldown_ttl
+    from ccba_harness._peer_failover_signals import (
+        _BILLING_EXHAUSTION_RE,
+        classify_dispatch_failure,
+        has_terminal_quota_retry,
+    )
+
+    monkeypatch.delenv("CCBA_PEER_COOLDOWN_TTL", raising=False)
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+    sess_root = tmp_path / "sessions"
+
+    positives = [
+        "API error (status 402 Payment Required): Grok Build usage balance exhausted",
+        'API error (status 403 Forbidden): AnthropicException - {"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}',
+        "Your credit balance is too low to access the Anthropic API.",
+    ]
+    for idx, msg in enumerate(positives):
+        assert _BILLING_EXHAUSTION_RE.search(msg) is not None
+        assert _resolve_cooldown_ttl(msg) == 14400.0
+        assert classify_dispatch_failure(msg, "", 1, False)[0] == "QUOTA_EXHAUSTED"
+        sdir = sess_root / "repo" / f"sid-bill-pos-{idx}"
+        sdir.mkdir(parents=True)
+        (sdir / "updates.jsonl").write_text(
+            json.dumps(
+                {
+                    "params": {
+                        "update": {
+                            "sessionUpdate": "retry_state",
+                            "type": "retrying",
+                            "message": msg,
+                        }
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        assert has_terminal_quota_retry(f"sid-bill-pos-{idx}", session_root=sess_root) is True
+
+    monkeypatch.setenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", "7200")
+    assert _resolve_cooldown_ttl(positives[0]) == 7200.0
+    monkeypatch.delenv("CCBA_PEER_SUBSCRIPTION_COOLDOWN_TTL", raising=False)
+
+    negatives = [
+        "Warning: account balance is running low (80% used)",
+        "Payment method expires in 7 days",
+        "HTTP 4020 transient gateway error",
+        "credit limit check ok",
+    ]
+    for idx, msg in enumerate(negatives):
+        assert _BILLING_EXHAUSTION_RE.search(msg) is None
+        assert _resolve_cooldown_ttl(msg) == 1800.0
+        sdir = sess_root / "repo" / f"sid-bill-neg-{idx}"
+        sdir.mkdir(parents=True)
+        (sdir / "updates.jsonl").write_text(
+            json.dumps(
+                {
+                    "params": {
+                        "update": {
+                            "sessionUpdate": "retry_state",
+                            "type": "retrying",
+                            "message": msg,
+                        }
+                    }
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        assert has_terminal_quota_retry(f"sid-bill-neg-{idx}", session_root=sess_root) is False

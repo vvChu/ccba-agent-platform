@@ -10,7 +10,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ._mutex import FileMutexLock
@@ -366,10 +366,32 @@ def is_local_model(model: str) -> bool:
     return str(model or "").strip().lower().startswith(_LOCAL_MODEL_PREFIXES)
 
 
+_EXCLUDED_ARTIFACT_EXACT_NAMES: frozenset[str] = frozenset(
+    {"uv.lock", "package-lock.json", "pnpm-lock.yaml"}
+)
+_EXCLUDED_ARTIFACT_SUFFIXES: tuple[str, ...] = (".lock", ".min.js", ".min.css", ".map")
+
+
+def is_excluded_peer_artifact_path(rel: str) -> bool:
+    """Return True for peer-exchange artifacts, lockfiles, docs/index.html, and minified assets."""
+    norm = str(rel or "").strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm_low = norm.lstrip("/").lower()
+    if (
+        norm_low == ".md/peer_exchange"
+        or norm_low.startswith(".md/peer_exchange/")
+        or norm_low == "docs/index.html"
+    ):
+        return True
+    name = PurePosixPath(norm_low).name
+    return name in _EXCLUDED_ARTIFACT_EXACT_NAMES or name.endswith(_EXCLUDED_ARTIFACT_SUFFIXES)
+
+
 def compute_target_files_bytes(
     target_files: Sequence[str] | None, workspace_root: Path | None
 ) -> int:
-    """Sum byte sizes of existing target_files strictly inside workspace_root."""
+    """Sum byte sizes of existing non-excluded target_files strictly inside workspace_root."""
     if workspace_root is None or not target_files:
         return 0
     try:
@@ -383,7 +405,9 @@ def compute_target_files_bytes(
             continue
         try:
             cand = (root_res / raw).resolve()
-            cand.relative_to(root_res)
+            rel_posix = cand.relative_to(root_res).as_posix()
+            if is_excluded_peer_artifact_path(rel_posix):
+                continue
             if cand.is_file():
                 total += cand.stat().st_size
         except (ValueError, OSError):

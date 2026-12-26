@@ -12,14 +12,13 @@ from typing import Any
 from ._door_evidence import (
     _is_git_work_tree,
     _is_non_production_review_path,
-    _is_peer_exchange_artifact,
     _normalize_safe_rel_path,
     _strip_frontmatter_body,
     resolve_git_base_ref,
 )
 from ._parameter_cleanliness import _run_git_ro
 from ._peer_profiles import inject_turn_budget_guidance
-from ._peer_refusal_guard import DEFAULT_LOCAL_PROMPT_MAX_BYTES
+from ._peer_refusal_guard import DEFAULT_LOCAL_PROMPT_MAX_BYTES, is_excluded_peer_artifact_path
 
 DEFAULT_DIFF_BUDGET_BYTES = 24_576
 DEFAULT_ANCHOR_BUDGET_BYTES = 12_288
@@ -35,10 +34,14 @@ _ANCHOR_RE = re.compile(
 _FENCED_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 _DIFF_EXCLUDED_PATHSPECS: tuple[str, ...] = (
     ":(exclude).md/peer_exchange",
+    ":(exclude)docs/index.html",
     ":(exclude)uv.lock",
     ":(exclude)*.lock",
     ":(exclude)*package-lock.json",
     ":(exclude)*pnpm-lock.yaml",
+    ":(exclude)*.min.js",
+    ":(exclude)*.min.css",
+    ":(exclude)*.map",
 )
 _SECRET_EXACT_NAMES: frozenset[str] = frozenset(
     {".env", "id_rsa", "id_ed25519", "credentials.json", ".netrc", ".npmrc", ".pypirc"}
@@ -85,16 +88,8 @@ def _is_secret_denied_path(rel: str) -> bool:
 
 
 def _is_excluded_diff_path(rel: str) -> bool:
-    """Return True for peer-exchange artifacts and lockfiles excluded from inline diffs."""
-    if _is_peer_exchange_artifact(rel):
-        return True
-    name = PurePosixPath(rel).name.lower()
-    return (
-        name == "uv.lock"
-        or name.endswith(".lock")
-        or name.endswith("package-lock.json")
-        or name.endswith("pnpm-lock.yaml")
-    )
+    """Return True for peer-exchange artifacts, lockfiles, docs/index.html, and minified assets."""
+    return is_excluded_peer_artifact_path(rel)
 
 
 def _unquote_git_path(token: str) -> str:
