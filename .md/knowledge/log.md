@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-27] [synthesize] | Session Retrospective — Kiểm Toán Peer Review & Gia Cố Failover/Auto-Diff (`PR #1188` @ `f14445b0`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên `59590d31` (`369` steps, `106` turns, `11.42M` tok, `~$14.54`, `ERROR=1`, `CLEARED=0`): cập nhật gọn `RULE-4.20 [Peer]` (`ACCOUNT_FORBIDDEN 3s/4h` bóc mặt nạ dưới `429 all_deployments_in_cooldown`, long-TTL `4h` cho lỗi hết số dư `402`/`INSUFFICIENT_BALANCE`/`credit balance is too low` giữ mã `QUOTA_EXHAUSTED`) và `RULE-4.23 [AutoCtx]` (loại trừ `docs/index.html`/`*.min.*`/`*.map` qua `_peer_refusal_guard.is_excluded_peer_artifact_path` ở cả diff lẫn `compute_target_files_bytes`, giữ PBT `strict prod-first` và `< 650L` peer modules) trong `session_learnings.md <= 10.0 KB`; lưu tường thuật chi tiết & đối soát `§20.3` (`715fdddc`→`30e274f6`, `0d4bf5ca`) vào `archive/session_learnings_history.md`; xác nhận `0` `SKILL.md` cần sửa (`already-covered`) và vượt trọn bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-25] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai `feat/peer-failover-and-diff-exclusion` — Tối Ưu Failover `ACCOUNT_FORBIDDEN`/`402` & Auto-Diff Exclusion Cho `ccba-peer`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
 - **Affected Files**: [decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md](decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

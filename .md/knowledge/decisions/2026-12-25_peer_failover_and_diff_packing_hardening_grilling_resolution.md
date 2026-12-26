@@ -1,7 +1,7 @@
 # Biên Bản Phỏng Vấn Grilling (`Q1`–`Q4`): Tối Ưu Failover `ACCOUNT_FORBIDDEN`/`402` & Auto-Diff Exclusion Cho `ccba-peer`
 
 > **Ngày chốt:** 2026-12-25  
-> **Trạng thái:** `IMPLEMENTED & VERIFIED` — Commit `b7424b71` trên nhánh `feat/peer-failover-and-diff-exclusion` (`/tmp/wt-peer-failover-diff`, sẵn sàng mở PR; Pre-Impl `715fdddc` $\to$ `30e274f6` `APPROVE_PLAN`, Post-Impl `0d4bf5ca` `APPROVE_WITH_CONDITIONS` Risk `2`, `0` blocking, `verify-patch --preset ci` `8/8` PASS, `310/310` tests PASS)  
+> **Trạng thái:** `COMPLETED — PR #1188 @ f14445b0` (Đã squash-merge vào `origin/main`, Hub CI `8/8` PASS; Pre-Impl `715fdddc` $\to$ `30e274f6` `APPROVE_PLAN`, Post-Impl `0d4bf5ca` `APPROVE_WITH_CONDITIONS` Risk `2`, `0` blocking, `verify-patch --preset ci` `8/8` PASS, `310/310` tests PASS)  
 > **Seam Receipt (`ADR-0061`):** `status: MATCH` (`peer_dispatch.v1`, `ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli`), `index_sha256: 4f877081ebb0b185acc8cc63a5ab6bcae0ece1e086804fd5d3e336a5029668af`  
 > **Phạm vi tác động:** `5` tệp nguồn `ccba-harness` (`> 3` tệp, phạm vi Seam `peer_dispatch.v1` — thuộc nhánh bắt buộc Peer Plan Audit theo `ADR-0067`)
 
