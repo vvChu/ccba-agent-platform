@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-27] [linter] | Dọn Tệp Untracked LOCAL_ONLY (Bombadil COMPLETED PR #1156/#1159, Contxt AWAITING_WAVE1_SPEC) & Đưa Wiki Health Về 0 Orphan
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [brainstorm_bombadil_mutex_pipeline_2026-12-24.md](brainstorm_bombadil_mutex_pipeline_2026-12-24.md), [decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md](decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md), [specs/spec-bombadil-mutex-pbt-slice.md](specs/spec-bombadil-mutex-pbt-slice.md), [issues/bombadil-mutex-pbt-slice/tickets.md](issues/bombadil-mutex-pbt-slice/tickets.md), [decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp thức hóa 5 tệp tri thức untracked trên Hub và đưa `wiki_health_linter.py` từ `4` orphan về `0` orphan: cập nhật trạng thái Cụm Bombadil (`4` tệp) sang `COMPLETED` theo PR `#1156` (`8c47c9cc`) & PR `#1159` (`93fe5dcd`), chuẩn hóa Cụm Contxt (`1` tệp) sang `AWAITING_WAVE1_SPEC`, đăng ký đầy đủ vào `index.md` & `log.md`, đồng thời bổ sung `.licenses/` vào `.gitignore` (Cụm IBST-iCDE `6` tệp đã chuyển sang vùng ignored cục bộ chờ bàn giao Spoke).
+
 ## [2026-12-27] [synthesize] | Session Retrospective — Kiểm Toán Peer Review & Gia Cố Failover/Auto-Diff (`PR #1188` @ `f14445b0`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
