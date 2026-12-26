@@ -168,6 +168,7 @@ specs/modules/
 !.md/peer_exchange/.gitkeep
 .skill_versions/
 **/.skill_versions/
+.licenses/
 
 # === Security: local sessions & browser profiles (never commit) ===
 **/chrome_vip_profile/**

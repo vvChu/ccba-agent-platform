@@ -33,6 +33,10 @@
 
 ## 🏗️ 3. Quyết Định Kiến Trúc & Thiết Kế (Architecture & ADRs)
 
+- [decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md](decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md): **[COMPLETED — `PR #1156` @ `8c47c9cc`, `PR #1159` @ `93fe5dcd`]** Biên Bản Phỏng Vấn Grilling (`Q1`–`Q3`) — Vertical Slice PBT 3 Tầng Kiểu Bombadil trên `FileMutexLock` (Seeded Generator + Oracle `INV-1..3` + Greedy Shrinker → `FailureTraceBundle`/`TraceRegressionHarness`, `0` thay đổi `trace_regression.py`/`door_policy.py`) & Vá 3 Lỗi Bất Biến (`swallowed_timeout_error`, `premature_reentrant_unlock`, `unheld_release_clobber`) qua 2 Atomic Micro-PRs.
+
+- [decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md): **[AWAITING_WAVE1_SPEC]** Biên Bản Phỏng Vấn Grilling (`F1`–`F5`) — Đóng Góp Từ Bài Báo CONTXT (`arXiv:2604.04364`) Cho Kiến Trúc `4-Hubs × Federated Spokes` Trên Nền Tảng IDOP (`CCBA WAY`): chốt 2 sóng (*Wave 1* Contrastive Context Gating `ContrastiveContextEnvelope v1` theo `Contract-First IoC` giữa Hub & `IDOP-CCBA-WAY`; *Wave 2* Query-Time Dual-Vector BGE-M3 Steering kèm Kill-Switch A/B trên `rag-service`).
+
 - [decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md](decisions/2026-12-25_peer_failover_and_diff_packing_hardening_grilling_resolution.md): **[COMPLETED — `PR #1188` @ `f14445b0`]** Biên Bản Phỏng Vấn Grilling (`Q1`–`Q4`) — Tối Ưu Failover `ACCOUNT_FORBIDDEN`/`402` & Auto-Diff Exclusion Cho `ccba-peer` (`1` Micro-PR `ccba-harness`, giữ `peer.py` `< 650L`, `ADR-0061` receipt `4f877081`; Pre-Impl `715fdddc` → `30e274f6` `APPROVE_PLAN`, Post-Impl `local-coder` `0d4bf5ca` `APPROVE_WITH_CONDITIONS` Risk `2` `0` blk, `verify-patch --preset ci` `8/8` PASS, `310/310` tests PASS, Hub CI `8/8` PASS): (A) đặt `is_excluded_peer_artifact_path` tại `_peer_refusal_guard.py` (acyclic) loại trừ `docs/index.html` & `*.min.js`/`*.min.css`/`*.map` khỏi `_is_excluded_diff_path` + `compute_target_files_bytes` giữ nguyên PBT `strict prod-first`; (B) bóc mặt nạ `ACCOUNT_FORBIDDEN` dưới `429 all_deployments_in_cooldown` qua `find_unrecovered_forbidden_retry` (`_door_evidence.py`) + `has_account_forbidden_retry` (`_peer_failover.py`) + tách ngưỡng abort `3.0s` (`_peer_watchdog.py`, giữ `15.0s` cho `429 Cooldown wait`); (C) mở rộng long-TTL `4h` (`14400s`) cho lỗi hết số dư `402`/`INSUFFICIENT_BALANCE`/`credit balance is too low` giữ reason code `QUOTA_EXHAUSTED`.
 
 - [decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md](decisions/2026-12-25_hub_skills_anti_drift_3wave_grilling_resolution.md): **[COMPLETED — `PR #1174` @ `60caac0d`, `#1175` @ `228fca30`, `#1176` @ `0a20b64a`, `#1184` @ `0bc8c528`]** Biên Bản Phỏng Vấn Grilling (`Q1`–`Q4`) & Bản Đồ Wayfinder `v1.1` Refactor Chống Drift 3 Sóng Trên `14` Hub Skills (`Pre-Impl` `7dd2ac83` `0` blk + `Post-Impl` `0a3426ee` `0` blk, `verify-patch --preset ci` `8/8` PASS, baseline `15 → 10` entries).
@@ -172,6 +176,7 @@
 
 ## 📋 5. Đặc Tả Kỹ Thuật & Lộ Trình Phát Triển (Specs & Roadmaps)
 
+- [specs/spec-bombadil-mutex-pbt-slice.md](specs/spec-bombadil-mutex-pbt-slice.md): **[COMPLETED — `PR #1156` @ `8c47c9cc`, `PR #1159` @ `93fe5dcd`]** Đặc tả Vertical Slice Property-Based Testing 3 Tầng Kiểu Bombadil trên `FileMutexLock` & Vá 3 Lỗi Bất Biến (`INV-1..3`, Fast-Path ADR-0067, 2 Atomic Micro-PRs).
 - [blueprints/fleet_skills_3tier_migration_blueprint.md](blueprints/fleet_skills_3tier_migration_blueprint.md): **[MỚI]** Kế hoạch & Bản đồ Di trú Toàn diện 100 Agent Skills (BLUEPRINT-2026-SKILLS-001) theo Kiến trúc 3 Tầng và Khung Quyết Định Hai Giai Đoạn.
 - [plans/evals_sprint1_refactor_plan.md](plans/evals_sprint1_refactor_plan.md): **[MỚI]** Kế hoạch Triển khai Sprint 1: Tái cấu trúc Evals Engine (Declarative Mutation Strategies, SSOT Archetypes & Fault-Tolerant Scoring).
 - [plans/evals_sprint2_refactor_plan.md](plans/evals_sprint2_refactor_plan.md): **[MỚI]** Kế hoạch Triển khai Sprint 2: Hoàn tất Evals Engine Refactor (Dataset Fallback ADR-0060, Scorers Modularization & Tuner Git Mutex).
@@ -205,6 +210,7 @@
 - [brainstorm_session_software_micro_agent.md](brainstorm_session_software_micro_agent.md): Biên bản thảo luận ý tưởng Micro-Agent phần mềm.
 - [brainstorm_session_tvpl_vip_knowledge_pipeline.md](brainstorm_session_tvpl_vip_knowledge_pipeline.md): Biên bản thảo luận pipeline tri thức TVPL VIP.
 - [brainstorm_skills_eval_legal_guardrails.md](brainstorm_skills_eval_legal_guardrails.md): Biên bản thảo luận rào chắn an toàn cho Legal Skills.
+- [brainstorm_bombadil_mutex_pipeline_2026-12-24.md](brainstorm_bombadil_mutex_pipeline_2026-12-24.md): **[COMPLETED — `PR #1156` @ `8c47c9cc`, `PR #1159` @ `93fe5dcd`]** Biên bản phiên brainstorming (Party Mode) áp dụng Property-Based Testing kiểu Bombadil (Generator + Oracle + Shrinker → `TraceRegressionHarness`) cho `ccba-harness/_mutex.py`.
 - [brainstorm_session_lauren_tan_ccba_dune_idop.md](brainstorm_session_lauren_tan_ccba_dune_idop.md): **[COMPLETED — P4 7/7]** Biên bản phiên brainstorming (Party Mode) đối chiếu triết lý "All Code Is Slop" (Lauren Tan) với 5 codebase CCBA/IBST, chiến lược cắt giảm prose SKILL.md và lộ trình 7 lát cắt P4 (Hub `H1..H4` -> `IDOP-CCBA-WAY` `I1..I3` & đồng bộ `I4`).
 
 ---
@@ -219,6 +225,7 @@
 
 ## 🗄️ 8. Không Gian Vấn Đề Kỹ Thuật (Feature Issues & Trackers)
 
+  - [issues/bombadil-mutex-pbt-slice/tickets.md](issues/bombadil-mutex-pbt-slice/tickets.md): **[COMPLETED — `PR #1156` & `PR #1159`]** Danh sách 2 Atomic Tickets triển khai Vertical Slice PBT Bombadil & Vá `FileMutexLock` (`INV-1..3`).
   - [issues/doc-auto-evolution/map.md](issues/doc-auto-evolution/map.md): **[MỚI]** Hệ thống Tự Tiến Hóa & Bảo Trì Tài Liệu Tự Động (AST Grounding, Zero-Deletion, Nightly PR & Telegram Alert).
   - [issues/idop-bridge/map.md](issues/idop-bridge/map.md): Cầu Nối Dữ Liệu Tầng 1 (Dự Án) ↔ Tầng 2 (IDOP CCBA & Cổng Viện).
   - [issues/5-layer-eval-legal-framework/map.md](issues/5-layer-eval-legal-framework/map.md)
