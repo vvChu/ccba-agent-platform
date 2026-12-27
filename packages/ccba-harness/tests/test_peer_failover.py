@@ -1372,7 +1372,7 @@ def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warni
     )
     ctx_new = prepare_invoke_context(p_new, None, None, None, None, None, False, None, None, None)
     assert ctx_new is not None
-    assert ctx_new[2][0] == "grok-4.7"
+    assert ctx_new[2][0] == "local-coder"
     assert capsys.readouterr().err == ""
 
     # 3. signoff_diff in empty dir (auto-discovery yields None) -> no warning, no sticky
@@ -1387,7 +1387,7 @@ def test_prepare_invoke_context_sticky_effective_resume_and_signoff_triage_warni
         p_empty, None, None, None, None, None, False, None, None, None
     )
     assert ctx_empty is not None
-    assert ctx_empty[2][0] == "grok-4.7"
+    assert ctx_empty[2][0] == "local-coder"
     assert capsys.readouterr().err == ""
 
     # 4. Auto-discovery on signoff_diff finds parent verdict session & respects [ADOPT_AS_IS] tag

@@ -1028,7 +1028,7 @@ def test_new_peer_profiles_specs():
     assert "audit_plan" in PROFILE_SPECS
     ap = PROFILE_SPECS["audit_plan"]
     assert ap["max_turns"] == 9
-    assert ap["reasoning_effort"] == "xhigh"
+    assert ap["reasoning_effort"] == "high"
     assert ap["timeout"] == 900.0
     assert DEFAULT_GROK_SPEC["max_turns"] == 9
 
@@ -1069,20 +1069,20 @@ def test_new_peer_profiles_specs():
     assert "arch_audit" in PROFILE_SPECS
     aa = PROFILE_SPECS["arch_audit"]
     assert aa["max_turns"] == 8
-    assert aa["reasoning_effort"] == "xhigh"
+    assert aa["reasoning_effort"] == "high"
     assert "write_file" in aa["disallowed_tools"]
     assert "copilot-gpt-4-1" not in aa["fallback_models"]
     assert "apikeyfun-claude-opus-5-5" in aa["fallback_models"]
 
     assert "audit_direct" in PROFILE_SPECS
     ad = PROFILE_SPECS["audit_direct"]
-    assert ad["fallback_model"] == "claude-opus-5-5-high"
+    assert ad["model"] == "local-coder"
+    assert ad["fallback_model"] == "copilot-gpt-4-1"
     assert ad["fallback_models"] == [
-        "claude-opus-5-5-high",
-        "apikeyfun-claude-opus-5-5",
         "copilot-gpt-4-1",
         "gemini-4-neon-xhigh",
-        "local-coder",
+        "claude-opus-5-5-high",
+        "apikeyfun-claude-opus-5-5",
     ]
     assert ad["max_turns"] == 3
     assert ad["tools"] is None
@@ -1275,13 +1275,14 @@ def test_3stage_protocol_profiles_and_session_resume(tmp_path):
 
     assert "signoff_diff" in PROFILE_SPECS
     sd = PROFILE_SPECS["signoff_diff"]
+    assert sd["model"] == "local-coder"
+    assert sd["fallback_model"] == "copilot-gpt-4-1"
     assert sd["fallback_models"] == [
+        "copilot-gpt-4-1",
         "claude-opus-5-5-high",
         "apikeyfun-claude-opus-5-5",
-        "copilot-gpt-4-1",
         "gemini-4-carbon-high",
         "gemini-4-hydrogen-xhigh",
-        "local-coder",
     ]
     assert sd["max_turns"] == 4
     assert sd["reasoning_effort"] == "high"

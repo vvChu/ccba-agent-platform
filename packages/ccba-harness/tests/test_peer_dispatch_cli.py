@@ -629,8 +629,8 @@ def test_peer_dispatch_dry_run_aligns_model_and_command_with_session_sticky(
     assert "[DRY-RUN] Model: claude-opus-5-5-high" in out
     assert "[DRY-RUN] Session-Sticky: claude-opus-5-5-high (resumed 77777777)" in out
     assert (
-        "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> grok-4.7 "
-        "-> apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1" in out
+        "[DRY-RUN] Effective Chain: claude-opus-5-5-high -> local-coder "
+        "-> copilot-gpt-4-1 -> apikeyfun-claude-opus-5-5" in out
     )
     assert "-m claude-opus-5-5-high" in out
 
@@ -673,10 +673,10 @@ def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
 
     cd_both = tmp_path / "cd_both.json"
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_both))
-    record_quota_cooldown("grok-4.7", "429 free-usage-exhausted")
+    record_quota_cooldown("local-coder", "503 local_overloaded")
+    record_quota_cooldown("copilot-gpt-4-1", "429 rate_limit")
     record_quota_cooldown("claude-opus-5-5-high", "stop_reason=refusal")
     record_quota_cooldown("apikeyfun-claude-opus-5-5", "INSUFFICIENT_BALANCE")
-    record_quota_cooldown("copilot-gpt-4-1", "429 rate_limit")
 
     prompt = tmp_path / "prompt_tier3_sticky.md"
     envelope = PeerPromptEnvelope(
@@ -708,7 +708,7 @@ def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
     assert "[DRY-RUN] Session-Sticky: gemini-4-hydrogen-xhigh (resumed 99999999)" in out
     assert "[DRY-RUN] Effective Chain: gemini-4-hydrogen-xhigh -> gemini-4-carbon-high" in out
 
-    # Clearing grok-4.7 cooldown recovers directly to Tier 1 without sticking to gemini-*
+    # Clearing local-coder cooldown recovers directly to Tier 1 without sticking to gemini-*
     cd_opus_only = tmp_path / "cd_opus_only.json"
     monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(cd_opus_only))
     record_quota_cooldown("claude-opus-5-5-high", "stop_reason=refusal")
@@ -726,7 +726,7 @@ def test_peer_dispatch_dry_run_same_tier3_sticky_and_tier12_recovery(
     )
     assert ret_rec == 0
     out_rec = capsys.readouterr().out
-    assert "[DRY-RUN] Model: grok-4.7" in out_rec
+    assert "[DRY-RUN] Model: local-coder" in out_rec
     assert "[DRY-RUN] Session-Sticky:" not in out_rec
 
 
@@ -781,11 +781,115 @@ def test_peer_dispatch_dry_run_drops_local_coder_on_large_resume_session(
     assert ret == 0
     out = capsys.readouterr().out
     assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out
+    assert "[DRY-RUN] Model: copilot-gpt-4-1" in out
     assert (
-        "[DRY-RUN] Effective Chain: grok-4.7 -> claude-opus-5-5-high -> "
-        "apikeyfun-claude-opus-5-5 -> copilot-gpt-4-1 -> "
-        "gemini-4-carbon-high -> gemini-4-hydrogen-xhigh" in out
+        "[DRY-RUN] Effective Chain: copilot-gpt-4-1 -> claude-opus-5-5-high -> "
+        "apikeyfun-claude-opus-5-5 -> gemini-4-carbon-high -> gemini-4-hydrogen-xhigh" in out
     )
+
+
+def test_signoff_diff_does_not_sticky_promote_grok_parent_and_allows_explicit_override(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify signoff_diff stays on $0 tier when resuming a grok-4.7-build parent unless --model grok-4.7."""
+    import json
+
+    sess_root = tmp_path / "sessions"
+    sid_small = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    (d_small := sess_root / "proj" / sid_small).mkdir(parents=True)
+    (d_small / "usage.json").write_text(
+        json.dumps(
+            {
+                "session": {"primaryModelId": "grok-4.7-build"},
+                "turns": [{"inputTokens": 30000, "outputTokens": 2000, "modelCalls": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sid_large = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    (d_large := sess_root / "proj" / sid_large).mkdir(parents=True)
+    (d_large / "usage.json").write_text(
+        json.dumps(
+            {
+                "session": {"primaryModelId": "grok-4.7-build"},
+                "turns": [{"inputTokens": 90000, "outputTokens": 4000, "modelCalls": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CCBA_PEER_SESSION_ROOT", str(sess_root))
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / "cd_empty.json"))
+    monkeypatch.delenv("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", raising=False)
+
+    prompt = tmp_path / "prompt_grok_parent_signoff.md"
+    envelope = PeerPromptEnvelope(
+        request_id="req-dry-grok-parent-signoff-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="verify",
+        profile="signoff_diff",
+        subject="Signoff from grok parent",
+        timestamp="2026-12-27T19:15:00+07:00",
+        output_path="out_grok_parent_signoff.md",
+    )
+    prompt.write_text(
+        render_prompt_header(envelope) + "| C1 | [ADOPT_AS_IS] | Verified |\n", encoding="utf-8"
+    )
+
+    assert (
+        run_peer_dispatch_cli(
+            [
+                "--prompt-file",
+                str(prompt),
+                "--profile",
+                "signoff_diff",
+                "--resume",
+                sid_small,
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    out_small = capsys.readouterr().out
+    assert "[DRY-RUN] Model: local-coder" in out_small
+    assert "[DRY-RUN] Session-Sticky:" not in out_small
+
+    assert (
+        run_peer_dispatch_cli(
+            [
+                "--prompt-file",
+                str(prompt),
+                "--profile",
+                "signoff_diff",
+                "--resume",
+                sid_large,
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    out_large = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out_large
+    assert "[DRY-RUN] Model: copilot-gpt-4-1" in out_large
+    assert "[DRY-RUN] Session-Sticky:" not in out_large
+
+    assert (
+        run_peer_dispatch_cli(
+            [
+                "--prompt-file",
+                str(prompt),
+                "--profile",
+                "signoff_diff",
+                "--resume",
+                sid_large,
+                "--model",
+                "grok-4.7",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert "[DRY-RUN] Model: grok-4.7" in capsys.readouterr().out
 
 
 def test_peer_dispatch_root_validation_and_relative_paths(tmp_path, capsys) -> None:
