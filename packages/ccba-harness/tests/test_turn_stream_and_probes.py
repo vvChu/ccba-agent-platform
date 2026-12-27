@@ -523,6 +523,84 @@ def test_tool_friction_vs_traceback_error_and_header_stripping(tmp_path: Path) -
     assert ev1["has_tool_friction"] is False and ev1["has_error"] is True
 
 
+def test_tool_friction_captures_overlapping_edits_and_pre_tool_hooks(tmp_path: Path) -> None:
+    """Verify overlapping edit errors and pre-tool hook denials classify as TOOL_FRICTION only."""
+    log_path = tmp_path / "conv-fric" / ".system_generated" / "logs" / "transcript.jsonl"
+    _write_jsonl(
+        log_path,
+        [
+            {
+                "step_index": 1,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-27T10:00:00Z",
+                "content": "<USER_REQUEST>edit</USER_REQUEST>",
+            },
+            {
+                "step_index": 2,
+                "type": "GENERIC",
+                "status": "ERROR",
+                "content": (
+                    "Created At: 2026-12-27T10:00:01Z\nCompleted At: 2026-12-27T10:00:02Z\n"
+                    "Encountered error in step execution: no edits were applied; fix these and send all the edits again:\n"
+                    "- edit 2's Target is inside edit 1's Target"
+                ),
+            },
+            {
+                "step_index": 3,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-27T10:01:00Z",
+                "content": "<USER_REQUEST>hook</USER_REQUEST>",
+            },
+            {
+                "step_index": 4,
+                "type": "RUN_COMMAND",
+                "status": "ERROR",
+                "content": "tool call denied by pre-tool hook: Direct CLI reading/copying of `.env` is blocked; use `source .env` in subshell if needed.",
+            },
+            {
+                "step_index": 5,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-27T10:02:00Z",
+                "content": "<USER_REQUEST>429</USER_REQUEST>",
+            },
+            {
+                "step_index": 6,
+                "type": "GENERIC",
+                "status": "ERROR",
+                "content": "transport error (ResourceExhausted, HTTP 429): Resource has been exhausted",
+            },
+            {
+                "step_index": 7,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-27T10:03:00Z",
+                "content": "<USER_REQUEST>tb</USER_REQUEST>",
+            },
+            {
+                "step_index": 8,
+                "type": "RUN_COMMAND",
+                "status": "ERROR",
+                "content": "no edits were applied\nTraceback (most recent call last):\nRuntimeError: boom",
+            },
+        ],
+    )
+    turns = stream_user_turns(log_path)
+    findings = detect_behavioral_probes(turns)
+    types_by_turn: dict[int, list[str]] = {}
+    for item in findings:
+        types_by_turn.setdefault(item.turn_index, []).append(item.probe_type)
+
+    assert types_by_turn[1] == ["TOOL_FRICTION"] and turns[0].error_snippets == []
+    assert types_by_turn[2] == ["TOOL_FRICTION"] and turns[1].error_snippets == []
+    assert types_by_turn[3] == ["UNEXPECTED_TOOL_ERROR"] and turns[2].tool_friction == []
+    assert types_by_turn[4] == ["UNEXPECTED_TOOL_ERROR"] and turns[3].tool_friction == []
+    assert build_invocation_event(turns[0], types_by_turn[1])["has_tool_friction"] is True
+    assert build_invocation_event(turns[0], types_by_turn[1])["has_error"] is False
+    assert build_invocation_event(turns[1], types_by_turn[2])["has_tool_friction"] is True
+    assert build_invocation_event(turns[1], types_by_turn[2])["has_error"] is False
+    assert build_invocation_event(turns[2], types_by_turn[3])["has_error"] is True
+    assert build_invocation_event(turns[3], types_by_turn[4])["has_error"] is True
+
+
 def test_implicit_skill_reads_subagent_reads_and_quiet_window(tmp_path: Path) -> None:
     """Verify catalog filtering for implicit reads, subagent reads, and min_quiet_minutes behavior."""
     cat = tmp_path / "catalog.yaml"
