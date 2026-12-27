@@ -342,7 +342,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "deny": ["Bash", "Write", "Edit", "WebFetch"],
         "disable_web_search": True,
         "verbatim": True,
-        "reasoning_effort": "xhigh",
+        "reasoning_effort": "high",
         "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
         "timeout": 900.0,
     },
@@ -420,19 +420,18 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "deny": ["Bash", "Write", "Edit", "WebFetch"],
         "disable_web_search": True,
         "verbatim": True,
-        "reasoning_effort": "xhigh",
+        "reasoning_effort": "high",
         "system_prompt": AUDIT_BASE_SYSTEM_PROMPT,
         "timeout": 600.0,
     },
     "audit_direct": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "model": "local-coder",  # ccba:allow-raw-model
+        "fallback_model": "copilot-gpt-4-1",  # ccba:allow-raw-model
         "fallback_models": [
-            "claude-opus-5-5-high",
-            "apikeyfun-claude-opus-5-5",
             "copilot-gpt-4-1",
             "gemini-4-neon-xhigh",
-            "local-coder",
+            "claude-opus-5-5-high",
+            "apikeyfun-claude-opus-5-5",
         ],  # ccba:allow-raw-model
         "max_turns": 3,
         "tools": None,
@@ -473,15 +472,14 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
         "timeout": 900.0,
     },
     "signoff_diff": {
-        "model": "grok-4.7",  # ccba:allow-raw-model
-        "fallback_model": "claude-opus-5-5-high",  # ccba:allow-raw-model
+        "model": "local-coder",  # ccba:allow-raw-model
+        "fallback_model": "copilot-gpt-4-1",  # ccba:allow-raw-model
         "fallback_models": [
+            "copilot-gpt-4-1",
             "claude-opus-5-5-high",
             "apikeyfun-claude-opus-5-5",
-            "copilot-gpt-4-1",
             "gemini-4-carbon-high",
             "gemini-4-hydrogen-xhigh",
-            "local-coder",
         ],  # ccba:allow-raw-model
         "max_turns": 4,
         "tools": ["read_file", "grep", "list_dir"],

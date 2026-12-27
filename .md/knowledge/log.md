@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-27] [adr] | Triển Khai `feat/peer-cost-tiering-profiles` — Phân Tầng Chi Phí Peer Review & Thẩm Định Biến Thể Grok (`Post-Impl 0 blk`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
+- **Affected Files**: [decisions/2026-12-27_peer_review_cost_tiering_and_grok_variants_grilling_resolution.md](decisions/2026-12-27_peer_review_cost_tiering_and_grok_variants_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q4` và triển khai trên worktree `feat/peer-cost-tiering-profiles` (`ADR-0061` receipt `4f877081`): chuyển `signoff_diff` (`local-coder → copilot-gpt-4-1 → cloud`, gỡ `grok-4.7` khỏi chuỗi mặc định chống sticky-promote) và `audit_direct` (`local-coder` Tier 1), hạ `audit_plan`/`arch_audit` `xhigh → high`, đồng bộ rate card `grok` (`$2/$0.5/$6`, `grok-4.7-build-fast` `$4/$1/$12`) tại `telemetry.py`, đồng bộ `PEER_HANDSHAKE.md` & `execution_coordination_guardrails.md`, hạ `context_window = 256000` tại `~/.grok/config.toml`; vượt `346/346` unit tests, `verify-patch --preset ci` `8/8` PASS, và Post-Impl `code_review` (`grok-4.7-build` `a5084dc0`, `APPROVE_WITH_CONDITIONS` Risk `2`, `0` blk, tiếp thu `3/3` advisory `§20.3`).
+
 ## [2026-12-27] [synthesize] | Hoàn Tất `PR #1191` (`1f31b664`) — Tinh Chỉnh `_turn_probes.py` & Giải Nén In-Place `session_learnings.md`
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md](decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
