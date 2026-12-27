@@ -4,6 +4,16 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-27] [synthesize] | Hoàn Tất `PR #1191` (`1f31b664`) — Tinh Chỉnh `_turn_probes.py` & Giải Nén In-Place `session_learnings.md`
+- **Author / Agent**: Kỹ sư trưởng & Antigravity
+- **Affected Files**: [decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md](decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất và squash-merge `PR #1191` (`1f31b664`, `8/8` CI PASS, Tradeoff Card hợp lệ cho `cumulative_streak: 3`): thêm `r"^no edits were applied\b"` và `r"^tool call denied by pre-tool hook:"` vào `_TOOL_FRICTION_PATTERNS` (outside check `9` `transcript.jsonl`: `UNEXPECTED_TOOL_ERROR` `6 → 1`), lưu snapshot và giải nén in-place `session_learnings.md` `10,210 B → 7,488 B` (`-2,722 B`, `0` luật rơi, `14/14` invariants, `verify-patch --preset ci` `8/8` PASS).
+
+## [2026-12-27] [synthesize] | Chốt `/ccba-grilling` (`Q1`–`Q3`) — Tinh Chỉnh `_turn_probes.py` & Giải Nén In-Place `session_learnings.md` (`AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A — Fast-Path)
+- **Affected Files**: [decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md](decisions/2026-12-27_turn_probes_friction_and_memory_diet_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` theo nhánh Fast-Path `PAVED_ROAD` (`ADR-0061` receipt `4f877081`): bổ sung `r"^no edits were applied\b"` và `r"^tool call denied by pre-tool hook:"` vào `_TOOL_FRICTION_PATTERNS` trong `_turn_probes.py` (giữ nguyên Schema v2 `skill_invocations.jsonl`) cùng giải nén in-place `session_learnings.md` `10,210 B → <= 8,200 B` (lưu snapshot vào `archive/session_learnings_history.md`, giữ `49/49` `RULE-X.Y` và `14/14` invariants). Dừng chờ xác nhận `proceed` trước khi sửa mã nguồn.
+
 ## [2026-12-27] [linter] | Dọn Tệp Untracked LOCAL_ONLY (Bombadil COMPLETED PR #1156/#1159, Contxt AWAITING_WAVE1_SPEC) & Đưa Wiki Health Về 0 Orphan
 - **Author / Agent**: Kỹ sư trưởng & Antigravity
 - **Affected Files**: [brainstorm_bombadil_mutex_pipeline_2026-12-24.md](brainstorm_bombadil_mutex_pipeline_2026-12-24.md), [decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md](decisions/2026-12-24_bombadil_mutex_pbt_vertical_slice_grilling_resolution.md), [specs/spec-bombadil-mutex-pbt-slice.md](specs/spec-bombadil-mutex-pbt-slice.md), [issues/bombadil-mutex-pbt-slice/tickets.md](issues/bombadil-mutex-pbt-slice/tickets.md), [decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md](decisions/2026-12-13_contxt_hub_spoke_idop_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
