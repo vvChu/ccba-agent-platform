@@ -89,7 +89,7 @@ Trước khi đúc kết `RULE-X.Y`, sử dụng đúng vai trò 3 nguồn bằn
   ```
   Nếu `> 9.0 KB` (`9,216 B`, trần 10,240 bytes) hoặc 115 dòng (Spoke), chủ động nén tại chỗ xuống `<= 8.2 KB`, đẩy bug narratives vào [`.md/knowledge/archive/session_learnings_history.md`](../../../.md/knowledge/archive/session_learnings_history.md); history > 200 KB chạy `--rotate-history` (`references/knowledge_mutation_cli.md`).
   * **Cấm Ghi đè Mù quáng (`RULE-2.22`):** Không chạy `compact_session_learnings.py --compact` ghi đè mẫu tĩnh khi có `RULE-\d+\.\d+` mới hơn (`find_dropped_rules` chặn mã `1` nếu thiếu `--allow-rule-drop-ids`); nén tại chỗ giữ 100% định danh cho `ZeroDeletionGuard`.
-  * **Bảo toàn Điều kiện Biên & Token ADR:** Khi rút gọn `RULE-X.Y`, giữ phạm vi áp dụng (`--deny`, module, OS) và token ADR tham chiếu trong `docs/adr/TRACEABILITY_MATRIX.md` (vd. `ADR-0040` ở `RULE-1.26`); chạy `python scripts/sync_hub_adr_matrix.py --check`.
+  * **Bảo toàn Điều kiện Biên & Token ADR:** Khi rút gọn `RULE-X.Y`, giữ phạm vi áp dụng (`--deny`, module, OS), đối chiếu `session_learnings_history.md` (tránh xung đột ADR-0060), giữ token ADR trong `docs/adr/TRACEABILITY_MATRIX.md` (vd. `RULE-1.26`); chạy `python scripts/sync_hub_adr_matrix.py --check`.
 - Ghi nhật ký vào [`.md/knowledge/log.md`](../../../.md/knowledge/log.md) (`## [YYYY-MM-DD] [operation] | Title`) và đăng ký tệp mới vào [`.md/knowledge/index.md`](../../../.md/knowledge/index.md) (nếu có).
 - **Đồng bộ ADR Traceability Matrix:**
   ```bash
