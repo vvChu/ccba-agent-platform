@@ -75,6 +75,8 @@ _TOOL_FRICTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     for pat in (
         r"^file does not exist\b",
         r"target content not found",
+        r"^no edits were applied\b",
+        r"^tool call denied by pre-tool hook:",
         r"could not successfully apply any edits",
         r"cannot kill task .*\(status:\s*done\)",
         r"^invalid line range:",
