@@ -12,7 +12,7 @@ posture: seam-exempt
 seam_ids:
   - harness_verify.v1
 metadata:
-  version: "1.2.4"
+  version: "1.2.5"
   author: "CCBA Hub"
 triggers:
 - ccba-implement
@@ -76,7 +76,7 @@ Quy trình chuẩn hóa triển khai mã nguồn dựa trên đặc tả kỹ th
 ### Bước 5: Kiểm toán kiến trúc và đóng gói (Architecture Audit & Handover)
 1. Kiểm tra xem có thay đổi cấu trúc monorepo hay không (thêm/xóa/đổi tên thư mục, packages, scripts).
 2. Nếu có thay đổi cấu trúc tại Hub, chạy `python scripts/update_arch_stats.py` để cập nhật số liệu kiến trúc tự động.
-3. Chạy lệnh `/ccba-code-review` để thực hiện phản biện đa chiều trước khi commit; với PR đơn lẻ `ONE_WAY_DOOR` trên Spoke `PRIVATE` hoặc cuối sóng trước `--apply` / rollout live, bắt buộc chạy thêm Trục 3 Post-Impl `code_review` (`resume_session_id: "new"`) và kiểm chứng cục bộ qua `ccba-harness door-triage --repo-visibility private --wave-mode pre-live --require-post-impl-review --since-ref <wave_base>`.
+3. Chạy lệnh `/ccba-code-review` để thực hiện phản biện đa chiều trước khi commit; với PR đơn lẻ `ONE_WAY_DOOR` trên Spoke `PRIVATE` hoặc cuối sóng trước `--apply` / rollout live, bắt buộc chạy thêm Trục 3 Post-Impl `code_review` (`resume_session_id: "new"`) và kiểm chứng cục bộ qua `ccba-harness door-triage <changed_files...> --repo-visibility private --wave-mode pre-live --require-post-impl-review --since-ref <wave_base>` (bắt buộc truyền tường minh danh sách tệp từ `git diff --name-only <wave_base>..HEAD` — bỏ trống sẽ rơi về `touched_modules=[]` và miễn trừ nhầm `PAVED_ROAD`).
 4. Tạo git commit theo chuẩn Conventional Commits cục bộ; với mọi commit `fix:` vá lỗi từ PR tiền nhiệm, bắt buộc gắn trailer `Escaped-From-PR: #<id>` và `Prior-Reviewed-By: <grok|coderabbit|copilot|grok+coderabbit|none>`.
 - **Tiêu chí hoàn thành:** Báo cáo kiểm toán kiến trúc cập nhật đầy đủ, cổng Post-Impl hợp lệ (nếu chạm `ONE_WAY_DOOR` / `pre-live`), mã nguồn được commit tại local và sẵn sàng bàn giao.
 
