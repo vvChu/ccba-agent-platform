@@ -97,11 +97,70 @@ def test_vbpl_bundle_exports_backward_compatibility():
         process_vbpl_bundle_okf_v24,
     )
 
-    assert CURRENT_OKF_VERSION == "2.4"
-    assert "v2.4" in CURRENT_OKF_SPEC
+    assert CURRENT_OKF_VERSION == "2.5"
+    assert "v2.5" in CURRENT_OKF_SPEC
     assert callable(process_vbpl_bundle)
     assert process_vbpl_bundle_okf_v24 is process_vbpl_bundle
     assert process_vbpl_bundle_okf_v22 is process_vbpl_bundle
+
+
+def test_template_quoc_hieu_skip_ascii_slug_and_catalog_v25(tmp_path: Path):
+    """Verify NĐ 30/2020 Quốc hiệu box is skipped, filenames match ^[a-z0-9_]+\\.md$, and catalog v2.5 is written."""
+    import json
+
+    sample_md = """
+# Điều 1. Phạm vi
+Quy định chi tiết.
+
+# __PHỤ LỤC I__ HỆ THỐNG BIỂU MẪU
+
+# __Mẫu số 01__
+NHÀ THẦU THẨM TRA
+CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập - Tự do - Hạnh phúc
+Hà Nội, ngày ... tháng ... năm ...
+BÁO CÁO KẾT QUẢ THẨM TRA THIẾT KẾ XÂY DỰNG
+Kính gửi: Chủ đầu tư.
+
+# __Mẫu số 02__
+TÊN CƠ QUAN, TỔ CHỨC
+CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập - Tự do - Hạnh phúc
+ĐƠN ĐỀ NGHỊ CẤP GIẤY PHÉP XÂY DỰNG
+Kính gửi: UBND cấp tỉnh.
+"""
+    t_dir = tmp_path / "nghi_dinh_217" / "templates"
+    t_dir.mkdir(parents=True)
+    _, created = _extract_and_export_templates(sample_md, t_dir, "217/2026/NĐ-CP")
+    assert len(created) == 2
+    for fp in created:
+        assert re.fullmatch(r"^[a-z0-9_]+\.md$", fp.name), f"Non-ASCII template filename: {fp.name}"
+        assert "nha_thau_tham_tra" not in fp.name
+        assert "ten_co_quan" not in fp.name
+    assert any("bao_cao_ket_qua_tham_tra" in fp.name for fp in created)
+    assert any("don_de_nghi_cap_giay_phep" in fp.name for fp in created)
+
+    cat_file = t_dir / "templates_catalog.json"
+    assert cat_file.is_file()
+    cat = json.loads(cat_file.read_text(encoding="utf-8"))
+    assert cat["schema_version"] == "2.5"
+    assert cat["total_templates"] == 2
+
+    # Repeated or zero-padded 'Mẫu số 1' and 'Mẫu số 01' MUST NOT collapse into 1 form
+    dup_md = """
+# Điều 1. Phạm vi
+# __PHỤ LỤC II__ BIỂU MẪU
+# __Mẫu số 1__ Đơn đề nghị cấp mới
+Nội dung mẫu một.
+# __Mẫu số 01__ Đơn đề nghị cấp mới
+Nội dung mẫu không một lặp lại.
+"""
+    dup_dir = tmp_path / "dup_bundle" / "templates"
+    dup_dir.mkdir(parents=True)
+    _, dup_created = _extract_and_export_templates(dup_md, dup_dir, "99/2026/NĐ-CP")
+    assert len(dup_created) == 2
+    dup_cat = json.loads((dup_dir / "templates_catalog.json").read_text(encoding="utf-8"))
+    assert dup_cat["total_templates"] == 2
 
 
 def test_archetype_scanner_vbpl_admin_short_circular_and_cost_norm(tmp_path: Path):

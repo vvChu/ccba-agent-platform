@@ -663,11 +663,18 @@ def _export_captioned_table_artifacts(
     }
     table_extracted_entry: dict[str, Any] = {
         "table_id": t_slug,
+        "file_stem": t_slug,
         "table_number": t_num,
         "title": t_cap,
+        "title_source": "caption",
         "archetype": archetype,
-        "csv_file": f"tables/csv/{t_slug}.csv",
-        "json_file": f"tables/json/{t_slug}.json",
+        "rows_count": len(cleaned_raw_grid),
+        "columns_count": len(headers),
+        "headers": headers,
+        "csv_path": f"tables/csv/{t_slug}.csv",
+        "json_path": f"tables/json/{t_slug}.json",
+        "footnotes_count": len(tbl_footnotes),
+        "footnotes": list(tbl_footnotes),
     }
     if ctx.current_part:
         table_json_dict["part_id"] = table_extracted_entry["part_id"] = ctx.current_part

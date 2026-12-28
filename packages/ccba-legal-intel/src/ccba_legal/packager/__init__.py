@@ -11,6 +11,7 @@ from .bundle_writer import (
     write_logs_and_index_v2,
 )
 from .clause_indexer import generate_clauses_json, write_qa_benchmark
+from .index_builder import build_agent_index_md
 from .link_standardizer import (
     integrate_tables,
     organize_bundle_structure,
@@ -21,6 +22,7 @@ from .slug_utils import sanitize_slug
 
 __all__ = [
     "OKFBundlePackager",
+    "build_agent_index_md",
     "sanitize_slug",
     "write_concept",
     "write_logs_and_index",

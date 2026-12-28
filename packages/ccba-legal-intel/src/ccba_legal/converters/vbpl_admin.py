@@ -1,8 +1,9 @@
-"""Complete OKF v2.4 Universal Transformation Pipeline for Decrees, Circulars and Laws (ADR 0021, ADR 0034, ADR 0036)."""
+"""Complete OKF v2.5 Universal Transformation Pipeline for Decrees, Circulars and Laws (ADR 0021, ADR 0036, ADR 0046)."""
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import shutil
@@ -17,8 +18,9 @@ from ccba_legal.constants import (
     CURRENT_CONVERTER_VERSION,
     CURRENT_OKF_SCHEMA_URI,
     CURRENT_OKF_SPEC,
-    DIR_TABLES,
-    TABLES_CATALOG_SCHEMA_VERSION,
+    CURRENT_OKF_VERSION,
+    DIR_TEMPLATES,
+    TEMPLATES_CATALOG_SCHEMA_VERSION,
 )
 from ccba_legal.converters.table_extractor import classify_and_extract_tables
 from ccba_legal.converters.unit_normalizer import (
@@ -26,11 +28,23 @@ from ccba_legal.converters.unit_normalizer import (
     normalize_docx_markdown,
 )
 from ccba_legal.gold_standard import generate_bundle_ast_and_qa, inject_semantic_anchors
+from ccba_legal.packager.index_builder import build_agent_index_md
+from ccba_legal.packager.slug_utils import sanitize_slug
 from ccba_legal.table_cleaner import clean_markdown_tables_and_notes
 
 _BODY_START_RE = re.compile(
     r"(?:^|\n)((?:#+\s*)?(?:__|\*\*)?\s*(?:Chương\s+[IVXLCDM0-9]+|Phần\s+thứ\s+[a-z0-9]+|Điều\s+1\b))",
     flags=re.IGNORECASE,
+)
+
+_TEMPLATE_HEADER_SKIP_RE = re.compile(
+    r"(?:cộng\s+hòa\s+xã\s+hội\s+chủ\s+nghĩa\s+việt\s+nam|"
+    r"độc\s+lập\s*[\-–—]\s*tự\s+do\s*[\-–—]\s*hạnh\s+phúc|"
+    r"^\(?ban\s+hành\s+kèm\s+theo\b|^kèm\s+theo\s+(?:nghị\s+định|thông\s+tư|quyết\s+định)\b|"
+    r"^tên\s+cơ\s+quan|^cơ\s+quan\s+chủ\s+quản|^cơ\s+quan\s+ban\s+hành|^cơ\s+quan\s+cấp|"
+    r"^tên\s+tổ\s+chức|^nhà\s+thầu(?:\s+thẩm\s+tra|\s+thi\s+công|\s+tư\s+vấn)?$|^chủ\s+đầu\s+tư$|"
+    r"^số\s*:|ngày\s*\.{2,}|ngày\s+tháng\s+năm|^kính\s+gửi\s*:)",
+    re.IGNORECASE,
 )
 
 
@@ -92,9 +106,7 @@ def extract_legal_basis_graph(
             m_num = re.search(r"số\s+([\d\w.\-/]+)", title_clean, re.IGNORECASE)
             if m_num:
                 doc_num = m_num.group(1).rstrip(".")
-        doc_id = registry_lookup.get(
-            doc_num, re.sub(r"[^\w\d]+", "_", title_clean.lower()).strip("_")[:50]
-        )
+        doc_id = registry_lookup.get(doc_num, sanitize_slug(title_clean, max_len=50))
         basis_list.append({"doc_id": doc_id, "title": title_clean})
     return basis_list
 
@@ -107,11 +119,12 @@ def _load_registry_metadata(
     doc_registry_meta: dict[str, Any] = {}
     if registry_file.exists():
         with open(registry_file, encoding="utf-8") as f:
-            reg_data = yaml.safe_load(f)
+            reg_data = yaml.safe_load(f) or {}
             all_items: list[dict[str, Any]] = []
-            for _k, v in reg_data.items():
-                if isinstance(v, list):
-                    all_items.extend(v)
+            if isinstance(reg_data, dict):
+                for _k, v in reg_data.items():
+                    if isinstance(v, list):
+                        all_items.extend(x for x in v if isinstance(x, dict))
             for item in all_items:
                 doc_num = item.get("document_number")
                 item_id = item.get("id")
@@ -133,82 +146,264 @@ def _convert_docx_to_clean_markdown(docx_input: Path | BinaryIO) -> str:
     return normalize_docx_markdown(raw_md)
 
 
-def _export_single_template(
-    form_text: str, roman_num: str, f_num: str, doc_num_str: str, sub_dir: Path
-) -> Path:
-    """Export an individual atomic form template markdown file."""
-    first_few_lines = form_text.splitlines()[:5]
-    f_title = f"Biểu mẫu số {f_num}"
-    for line in first_few_lines:
-        cleaned_line = re.sub(r"^#+\s*|__|\*", "", line).strip()
-        if cleaned_line and not cleaned_line.lower().startswith("mẫu số") and len(cleaned_line) > 5:
-            f_title = cleaned_line
+def extract_clean_template_title(form_text: str, default_label: str) -> str:
+    """Extract clean Vietnamese administrative form title, skipping Quốc hiệu / Agency header boxes."""
+    raw_lines = form_text.splitlines()[:28]
+    cleaned_lines: list[str] = []
+    for raw in raw_lines:
+        stripped = raw.strip()
+        if not stripped or re.match(r"^\|?[\s:\-\|]+\|?$", stripped):
+            continue
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [c.strip() for c in stripped.strip("|").split("|") if c.strip()]
+            if len(cells) >= 2:
+                continue
+            stripped = cells[0] if cells else ""
+        line = re.sub(r"<[^>]+>", " ", stripped)
+        line = re.sub(r"^#+\s*|__|\*", "", line)
+        line = re.sub(r"\(\d+\)|\[\d+\]", "", line)
+        line = " ".join(line.replace("\\", "").split()).strip(" _-–—:.")
+        if line:
+            cleaned_lines.append(line)
+
+    if not cleaned_lines:
+        return default_label
+
+    # 1. Check inline title right after 'Mẫu số XX: <Title>'
+    first = cleaned_lines[0]
+    m_inline = re.match(
+        r"^(?:Phụ\s+lục\s+[IVXLCDM0-9]+\s*[—\-:]\s*)?Mẫu\s+số\s+[0-9A-Za-z]+[\.\:\s\-–—]+(.+)$",
+        first,
+        re.IGNORECASE,
+    )
+    if m_inline:
+        inline_cand = m_inline.group(1).strip(" _-–—:.")
+        if len(inline_cand) >= 6 and not _TEMPLATE_HEADER_SKIP_RE.search(inline_cand):
+            return inline_cand[:160]
+
+    # 2. If NĐ 30/2020 Quốc hiệu slogan ('Độc lập - Tự do - Hạnh phúc') appears in top lines,
+    #    every line above it belongs to the left/right header box -> start scanning AFTER it!
+    start_idx = 0
+    for idx, ln in enumerate(cleaned_lines[:16]):
+        low = ln.lower()
+        if "độc lập" in low and "hạnh phúc" in low:
+            start_idx = idx + 1
             break
-    slug_title = re.sub(r"[^\w\d]+", "_", f_title.lower()).strip("_")[:40]
-    form_file = sub_dir / f"mau_{f_num}_{slug_title}.md"
-    tpl_header = f"# Phụ lục {roman_num} — Mẫu số {f_num}: {f_title}\n\n> [!NOTE]\n> **Văn bản ban hành:** {doc_num_str}\n> **Biểu mẫu:** Mẫu số {f_num} thuộc Phụ lục {roman_num}\n\n---\n\n"
+
+    for ln in cleaned_lines[start_idx:]:
+        low = ln.lower()
+        if low.startswith("mẫu số") or len(ln) <= 5:
+            continue
+        if re.fullmatch(r"[\._\-\s/0-9]+", ln):
+            continue
+        if _TEMPLATE_HEADER_SKIP_RE.search(ln):
+            continue
+        return ln[:160]
+
+    return default_label
+
+
+def write_templates_catalog_v25(
+    bundle_dir: Path,
+    template_entries: list[dict[str, Any]],
+    *,
+    doc_id: str | None = None,
+    target_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Write the single canonical OKF v2.5 `templates/templates_catalog.json` dictionary."""
+    templates_dir = target_dir if target_dir is not None else (bundle_dir / DIR_TEMPLATES)
+    templates_dir.mkdir(parents=True, exist_ok=True)
+
+    seen_ids: dict[str, int] = {}
+    normalized: list[dict[str, Any]] = []
+    for item in template_entries:
+        rel_path = str(item["rel_path"]).replace("\\", "/")
+        stem = Path(rel_path).stem
+        appendix_id = item.get("appendix_id")
+        base_id = str(item.get("template_id") or stem).strip()
+        if base_id in seen_ids and appendix_id:
+            base_id = f"{appendix_id}_{stem}"
+        cnt = seen_ids.get(base_id, 0) + 1
+        seen_ids[base_id] = cnt
+        final_id = base_id if cnt == 1 else f"{base_id}_{cnt}"
+
+        refs_raw = item.get("referenced_by_clauses")
+        refs_list = sorted({str(r) for r in refs_raw if r}) if isinstance(refs_raw, list) else []
+
+        normalized.append(
+            {
+                "template_id": final_id,
+                "code": str(item.get("code") or stem),
+                "title": str(item.get("title") or stem),
+                "appendix_id": appendix_id,
+                "rel_path": rel_path,
+                "sha256": str(item.get("sha256") or ""),
+                "pdf_page_start": item.get("pdf_page_start"),
+                "pdf_page_end": item.get("pdf_page_end"),
+                "referenced_by_clauses": refs_list,
+            }
+        )
+
+    payload: dict[str, Any] = {
+        "schema_version": TEMPLATES_CATALOG_SCHEMA_VERSION,
+        "okf_spec": CURRENT_OKF_SPEC,
+        "doc_id": doc_id or bundle_dir.name,
+        "total_templates": len(normalized),
+        "templates": normalized,
+    }
+    (templates_dir / "templates_catalog.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return payload
+
+
+def _allocate_unique_md_path(directory: Path, base_stem: str, used_stems: dict[str, int]) -> Path:
+    """Allocate a collision-free pure-ASCII `<stem>.md` inside `directory`."""
+    clean_stem = re.sub(r"[^a-z0-9_]", "_", base_stem.lower()).strip("_") or "bieu_mau"
+    clean_stem = re.sub(r"_+", "_", clean_stem)
+    count = used_stems.get(clean_stem, 0) + 1
+    used_stems[clean_stem] = count
+    final_stem = clean_stem if count == 1 else f"{clean_stem}_{count}"
+    return directory / f"{final_stem}.md"
+
+
+def _export_single_template(
+    form_text: str,
+    roman_num: str,
+    f_num: str,
+    doc_num_str: str,
+    sub_dir: Path,
+    used_stems: dict[str, int] | None = None,
+) -> tuple[Path, str]:
+    """Export an individual atomic form template markdown file with a pure ASCII filename."""
+    f_num_clean = sanitize_slug(f_num, max_len=12)
+    f_title = extract_clean_template_title(form_text, f"Biểu mẫu số {f_num}")
+    slug_title = sanitize_slug(f_title, max_len=42)
+    stems_tracker = used_stems if used_stems is not None else {}
+    form_file = _allocate_unique_md_path(sub_dir, f"mau_{f_num_clean}_{slug_title}", stems_tracker)
+    tpl_header = (
+        f"# Phụ lục {roman_num} — Mẫu số {f_num}: {f_title}\n\n"
+        f"> [!NOTE]\n"
+        f"> **Văn bản ban hành:** {doc_num_str}\n"
+        f"> **Biểu mẫu:** Mẫu số {f_num} thuộc Phụ lục {roman_num}\n\n"
+        f"---\n\n"
+    )
     form_file.write_text(tpl_header + form_text + "\n", encoding="utf-8")
-    return form_file
+    return form_file, f_title
 
 
 def _extract_and_export_templates(
     cleaned_md: str, templates_dir: Path, doc_num_str: str
 ) -> tuple[str, list[Path]]:
-    """Split administrative appendices into atomic templates in templates/ directory."""
+    """Split administrative appendices into atomic ASCII-named templates + `templates_catalog.json`."""
     app_matches = list(
         re.finditer(
-            r"(?:^|\n)#*\s*__?\s*PHỤ LỤC\s+([IVXLCDM0-9]+)__?\s*([^\n]*)", cleaned_md, re.IGNORECASE
+            r"(?:^|\n)#*\s*__?\s*PHỤ LỤC\s+([IVXLCDM0-9]+)__?\s*([^\n]*)",
+            cleaned_md,
+            re.IGNORECASE,
         )
     )
     created_templates: list[Path] = []
+    catalog_records: list[dict[str, Any]] = []
+    bundle_dir = templates_dir.parent
+    root_used_stems: dict[str, int] = {}
 
     for idx, match in enumerate(app_matches):
         roman_num = match.group(1).upper()
-        app_title = re.sub(r"^__+|__+$", "", match.group(2).strip()).strip()
+        roman_slug = sanitize_slug(roman_num, max_len=16)
+        app_title = re.sub(r"^__+|__+$", "", match.group(2).strip()).strip(" :-–—*")
         start_pos = match.start()
         end_pos = app_matches[idx + 1].start() if idx + 1 < len(app_matches) else len(cleaned_md)
         app_full_text = cleaned_md[start_pos:end_pos].strip()
 
         pattern = re.compile(r"(?:^|\n)#*\s*__?\s*Mẫu\s+số\s+(\d+[a-zA-Z]?)[.\s_]*", re.IGNORECASE)
-        form_positions = {m.group(1).zfill(2): m.start() for m in pattern.finditer(app_full_text)}
-
-        def _form_sort_key(item: tuple[str, int]) -> tuple[int, str]:
-            tag = item[0]
-            m_digits = re.match(r"^(\d+)(.*)$", tag)
-            if m_digits:
-                return (int(m_digits.group(1)), m_digits.group(2))
-            return (999, tag)
-
-        sorted_forms = sorted(form_positions.items(), key=_form_sort_key)
+        # Preserve every occurrence in document order so repeated or zero-padded 'Mẫu số 1' / 'Mẫu số 01' never collapse
+        sorted_forms = [(m.group(1).zfill(2), m.start()) for m in pattern.finditer(app_full_text)]
+        appendix_id = f"phu_luc_{roman_slug}"
 
         if len(sorted_forms) >= 2:
-            sub_dir = templates_dir / f"phu_luc_{roman_num.lower()}"
+            sub_dir = templates_dir / appendix_id
             sub_dir.mkdir(parents=True, exist_ok=True)
+            sub_used_stems: dict[str, int] = {}
             for f_idx, (f_num, f_start) in enumerate(sorted_forms):
                 f_end = (
                     sorted_forms[f_idx + 1][1]
                     if f_idx + 1 < len(sorted_forms)
                     else len(app_full_text)
                 )
-                form_file = _export_single_template(
-                    app_full_text[f_start:f_end].strip(), roman_num, f_num, doc_num_str, sub_dir
+                form_file, f_title = _export_single_template(
+                    app_full_text[f_start:f_end].strip(),
+                    roman_num,
+                    f_num,
+                    doc_num_str,
+                    sub_dir,
+                    used_stems=sub_used_stems,
                 )
                 created_templates.append(form_file)
+                digest = hashlib.sha256(form_file.read_bytes()).hexdigest()
+                rel_sub = str(form_file.relative_to(templates_dir)).replace("\\", "/")
+                rel_p = f"{DIR_TEMPLATES}/{rel_sub}"
+                catalog_records.append(
+                    {
+                        "template_id": form_file.stem,
+                        "code": f"Mẫu số {f_num}",
+                        "title": f_title,
+                        "appendix_id": appendix_id,
+                        "rel_path": rel_p,
+                        "sha256": digest,
+                    }
+                )
         else:
-            app_file = templates_dir / f"phu_luc_{roman_num.lower()}.md"
-            tpl_header = f"# Phụ lục {roman_num}: {app_title}\n\n> [!NOTE]\n> **Văn bản ban hành:** {doc_num_str}\n> **Phụ lục:** Phụ lục số {roman_num}\n\n---\n\n"
+            resolved_title = app_title or extract_clean_template_title(
+                app_full_text, f"Phụ lục {roman_num}"
+            )
+            title_slug = sanitize_slug(resolved_title, max_len=38)
+            base_stem = (
+                f"phu_luc_{roman_slug}_{title_slug}"
+                if title_slug and not title_slug.startswith("phu_luc_")
+                else f"phu_luc_{roman_slug}"
+            )
+            app_file = _allocate_unique_md_path(templates_dir, base_stem, root_used_stems)
+            tpl_header = (
+                f"# Phụ lục {roman_num}: {resolved_title}\n\n"
+                f"> [!NOTE]\n"
+                f"> **Văn bản ban hành:** {doc_num_str}\n"
+                f"> **Phụ lục:** Phụ lục số {roman_num}\n\n"
+                f"---\n\n"
+            )
             app_file.write_text(tpl_header + app_full_text + "\n", encoding="utf-8")
             created_templates.append(app_file)
+            digest = hashlib.sha256(app_file.read_bytes()).hexdigest()
+            rel_sub = str(app_file.relative_to(templates_dir)).replace("\\", "/")
+            rel_p = f"{DIR_TEMPLATES}/{rel_sub}"
+            catalog_records.append(
+                {
+                    "template_id": app_file.stem,
+                    "code": f"Phụ lục {roman_num}",
+                    "title": resolved_title,
+                    "appendix_id": appendix_id,
+                    "rel_path": rel_p,
+                    "sha256": digest,
+                }
+            )
+
+    if catalog_records:
+        write_templates_catalog_v25(
+            bundle_dir,
+            catalog_records,
+            doc_id=bundle_dir.name,
+            target_dir=templates_dir,
+        )
 
     first_app_pos = app_matches[0].start() if app_matches else len(cleaned_md)
     return (cleaned_md[:first_app_pos].strip(), created_templates)
 
 
 def _build_pure_normative_body(pure_body_raw: str) -> str:
-    """Strip administrative preamble headers, trailing footer signatures, and apply strict bullet indentation formatting."""
+    """Strip administrative preamble headers, trailing footer signatures, and apply strict bullet escaping."""
     m = _BODY_START_RE.search(pure_body_raw)
     pure_body = pure_body_raw[m.start(1) :] if m else pure_body_raw
-    # Strip trailing administrative signature blocks / distribution footers
     sig_pattern = re.compile(
         r"(?:\n(?:[ \t\xa0]*\n)*[ \t\xa0]*(?:(?:__+|\*\*+)\*?[ \t]*\n[ \t\xa0]*)?(?:__+|\*+)?[ \t]*Nơi\s+nhận\s*:|\n\s*__KT\.\s+BỘ\s+TRƯỞNG|\n\s*KT\.\s+BỘ\s+TRƯỞNG\s*\n|\n\s*__BỘ\s+TRƯỞNG__|\n\s*__THỨ\s+TRƯỞNG__|\n\s*__CHỦ\s+TỊCH\s+QUỐC\s+HỘI|\n\s*CHỦ\s+TỊCH\s+QUỐC\s+HỘI\s*\n|\n\s*__TM\.\s+QUỐC\s+HỘI|\n\s*__TM\.\s+CHÍNH\s+PHỦ|\n\s*__THỦ\s+TƯỚNG__|\n\s*\*+Luật\s+này\s+được\s+Quốc\s+hội|\n\s*Luật\s+này\s+được\s+Quốc\s+hội)",
         re.IGNORECASE,
@@ -299,6 +494,7 @@ def _build_merged_bundle_metadata(
             "pdf_status": doc_meta.get("pdf_status") or existing.get("pdf_status") or "verified",
             "legal_basis": legal_basis,
             "replaces": replaces_list,
+            "okf_version": CURRENT_OKF_VERSION,
             "okf_spec": spec_version,
             "converter_version": CURRENT_CONVERTER_VERSION,
             "schema_uri": CURRENT_OKF_SCHEMA_URI,
@@ -318,7 +514,6 @@ def _build_merged_bundle_metadata(
         "source_file",
         "relations",
         "verification_scope",
-        "okf_version",
     ):
         val = doc_meta.get(keep_key) if keep_key in doc_meta else existing.get(keep_key)
         if val is not None:
@@ -337,56 +532,26 @@ def _write_bundle_metadata_and_index(
     tables_cnt: int,
     spec_version: str = CURRENT_OKF_SPEC,
 ) -> None:
-    """Write metadata.yaml and human-readable index.md for the OKF bundle."""
+    """Write metadata.yaml (zero YAML aliases) and OKF v2.5 Agent Navigation Map `index.md`."""
     metadata_obj = _build_merged_bundle_metadata(bundle_dir, doc_meta, legal_basis, spec_version)
     (bundle_dir / "metadata.yaml").write_text(_dump_yaml_no_aliases(metadata_obj), encoding="utf-8")
-
-    issued_by = str(metadata_obj.get("issued_by", "")).strip()
-    signer = str(metadata_obj.get("signer", "")).strip()
-    if issued_by and signer:
-        issuer_line = f"> **Cơ quan ban hành:** {issued_by} (Người ký: {signer}).\n"
-    elif issued_by:
-        issuer_line = f"> **Cơ quan ban hành:** {issued_by}.\n"
-    elif signer:
-        issuer_line = f"> **Người ký:** {signer}.\n"
-    else:
-        issuer_line = ""
-    eff_date = str(metadata_obj.get("effective_date", "")).strip()
-    eff_line = f"> **Hiệu lực:** {eff_date}.\n" if eff_date else ""
-    pdf_name = Path(str(metadata_obj["pdf_path"])).name
-    templates_line = (
-        f"- [Kho Biểu Mẫu Chuẩn Hóa (Templates Directory)](./templates/) — {templates_cnt} Biểu mẫu Markdown phục vụ Agent Copywriting & Sinh Hồ Sơ.\n"
-        if templates_cnt > 0
-        else ""
+    index_md = build_agent_index_md(
+        bundle_dir,
+        metadata_obj,
+        target_md_name=target_md_name,
+        spec_version=spec_version,
+        clauses_cnt_hint=clauses_cnt,
+        qa_cnt_hint=qa_cnt,
+        tables_cnt_hint=tables_cnt,
+        templates_cnt_hint=templates_cnt,
     )
-    tables_line = (
-        f"- [Bảng Tra Cứu Kỹ Thuật (Tables Directory)](./tables/) — {tables_cnt} Bảng tra cứu số học (CSV + JSON).\n"
-        if tables_cnt > 0
-        else ""
-    )
-
-    index_md = f"""# Gói Tri Thức Pháp Lý OKF {CURRENT_OKF_SPEC}: {metadata_obj["document_number"]}
-
-> [!NOTE]
-> **Văn bản:** {metadata_obj["title"]}
-{issuer_line}{eff_line}> **Mỏ neo PDF Công báo:** [{pdf_name}](./sources/{pdf_name}) *(SHA-256: `{metadata_obj["pdf_sha256"]}`)*.
-
----
-
-## 📑 Danh Mục Thành Phần Gói Tri Thức (OKF {CURRENT_OKF_SPEC} Bundle)
-
-- [Toàn văn Quy phạm (Markdown OKF {CURRENT_OKF_SPEC})](./{target_md_name}) — Thân văn bản quy phạm thuần khiết có gắn thẻ neo `#dieu-X`.
-- [Metadata Pháp lý & Đồ thị (YAML)](./metadata.yaml) — Đặc tả thuộc tính và cây đồ thị `legal_basis`.
-- [Cây Cú Pháp Điều Khoản (AST Clauses JSON)](./clauses.json) — {clauses_cnt} nodes điều khoản phục vụ AI QC & RAG.
-- [Bộ Đánh Giá Độ Chính Xác (QA Benchmark)](./qa_benchmark.json) — {qa_cnt} cặp câu hỏi - câu trả lời đối soát.
-{templates_line}{tables_line}"""
     (bundle_dir / "index.md").write_text(index_md, encoding="utf-8")
 
 
 def _generate_vbpl_frontmatter(
     doc_meta: dict[str, Any], bundle_dir: Path, target_md_name: str
 ) -> str:
-    """Generate canonical OKF v2.4 YAML frontmatter for VBPL normative document."""
+    """Generate canonical OKF v2.5 YAML frontmatter for VBPL normative document."""
     doc_id = doc_meta.get("id", bundle_dir.name)
     doc_num = doc_meta.get("document_number", bundle_dir.name.upper())
     title = doc_meta.get("title", f"Văn bản quy phạm pháp luật {doc_num}")
@@ -423,11 +588,11 @@ def _generate_vbpl_frontmatter(
             break
 
     fm_dict: dict[str, Any] = {
-        "okf_version": "2.4",
+        "okf_version": CURRENT_OKF_VERSION,
         "type": "legal_normative_body",
         "title": title,
         "description": title,
-        "tags": ["vbpl", re.sub(r"[^\w]+", "_", str(doc_type).lower()).strip("_")],
+        "tags": ["vbpl", sanitize_slug(str(doc_type), max_len=32)],
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z"),
         "resource": f"legal_docs/{category}/{bundle_dir.name}/{target_md_name}",
         "id": doc_id,
@@ -445,6 +610,8 @@ def _generate_vbpl_frontmatter(
             "cong_bao_number": cong_bao,
         },
     }
+    if doc_meta.get("pdf_origin"):
+        fm_dict["pdf_anchor"]["pdf_origin"] = doc_meta["pdf_origin"]
     if replaces:
         fm_dict["relations"] = (
             [{"target_id": r, "relation_type": "replaces"} for r in replaces]
@@ -463,12 +630,14 @@ def process_vbpl_bundle(
     sanitized_stream: BinaryIO | None = None,
     doc_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Complete OKF Transformation Pipeline for Decrees, Circulars and Laws."""
+    """Complete OKF v2.5 Transformation Pipeline for Decrees, Circulars and Laws (fresh ingest)."""
+    from ccba_legal.converters.docx_sanitizer import DocxCanonicalSanitizer
+
     bundle_dir.mkdir(parents=True, exist_ok=True)
-    templates_dir = bundle_dir / "templates"
-    if templates_dir.exists():
-        shutil.rmtree(templates_dir)
-    templates_dir.mkdir(parents=True, exist_ok=True)
+    templates_dir = bundle_dir / DIR_TEMPLATES
+    staging_tpl_dir = bundle_dir / ".templates_staging"
+    if staging_tpl_dir.exists():
+        shutil.rmtree(staging_tpl_dir, ignore_errors=True)
 
     reg_lookup, loaded_meta = _load_registry_metadata(registry_file, bundle_dir.name)
     effective_meta = dict(loaded_meta)
@@ -477,29 +646,51 @@ def process_vbpl_bundle(
     if effective_meta.get("document_number") and effective_meta.get("id"):
         reg_lookup[effective_meta["document_number"]] = effective_meta["id"]
 
-    input_src: Path | BinaryIO = sanitized_stream if sanitized_stream is not None else docx_path
+    if sanitized_stream is None:
+        sanitizer = DocxCanonicalSanitizer()
+        input_src: Path | BinaryIO = sanitizer.sanitize(docx_path)
+        if sanitizer.last_zone_summary.signer and (
+            not effective_meta.get("signer") or effective_meta.get("signer") == "Đang cập nhật"
+        ):
+            effective_meta["signer"] = sanitizer.last_zone_summary.signer
+        if sanitizer.last_zone_summary.issued_by and not effective_meta.get("issued_by"):
+            effective_meta["issued_by"] = sanitizer.last_zone_summary.issued_by
+    else:
+        input_src = sanitized_stream
+
     cleaned_md = _convert_docx_to_clean_markdown(input_src)
     extracted_tables = classify_and_extract_tables(input_src, bundle_dir)
-    if extracted_tables:
-        tables_dir = bundle_dir / DIR_TABLES
-        with open(tables_dir / "tables_catalog.json", "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "schema_version": TABLES_CATALOG_SCHEMA_VERSION,
-                    "okf_spec": CURRENT_OKF_SPEC,
-                    "total_tables": len(extracted_tables),
-                    "tables": extracted_tables,
-                },
-                f,
-                ensure_ascii=False,
-                indent=2,
-            )
 
-    pure_body_raw, created_templates = _extract_and_export_templates(
-        cleaned_md, templates_dir, effective_meta.get("document_number", bundle_dir.name)
-    )
-    if not created_templates and templates_dir.exists():
-        shutil.rmtree(templates_dir, ignore_errors=True)
+    staging_tpl_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        pure_body_raw, staged_templates = _extract_and_export_templates(
+            cleaned_md,
+            staging_tpl_dir,
+            str(effective_meta.get("document_number", bundle_dir.name)),
+        )
+        rel_tpl_paths = [p.relative_to(staging_tpl_dir) for p in staged_templates]
+        backup_tpl_dir = bundle_dir / ".templates_prev"
+        if backup_tpl_dir.exists():
+            shutil.rmtree(backup_tpl_dir, ignore_errors=True)
+        if templates_dir.exists():
+            templates_dir.rename(backup_tpl_dir)
+        try:
+            if rel_tpl_paths:
+                staging_tpl_dir.rename(templates_dir)
+            else:
+                shutil.rmtree(staging_tpl_dir, ignore_errors=True)
+        except Exception:
+            if backup_tpl_dir.exists() and not templates_dir.exists():
+                backup_tpl_dir.rename(templates_dir)
+            raise
+        else:
+            if backup_tpl_dir.exists():
+                shutil.rmtree(backup_tpl_dir, ignore_errors=True)
+        created_templates = [templates_dir / rp for rp in rel_tpl_paths]
+    except Exception:
+        if staging_tpl_dir.exists():
+            shutil.rmtree(staging_tpl_dir, ignore_errors=True)
+        raise
 
     body_anchored = _build_pure_normative_body(pure_body_raw)
     body_anchored = clean_markdown_tables_and_notes(body_anchored)
@@ -508,20 +699,26 @@ def process_vbpl_bundle(
     frontmatter = _generate_vbpl_frontmatter(effective_meta, bundle_dir, target_md_filename)
     (bundle_dir / target_md_filename).write_text(frontmatter + body_anchored, encoding="utf-8")
 
-    clauses, qa_benchmark = generate_bundle_ast_and_qa(bundle_dir / target_md_filename, bundle_dir)
     legal_basis_graph = extract_legal_basis_graph(cleaned_md, reg_lookup)
+    # Write metadata.yaml first so generate_bundle_ast_and_qa can read pdf_origin/title
+    metadata_obj = _build_merged_bundle_metadata(
+        bundle_dir, effective_meta, legal_basis_graph, spec_version
+    )
+    (bundle_dir / "metadata.yaml").write_text(_dump_yaml_no_aliases(metadata_obj), encoding="utf-8")
 
-    _write_bundle_metadata_and_index(
-        bundle_dir=bundle_dir,
+    clauses, qa_benchmark = generate_bundle_ast_and_qa(
+        bundle_dir,
+        bundle_dir,
+        registry_lookup=reg_lookup,
+    )
+    index_md = build_agent_index_md(
+        bundle_dir,
+        metadata_obj,
+        clauses=clauses,
         target_md_name=target_md_filename,
-        doc_meta=effective_meta,
-        legal_basis=legal_basis_graph,
-        clauses_cnt=len(clauses),
-        qa_cnt=len(qa_benchmark),
-        templates_cnt=len(created_templates),
-        tables_cnt=len(extracted_tables),
         spec_version=spec_version,
     )
+    (bundle_dir / "index.md").write_text(index_md, encoding="utf-8")
 
     return {
         "status": "success",
@@ -535,6 +732,6 @@ def process_vbpl_bundle(
     }
 
 
-# Backward compatibility aliases for versioned function callers (ADR 0021, ADR 0036)
+# Backward compatibility function aliases
 process_vbpl_bundle_okf_v24 = process_vbpl_bundle
 process_vbpl_bundle_okf_v22 = process_vbpl_bundle

@@ -34,11 +34,46 @@ class TestProvenanceEngine(unittest.TestCase):
         self.assertEqual(res["missing_in_docx"], [3])
 
     def test_compute_text_parity_scanned(self) -> None:
-        # If pdf text is < 200 chars, it is recognized as scanned and returns 100.0
+        # Raster scan PDFs (< 200 chars text layer) return None instead of fake 100.0%
         res = compute_text_parity(
             "short text", ["some long docx paragraph with more than 40 chars for testing"]
         )
-        self.assertEqual(res, 100.0)
+        self.assertIsNone(res)
+
+    def test_classify_pdf_origin_4_tiers(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from ccba_legal.provenance import classify_pdf_origin
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            signed_pdf = root / "signed.pdf"
+            signed_pdf.write_bytes(b"%PDF-1.7\n<< /Type /Sig /ByteRange [0 100 200 300] >>")
+            vector_pdf = root / "vector.pdf"
+            vector_pdf.write_bytes(b"%PDF-1.7\n<< /Type /Page >>")
+            raw_scan = root / "doc_raw_scan.pdf"
+
+            long_text = "Nghị định quy định chi tiết thi hành Luật Xây dựng năm 2025. " * 10
+            self.assertEqual(
+                classify_pdf_origin(signed_pdf, preloaded_pdf_text=long_text),
+                "born_digital_signed_pdf",
+            )
+            self.assertEqual(
+                classify_pdf_origin(vector_pdf, preloaded_pdf_text=long_text),
+                "born_digital_vector_pdf",
+            )
+            self.assertEqual(
+                classify_pdf_origin(vector_pdf, preloaded_pdf_text="   "),
+                "gazette_scan_pdf",
+            )
+            raw_scan.write_bytes(b"%PDF-1.4")
+            with patch("ccba_legal.provenance.extract_pdf_data", return_value=(5, long_text)):
+                self.assertEqual(
+                    classify_pdf_origin(vector_pdf, raw_scan_path=raw_scan),
+                    "docx_vector_rendered",
+                )
 
     def test_compute_text_parity_digital(self) -> None:
         pdf_text = (
@@ -67,6 +102,14 @@ class TestProvenanceEngine(unittest.TestCase):
         self.assertEqual(res.parity_rate, 100.0)
         self.assertEqual(res.missing_paras, [])
         self.assertEqual(res.effective_paras, 2)
+
+        # Preamble-only or empty DOCX (0 effective normative paragraphs) must score 0.0, never vacuous 100.0
+        vacuous = compute_docx_to_markdown_parity([nfc_preamble], "# Empty")
+        self.assertEqual(vacuous.effective_paras, 0)
+        self.assertEqual(vacuous.parity_rate, 0.0)
+        empty_res = compute_docx_to_markdown_parity([], "# Empty")
+        self.assertEqual(empty_res.effective_paras, 0)
+        self.assertEqual(empty_res.parity_rate, 0.0)
 
     def test_normalize_text_nfd_equals_nfc(self) -> None:
         sample = "Điều 14. Quản lý chất lượng, thi công xây dựng và bảo trì công trình!"

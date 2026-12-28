@@ -44,11 +44,14 @@ def find_soffice_bin() -> str | None:
     return None
 
 
-def run_soffice(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+def run_soffice(
+    args: list[str], *, timeout: float | None = 60.0, **kwargs: Any
+) -> subprocess.CompletedProcess[Any]:
     """Run soffice command line with configured environment.
 
     Args:
         args: List of command-line arguments to pass to soffice.
+        timeout: Maximum execution time in seconds (defaults to 60.0s).
         **kwargs: Additional keyword arguments passed to subprocess.run.
 
     Returns:
@@ -57,6 +60,8 @@ def run_soffice(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[A
     Raises:
         FileNotFoundError: If soffice executable is not found.
     """
+    if kwargs.pop("shell", False):
+        raise ValueError("shell=True is prohibited in run_soffice for security.")
     soffice_bin = find_soffice_bin()
     if not soffice_bin:
         raise FileNotFoundError(
@@ -69,7 +74,7 @@ def run_soffice(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[A
         merged_env = env.copy()
         merged_env.update(kwargs.pop("env"))
         env = merged_env
-    return subprocess.run([soffice_bin, *args], env=env, **kwargs)
+    return subprocess.run([soffice_bin, *args], env=env, timeout=timeout, **kwargs)
 
 
 _SHIM_SO = Path(tempfile.gettempdir()) / "lo_socket_shim.so"
@@ -244,21 +249,40 @@ def validate_document(doc_path: str | Path) -> bool:
             return False
 
     with tempfile.TemporaryDirectory() as temp_dir:
+        profile_dir = Path(temp_dir) / "lo_profile"
+        (profile_dir / "user").mkdir(parents=True, exist_ok=True)
+        (profile_dir / "user" / "registrymodifications.xcu").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<oor:items xmlns:oor="http://openoffice.org/2001/registry" '
+            'xmlns:xs="http://www.w3.org/2001/XMLSchema">\n'
+            '  <item oor:path="/org.openoffice.Office.Common/Security/Scripting">\n'
+            '    <prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>\n'
+            "  </item>\n"
+            "</oor:items>\n",
+            encoding="utf-8",
+        )
+        out_dir = Path(temp_dir) / "lo_out"
+        out_dir.mkdir(parents=True, exist_ok=True)
         try:
             result = run_soffice(
                 [
+                    f"-env:UserInstallation={profile_dir.resolve().as_uri()}",
                     "--headless",
+                    "--norestore",
+                    "--nolockcheck",
+                    "--nodefault",
+                    "--nofirststartwizard",
                     "--convert-to",
                     filter_name,
                     "--outdir",
-                    temp_dir,
+                    str(out_dir),
                     str(doc_path),
                 ],
                 capture_output=True,
                 timeout=10,
                 text=True,
             )
-            if not (Path(temp_dir) / f"{doc_path.stem}.html").exists():
+            if not (out_dir / f"{doc_path.stem}.html").exists():
                 error_msg = result.stderr.strip() or "Document validation failed"
                 print(f"Validation error: {error_msg}", file=sys.stderr)
                 return False

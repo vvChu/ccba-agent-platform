@@ -16,7 +16,12 @@ import pytest
 import requests
 
 from ccba_legal.cli import main as cli_main
-from ccba_legal.mcp_server import _ENGINE_CACHE, run_legal_mcp_cli, serve_legal_mcp
+from ccba_legal.mcp_server import (
+    _ENGINE_CACHE,
+    _KNOWLEDGE_ENGINE_CACHE,
+    run_legal_mcp_cli,
+    serve_legal_mcp,
+)
 
 pytestmark = [pytest.mark.fast, pytest.mark.unit]
 
@@ -32,6 +37,7 @@ def _run_rpc(messages: list[str | dict[str, Any]]) -> list[dict[str, Any]]:
 @pytest.fixture(autouse=True)
 def _clear_engine_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _ENGINE_CACHE.clear()
+    _KNOWLEDGE_ENGINE_CACHE.clear()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg_cfg"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RAG_SERVICE_TOKEN", raising=False)
@@ -64,6 +70,10 @@ def test_legal_mcp_handshake_tools_list_and_cli_help() -> None:
         "validate_legal_citation",
         "inspect_vector_stats",
         "inspect_document_preview",
+        "get_legal_clause",
+        "get_legal_table",
+        "get_legal_template",
+        "list_bundle_assets",
     }
     for spec in tools.values():
         assert spec["inputSchema"]["additionalProperties"] is False
@@ -444,3 +454,218 @@ def test_legal_mcp_env_precedence_quoting_and_xdg_guard(
             ]
         )
     assert req_mock.call_args.kwargs["headers"] == {"Authorization": "Bearer hm-val"}
+
+
+def test_legal_mcp_atomic_tools_symlink_rejection_and_no_bundle_path_leak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify deterministic atomic OKF v2.5 MCP tools reject symlinks and omit absolute bundle_path."""
+    corpus = tmp_path / "legal_docs"
+    bundle = corpus / "01_vbpl" / "nghi_dinh_217_2026_nd_cp"
+    (bundle / "tables" / "csv").mkdir(parents=True)
+    (bundle / "templates" / "phu_luc_i").mkdir(parents=True)
+
+    (bundle / "metadata.yaml").write_text(
+        "id: nghi_dinh_217_2026_nd_cp\ndocument_number: 217/2026/NĐ-CP\n"
+        "title: Nghị định 217\nokf_spec: v2.5 Universal\npdf_origin: born_digital_signed_pdf\n",
+        encoding="utf-8",
+    )
+    (bundle / "index.md").write_text("# Bản Đồ Định Vị\n", encoding="utf-8")
+    (bundle / "nghi_dinh_217_2026_nd_cp.md").write_text(
+        '<a id="dieu-1"></a>\n### Điều 1. Phạm vi điều chỉnh\nNội dung Điều 1.\n',
+        encoding="utf-8",
+    )
+    (bundle / "clauses.json").write_text(
+        json.dumps(
+            [
+                {
+                    "clause_id": "dieu-1",
+                    "anchor": "dieu-1",
+                    "title": "Điều 1. Phạm vi điều chỉnh",
+                    "breadcrumb": "217/2026/NĐ-CP > Điều 1. Phạm vi điều chỉnh",
+                    "pdf_page_start": 2,
+                    "pdf_page_end": 2,
+                    "adjacency": {
+                        "tables": ["bang_01"],
+                        "templates": ["mau_01_don_de_nghi"],
+                        "internal_refs": [],
+                        "external_refs": [],
+                    },
+                }
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (bundle / "tables" / "csv" / "bang_01.csv").write_text("Cột A,Cột B\n1,2\n", encoding="utf-8")
+    (bundle / "tables" / "tables_catalog.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "2.5",
+                "okf_spec": "v2.5 Universal",
+                "doc_id": "nghi_dinh_217_2026_nd_cp",
+                "total_tables": 1,
+                "tables": [
+                    {
+                        "table_id": "bang_01",
+                        "title": "Bảng 01",
+                        "rows_count": 2,
+                        "columns_count": 2,
+                        "csv_path": "tables/csv/bang_01.csv",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    tpl_file = bundle / "templates" / "phu_luc_i" / "mau_01_don_de_nghi.md"
+    tpl_file.write_text("# Mẫu số 01: Đơn đề nghị\nKính gửi...\n", encoding="utf-8")
+    (bundle / "templates" / "templates_catalog.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "2.5",
+                "okf_spec": "v2.5 Universal",
+                "doc_id": "nghi_dinh_217_2026_nd_cp",
+                "total_templates": 1,
+                "templates": [
+                    {
+                        "template_id": "mau_01_don_de_nghi",
+                        "code": "Mẫu số 01",
+                        "title": "Đơn đề nghị",
+                        "appendix_id": "phu_luc_i",
+                        "rel_path": "templates/phu_luc_i/mau_01_don_de_nghi.md",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    outside_target = tmp_path / "outside.md"
+    outside_target.write_text("OUTSIDE_PAYLOAD", encoding="utf-8")
+    (bundle / "templates" / "phu_luc_i" / "mau_99_symlink.md").symlink_to(outside_target)
+
+    monkeypatch.setenv("CCBA_LEGAL_CORPUS_PATH", str(corpus))
+    resps = _run_rpc(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_legal_clause",
+                    "arguments": {"doc_id": "nghi_dinh_217_2026_nd_cp", "clause_id": "d1"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_legal_table",
+                    "arguments": {"doc_id": "nghi_dinh_217_2026_nd_cp", "table_id": "bang_01"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_legal_template",
+                    "arguments": {
+                        "doc_id": "nghi_dinh_217_2026_nd_cp",
+                        "template_id": "mau_01_don_de_nghi",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_bundle_assets",
+                    "arguments": {"doc_id": "nghi_dinh_217_2026_nd_cp"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 14,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_legal_template",
+                    "arguments": {
+                        "doc_id": "nghi_dinh_217_2026_nd_cp",
+                        "template_id": "mau_99_symlink",
+                    },
+                },
+            },
+        ]
+    )
+    for idx in range(4):
+        assert resps[idx]["result"]["isError"] is False
+        raw_txt = resps[idx]["result"]["content"][0]["text"]
+        assert "bundle_path" not in raw_txt
+        assert str(tmp_path) not in raw_txt
+
+    clause_out = json.loads(resps[0]["result"]["content"][0]["text"])
+    assert "217/2026/NĐ-CP > Điều 1" in clause_out["breadcrumb"]
+    assert clause_out["pdf_page_start"] == 2
+    assert clause_out["adjacency"]["tables"] == ["bang_01"]
+
+    # Symlink template escape MUST fail-closed with isError=True and zero absolute host path leak
+    assert resps[4]["result"]["isError"] is True
+    err_txt = resps[4]["result"]["content"][0]["text"]
+    assert "OUTSIDE_PAYLOAD" not in err_txt
+    assert str(tmp_path) not in err_txt
+
+    # Symlink primary .md inside bundle MUST also fail-closed without leaking host path
+    _KNOWLEDGE_ENGINE_CACHE.clear()
+    (bundle / "nghi_dinh_217_2026_nd_cp.md").unlink()
+    (bundle / "nghi_dinh_217_2026_nd_cp.md").symlink_to(outside_target)
+    sym_md_resp = _run_rpc(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 15,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_legal_clause",
+                    "arguments": {"doc_id": "nghi_dinh_217_2026_nd_cp", "clause_id": "d1"},
+                },
+            }
+        ]
+    )
+    assert sym_md_resp[0]["result"]["isError"] is True
+    assert "OUTSIDE_PAYLOAD" not in sym_md_resp[0]["result"]["content"][0]["text"]
+    assert str(tmp_path) not in sym_md_resp[0]["result"]["content"][0]["text"]
+
+    # Symlinked metadata.yaml must never be read during document_number discovery, and spaced paths are scrubbed
+    from ccba_legal.mcp_server import _sanitize_mcp_error
+
+    assert "/secret dir/file.yaml" not in _sanitize_mcp_error(
+        ValueError("Failed opening '/secret dir/file.yaml'")
+    )
+    outside_meta = tmp_path / "outside_meta.yaml"
+    outside_meta.write_text("id: leaked_doc\ndocument_number: 999/2026/NĐ-CP\n", encoding="utf-8")
+    evil_bundle = corpus / "01_vbpl" / "evil_meta_bundle"
+    evil_bundle.mkdir(parents=True)
+    (evil_bundle / "metadata.yaml").symlink_to(outside_meta)
+    _KNOWLEDGE_ENGINE_CACHE.clear()
+    meta_sym_resp = _run_rpc(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 16,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_bundle_assets",
+                    "arguments": {"doc_id": "leaked_doc"},
+                },
+            }
+        ]
+    )
+    assert meta_sym_resp[0]["result"]["isError"] is True
+    meta_err_txt = meta_sym_resp[0]["result"]["content"][0]["text"]
+    assert "not found in local OKF corpus" in meta_err_txt
+    assert "evil_meta_bundle" not in meta_err_txt

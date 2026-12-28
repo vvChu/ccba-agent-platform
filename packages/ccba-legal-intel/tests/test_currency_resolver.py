@@ -169,6 +169,6 @@ def test_hub_registry_resolution_without_external_corpus(
         assert grading.doc_number == "34/2026/TT-BXD"
         assert grading.status.lower() in {"active", "current"}
         assert normalize_doc_status(grading.status) == LegalDocStatus.ACTIVE
-        assert grading.source_origin in {"master_registry", "local_registry"}
+        assert grading.source_origin in {"master_registry", "local_registry", "currency_card"}
     finally:
         clear_resolver_cache()

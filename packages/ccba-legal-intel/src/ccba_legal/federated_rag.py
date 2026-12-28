@@ -146,32 +146,50 @@ class FederatedLegalEngine:
 
         all_text = ""
         for bundle_dir in self._corpus_paths:
+            if bundle_dir.is_symlink():
+                continue
             meta_path = bundle_dir / "metadata.yaml"
             clauses_path = bundle_dir / "clauses.json"
 
-            if not meta_path.exists() or not clauses_path.exists():
+            if (
+                meta_path.is_symlink()
+                or clauses_path.is_symlink()
+                or not meta_path.is_file()
+                or not clauses_path.is_file()
+            ):
                 continue
 
             try:
+                bundle_resolved = bundle_dir.resolve()
+                if not meta_path.resolve().is_relative_to(
+                    bundle_resolved
+                ) or not clauses_path.resolve().is_relative_to(bundle_resolved):
+                    continue
                 with meta_path.open("r", encoding="utf-8") as f:
                     meta = yaml.safe_load(f) or {}
                 with clauses_path.open("r", encoding="utf-8") as f:
                     clauses = json.load(f)
 
-                md_files = [
-                    p
-                    for p in bundle_dir.glob("*.md")
-                    if not p.name.startswith("dead_ends")
-                    and p.name != "index.md"
-                    and p.name != "log.md"
-                ]
+                md_files = sorted(
+                    (
+                        p
+                        for p in bundle_dir.glob("*.md")
+                        if not p.is_symlink()
+                        and not p.name.startswith("dead_ends")
+                        and p.name not in ("index.md", "log.md", "bang_so_sanh_thay_doi.md")
+                        and p.resolve().is_relative_to(bundle_resolved)
+                    ),
+                    key=lambda p: p.name,
+                )
                 if not md_files:
                     continue
 
+                file_lines_cache: dict[str, list[str] | None] = {}
+                default_rel = md_files[0].name
                 with md_files[0].open("r", encoding="utf-8") as f:
-                    md_lines = f.readlines()
+                    file_lines_cache[default_rel] = f.readlines()
 
-                doc_id = meta.get("doc_id", bundle_dir.name)
+                doc_id = meta.get("doc_id") or meta.get("id") or bundle_dir.name
                 citation_url = meta.get("source_url", "")
                 doc_status = meta.get("status", "unknown")
                 raw_territory = meta.get("territory") or meta.get("territorial_jurisdiction")
@@ -185,6 +203,33 @@ class FederatedLegalEngine:
                 )
 
                 for clause in clauses:
+                    src_rel = str(clause.get("source_file") or default_rel).replace("\\", "/")
+                    if src_rel not in file_lines_cache:
+                        if ".." in src_rel or src_rel.startswith("/"):
+                            file_lines_cache[src_rel] = None
+                        else:
+                            cand_md = bundle_dir / src_rel
+                            has_sym_part = False
+                            cur_p = bundle_dir
+                            for part in Path(src_rel).parts:
+                                cur_p = cur_p / part
+                                if cur_p.is_symlink():
+                                    has_sym_part = True
+                                    break
+                            if (
+                                not has_sym_part
+                                and cand_md.is_file()
+                                and cand_md.resolve().is_relative_to(bundle_resolved)
+                            ):
+                                file_lines_cache[src_rel] = cand_md.read_text(
+                                    encoding="utf-8"
+                                ).splitlines(keepends=True)
+                            else:
+                                file_lines_cache[src_rel] = None
+                    md_lines = file_lines_cache[src_rel]
+                    if md_lines is None:
+                        continue
+
                     raw_start = clause.get("line_start")
                     raw_end = clause.get("line_end")
                     line_start = max(
@@ -196,13 +241,16 @@ class FederatedLegalEngine:
                         if isinstance(raw_end, int) and raw_end > line_start
                         else line_start + 1,
                     )
-                    text = "".join(md_lines[line_start:line_end]).strip()
+                    raw_text = "".join(md_lines[line_start:line_end]).strip()
                     if (
-                        not text
-                        or (text.startswith("<a id=") and text.endswith("></a>"))
-                        or not re.sub(r"<a\s+[^>]*>.*?</a>", "", text, flags=re.DOTALL).strip()
+                        not raw_text
+                        or (raw_text.startswith("<a id=") and raw_text.endswith("></a>"))
+                        or not re.sub(r"<a\s+[^>]*>.*?</a>", "", raw_text, flags=re.DOTALL).strip()
                     ):
-                        text = clause.get("title") or clause.get("clause_id", "")
+                        raw_text = clause.get("title") or clause.get("clause_id", "")
+
+                    breadcrumb = str(clause.get("breadcrumb") or "").strip()
+                    text = f"[NGỮ CẢNH: {breadcrumb}]\n{raw_text}" if breadcrumb else raw_text
 
                     self._chunks.append(
                         {
@@ -210,6 +258,9 @@ class FederatedLegalEngine:
                             "document_id": doc_id,
                             "article_num": clause.get("title", ""),
                             "title": clause.get("title", ""),
+                            "breadcrumb": breadcrumb,
+                            "pdf_page_start": clause.get("pdf_page_start"),
+                            "pdf_page_end": clause.get("pdf_page_end"),
                             "text": text,
                             "citation_url": citation_url,
                             "status": doc_status,
