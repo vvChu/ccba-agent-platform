@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,10 +13,12 @@ from ccba_legal.constants import (
     CURRENT_CONVERTER_VERSION,
     CURRENT_OKF_SCHEMA_URI,
     CURRENT_OKF_SPEC,
+    CURRENT_OKF_VERSION,
     DIR_TABLES,
-    TABLES_CATALOG_SCHEMA_VERSION,
 )
+from ccba_legal.converters.table_extractor import write_tables_catalog_v25
 from ccba_legal.gold_standard import generate_bundle_ast_and_qa
+from ccba_legal.packager.index_builder import build_agent_index_md
 from ccba_legal.table_cleaner import clean_markdown_tables_and_notes
 
 if TYPE_CHECKING:
@@ -65,7 +66,7 @@ def build_frontmatter_yaml(bundle_dir: Path, doc_meta: dict[str, Any] | None = N
     )
 
     fm_dict: dict[str, Any] = {
-        "okf_version": "2.4",
+        "okf_version": CURRENT_OKF_VERSION,
         "type": "technical_standard_qcvn"
         if "qcvn" in bundle_dir.name.lower()
         else "technical_standard_tcvn",
@@ -103,9 +104,14 @@ def build_frontmatter_yaml(bundle_dir: Path, doc_meta: dict[str, Any] | None = N
         "figures_dir": "./figures/",
     }
 
+    dumper_cls = type(
+        "_NoAliasSafeDumper", (yaml.SafeDumper,), {"ignore_aliases": lambda self, data: True}
+    )
     return (
         "---\n"
-        + str(yaml.dump(fm_dict, allow_unicode=True, sort_keys=False, indent=2)).strip()
+        + str(
+            yaml.dump(fm_dict, Dumper=dumper_cls, allow_unicode=True, sort_keys=False, indent=2)
+        ).strip()
         + "\n---\n\n"
     )
 
@@ -159,27 +165,20 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
     # 3. Export Tables Catalog & README
     if ctx.tables_extracted:
         tables_dir = ctx.bundle_dir / DIR_TABLES
-        with open(tables_dir / "tables_catalog.json", "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "schema_version": TABLES_CATALOG_SCHEMA_VERSION,
-                    "okf_spec": CURRENT_OKF_SPEC,
-                    "total_tables": len(ctx.tables_extracted),
-                    "tables": ctx.tables_extracted,
-                },
-                f,
-                ensure_ascii=False,
-                indent=2,
-            )
+        catalog_payload = write_tables_catalog_v25(
+            ctx.bundle_dir, ctx.tables_extracted, doc_id=ctx.bundle_dir.name
+        )
 
         tbl_readme = [
             f"# DANH MỤC BẢNG TRA CỨU KỸ THUẬT 2D (OKF {CURRENT_OKF_SPEC})\n",
             "| Mã bảng | Tên bảng | CSV | JSON |",
             "| :--- | :--- | :---: | :---: |",
         ]
-        for t in ctx.tables_extracted:
+        for t in catalog_payload["tables"]:
+            csv_rel = str(t["csv_path"]).removeprefix("tables/")
+            json_rel = str(t["json_path"]).removeprefix("tables/")
             tbl_readme.append(
-                f"| {t['table_id']} | {t['title']} | [CSV]({t['csv_file']}) | [JSON]({t['json_file']}) |"
+                f"| `{t['table_id']}` | {t['title']} | [CSV]({csv_rel}) | [JSON]({json_rel}) |"
             )
         (tables_dir / "README.md").write_text("\n".join(tbl_readme) + "\n", encoding="utf-8")
 
@@ -233,9 +232,23 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
         m_data["schema_uri"] = CURRENT_OKF_SCHEMA_URI
         m_data["extracted_at"] = datetime.now(timezone.utc).isoformat()
 
-        meta_path.write_text(
-            yaml.dump(m_data, allow_unicode=True, sort_keys=False, indent=2), encoding="utf-8"
+        dumper_cls = type(
+            "_NoAliasSafeDumper", (yaml.SafeDumper,), {"ignore_aliases": lambda self, data: True}
         )
+        meta_path.write_text(
+            str(
+                yaml.dump(m_data, Dumper=dumper_cls, allow_unicode=True, sort_keys=False, indent=2)
+            ),
+            encoding="utf-8",
+        )
+        index_md = build_agent_index_md(
+            ctx.bundle_dir,
+            m_data,
+            clauses=clauses,
+            target_md_name=out_name,
+            spec_version=CURRENT_OKF_SPEC,
+        )
+        (ctx.bundle_dir / "index.md").write_text(index_md, encoding="utf-8")
     except Exception as exc:
         print(f"Warning: Failed to write metadata.yaml in standard strategy: {exc}")
     return {

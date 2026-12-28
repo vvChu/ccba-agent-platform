@@ -1,4 +1,4 @@
-"""3-Tier Semantic Table Classifier and Extractor (ADR 0021, ADR 0028, ADR 0030)."""
+"""3-Tier Semantic Table Classifier and Canonical 2D Grid Extractor (OKF v2.5 / ADR 0041, ADR 0046)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,24 @@ from typing import Any
 
 from docx.table import Table
 from docx.text.paragraph import Paragraph
+
+from ccba_legal.constants import (
+    CURRENT_OKF_SPEC,
+    DIR_TABLES,
+    TABLES_CATALOG_SCHEMA_VERSION,
+)
+from ccba_legal.converters._docx_zones import (
+    CCBA_ZONE_ATTR,
+    ZONE_ADMIN_HEADER,
+    ZONE_ADMIN_SIGNATURE,
+    ZONE_FORM_TEMPLATES,
+    is_tvpl_attachment_banner,
+    partition_docx_zones,
+)
+from ccba_legal.packager.slug_utils import sanitize_slug
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 NUMERIC_CELL_PATTERN = re.compile(
     r"(?:^\s*[\+\-]?\d+(?:[\.,]\d+)?\s*$)|"
@@ -55,13 +73,77 @@ NORMATIVE_KEYWORDS = [
     "bội số",
 ]
 
+_CAPTION_HEAD_RE = re.compile(
+    r"^(?:Bảng|Biểu|Table)\s+(?:số\s+)?([0-9]+(?:[.\-_][0-9A-Za-z]+)*|[IVXLCDM]+|[A-Z](?:\.[0-9]+)+)"
+    r"(?:\s*[-–—:\.]\s*(.+))?$",
+    re.IGNORECASE,
+)
+_SECTION_HEADING_RE = re.compile(
+    r"^(?:PHỤ\s+LỤC|PHẦN|CHƯƠNG|MỤC|Điều)\s+[0-9IVXLCDMA-Z]+",
+    re.IGNORECASE,
+)
+_BARE_TABLE_TITLE_RE = re.compile(
+    r"^(?:Bảng|Biểu|Table)\s+(?:số\s+)?[0-9A-Za-z.\-_]+\.?$",
+    re.IGNORECASE,
+)
+
+
+def _extract_clean_tc_text(tc: Any) -> str:
+    """Extract clean cell text directly owned by `tc`, excluding nested `<w:tbl>` and `<mc:Fallback>`."""
+    qn_tc = f"{{{W_NS}}}tc"
+    qn_p = f"{{{W_NS}}}p"
+    qn_t = f"{{{W_NS}}}t"
+    qn_br = f"{{{W_NS}}}br"
+    qn_tab = f"{{{W_NS}}}tab"
+    qn_type = f"{{{W_NS}}}type"
+    qn_del = f"{{{W_NS}}}del"
+    qn_move_from = f"{{{W_NS}}}moveFrom"
+    qn_instr = f"{{{W_NS}}}instrText"
+    qn_fallback = f"{{{MC_NS}}}Fallback"
+    qn_choice = f"{{{MC_NS}}}Choice"
+
+    def _in_excluded_ancestor(el: Any) -> bool:
+        for anc in el.iterancestors():
+            if anc is tc:
+                return False
+            if anc.tag == qn_tc:
+                return True
+            if anc.tag in (qn_del, qn_move_from, qn_instr):
+                return True
+            if anc.tag == qn_fallback:
+                parent_ac = anc.getparent()
+                if parent_ac is not None:
+                    choices = parent_ac.findall(f"./{qn_choice}")
+                    if any(len(c) > 0 or bool("".join(c.itertext()).strip()) for c in choices):
+                        return True
+        return False
+
+    p_lines: list[str] = []
+    for p in tc.iter(qn_p):
+        if _in_excluded_ancestor(p):
+            continue
+        chunks: list[str] = []
+        for node in p.iter():
+            if node is p or _in_excluded_ancestor(node):
+                continue
+            if node.tag == qn_t and node.text:
+                chunks.append(node.text.replace("\xa0", " "))
+            elif node.tag == qn_tab:
+                chunks.append(" ")
+            elif node.tag == qn_br and node.get(qn_type) not in ("page", "column"):
+                chunks.append("\n")
+        raw_p = "".join(chunks)
+        sub_lines = [" ".join(ln.split()) for ln in raw_p.splitlines()]
+        sub_lines = [ln for ln in sub_lines if ln]
+        if sub_lines:
+            p_lines.append("\n".join(sub_lines))
+    return "\n".join(p_lines).strip()
+
 
 def _is_admin_layout_table(text: str, rows: int, cols: int, num_density: float = 0.0) -> bool:
-    """Detect whether a small table is administrative header or signature block (Multi-Factor Scoring Engine)."""
-    # 1. Zero-Loss Guard: Numeric & Engineering unit density >= 30% -> ALWAYS a data table!
+    """Detect whether a small table is administrative header or signature block."""
     if num_density >= 0.30:
         return False
-    # Signature / Distribution block (Nơi nhận & Chữ ký lãnh đạo)
     if "nơi nhận:" in text and (
         "lưu: vt" in text
         or "kt." in text
@@ -78,10 +160,9 @@ def _is_admin_layout_table(text: str, rows: int, cols: int, num_density: float =
     return False
 
 
-def _is_formula_frame_table(table: Any, rows: int, cols: int) -> bool:
+def _is_formula_frame_table(cell_texts: list[str], rows: int, cols: int) -> bool:
     """Detect 2-column formula frames with formula tags (e.g. '(1)', '(B.1)')."""
     if rows <= 2 and cols == 2:
-        cell_texts = [c.text.strip() for row in table.rows for c in row.cells]
         has_tag = any(re.match(r"^\(\d+[a-z]?\)$|^\([A-Z]\.\d+\)$", t) for t in cell_texts)
         has_empty = any(t == "" for t in cell_texts)
         if has_tag and (has_empty or len(cell_texts) <= 2):
@@ -92,19 +173,58 @@ def _is_formula_frame_table(table: Any, rows: int, cols: int) -> bool:
 def _find_preceding_caption(
     blocks: list[tuple[str, Any]], block_idx: int
 ) -> tuple[str | None, str | None]:
-    """Look backwards 1-4 paragraphs to find a table caption ('Bảng X - ...')."""
-    for prev_idx in range(block_idx - 1, max(-1, block_idx - 4), -1):
-        if blocks[prev_idx][0] == "p":
-            p_txt = blocks[prev_idx][1].text.strip()
-            if not p_txt:
-                continue
-            m_cap = re.match(
-                r"^(?:Bảng|Table)\s+([0-9A-Za-z\.\-]+)(?:\s*[-–—:]\s*(.+))?", p_txt, re.IGNORECASE
-            )
-            if m_cap:
-                return (m_cap.group(1), p_txt)
+    """Look backwards 1-4 paragraphs to find a table caption and optional subtitle line."""
+    trailing_subtitle: str | None = None
+    for prev_idx in range(block_idx - 1, max(-1, block_idx - 5), -1):
+        b_type, b_obj = blocks[prev_idx]
+        if b_type != "p":
             break
-    return (None, None)
+        p_txt = " ".join(b_obj.text.replace("\xa0", " ").split()).strip()
+        if not p_txt:
+            continue
+        m_cap = _CAPTION_HEAD_RE.match(p_txt)
+        if m_cap:
+            cap_num = m_cap.group(1)
+            inline_desc = (m_cap.group(2) or "").strip()
+            if inline_desc:
+                return cap_num, p_txt
+            if trailing_subtitle:
+                return cap_num, f"{p_txt.rstrip('.:')} — {trailing_subtitle}"
+            return cap_num, p_txt
+        if trailing_subtitle is None and len(p_txt) <= 200 and not p_txt.endswith((";", ":")):
+            trailing_subtitle = p_txt
+            continue
+        break
+    return None, None
+
+
+def _enrich_table_title(
+    raw_title: str,
+    grid: list[list[str]],
+    section_context: str,
+) -> tuple[str, str]:
+    """Apply 3-tier deterministic title enrichment (`caption` -> `banner_row` -> `section_context`)."""
+    cleaned = " ".join(raw_title.split()).strip()
+    if cleaned and not _BARE_TABLE_TITLE_RE.match(cleaned):
+        return cleaned, "caption"
+
+    base_label = cleaned.rstrip(".") if cleaned else "Bảng"
+    if len(grid) >= 2:
+        non_empty_r0 = [c.strip() for c in grid[0] if c.strip()]
+        if (
+            non_empty_r0
+            and len(set(non_empty_r0)) == 1
+            and len(non_empty_r0[0]) >= 8
+            and non_empty_r0[0].lower() not in ("stt", "tt", "hạng mục")
+        ):
+            banner = " ".join(non_empty_r0[0].split())[:140]
+            return f"{base_label} — {banner}", "banner_row"
+
+    if section_context:
+        ctx_clean = " ".join(section_context.split())[:120]
+        return f"{base_label} ({ctx_clean})", "section_context"
+
+    return base_label, "caption"
 
 
 def _is_glossary_table(
@@ -133,12 +253,12 @@ def _harvest_table_footnotes(blocks: list[tuple[str, Any]], block_idx: int) -> l
         next_type, next_obj = blocks[next_idx]
         if next_type == "tbl":
             break
-        p_text = next_obj.text.strip()
+        p_text = " ".join(next_obj.text.replace("\xa0", " ").split()).strip()
         if not p_text:
             next_idx += 1
             continue
-        if p_text.startswith(("CHÚ THÍCH", "GHI CHÚ", "Chú dẫn")) or (
-            footnotes and p_text.startswith("-")
+        if p_text.lower().startswith(("chú thích", "ghi chú", "chú dẫn")) or (
+            footnotes and p_text.startswith(("-", "+", "*"))
         ):
             footnotes.append(p_text)
             next_idx += 1
@@ -147,17 +267,98 @@ def _harvest_table_footnotes(blocks: list[tuple[str, Any]], block_idx: int) -> l
     return footnotes
 
 
+def normalize_table_catalog_entry_v25(entry: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a table metadata entry into the single canonical OKF v2.5 schema."""
+    table_id = str(entry.get("table_id") or entry.get("file_stem") or "bang_01").strip()
+    file_stem = str(entry.get("file_stem") or table_id).strip()
+    raw_num = entry.get("table_number")
+    if not raw_num:
+        raw_num = table_id.removeprefix("bang_")
+    csv_path = str(
+        entry.get("csv_path")
+        or entry.get("csv_file")
+        or entry.get("csv")
+        or f"tables/csv/{file_stem}.csv"
+    ).replace("\\", "/")
+    json_path = str(
+        entry.get("json_path")
+        or entry.get("json_file")
+        or entry.get("json")
+        or f"tables/json/{file_stem}.json"
+    ).replace("\\", "/")
+    footnotes_raw = entry.get("footnotes")
+    footnotes_list = (
+        [str(fn) for fn in footnotes_raw]
+        if isinstance(footnotes_raw, list)
+        else (list(footnotes_raw.values()) if isinstance(footnotes_raw, dict) else [])
+    )
+    headers_raw = entry.get("headers")
+    headers_list = [str(h) for h in headers_raw] if isinstance(headers_raw, list) else []
+    rows_count = int(entry.get("rows_count") or entry.get("rows") or 0)
+    cols_count = int(entry.get("columns_count") or entry.get("cols") or len(headers_list))
+    refs_raw = entry.get("referenced_by_clauses")
+    refs_list = sorted({str(r) for r in refs_raw if r}) if isinstance(refs_raw, list) else []
+
+    return {
+        "table_id": table_id,
+        "file_stem": file_stem,
+        "table_number": str(raw_num),
+        "part_id": entry.get("part_id"),
+        "archetype": str(entry.get("archetype") or "FLAT_MATRIX"),
+        "title": str(entry.get("title") or table_id.replace("_", " ").title()),
+        "title_source": str(entry.get("title_source") or "caption"),
+        "rows_count": rows_count,
+        "columns_count": cols_count,
+        "headers": headers_list,
+        "csv_path": csv_path,
+        "json_path": json_path,
+        "footnotes_count": int(entry.get("footnotes_count", len(footnotes_list))),
+        "footnotes": footnotes_list,
+        "pdf_page_start": entry.get("pdf_page_start"),
+        "pdf_page_end": entry.get("pdf_page_end"),
+        "referenced_by_clauses": refs_list,
+    }
+
+
+def write_tables_catalog_v25(
+    bundle_dir: Path,
+    tables: list[dict[str, Any]],
+    *,
+    doc_id: str | None = None,
+    target_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Write the single canonical OKF v2.5 `tables/tables_catalog.json` dictionary."""
+    tables_dir = target_dir if target_dir is not None else (bundle_dir / DIR_TABLES)
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_table_catalog_entry_v25(t) for t in tables]
+    payload: dict[str, Any] = {
+        "schema_version": TABLES_CATALOG_SCHEMA_VERSION,
+        "okf_spec": CURRENT_OKF_SPEC,
+        "doc_id": doc_id or bundle_dir.name,
+        "total_tables": len(normalized),
+        "tables": normalized,
+    }
+    (tables_dir / "tables_catalog.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return payload
+
+
 def _export_table_files(
     grid: list[list[str]],
     headers: list[str],
     footnotes: list[str],
     table_slug: str,
+    table_number: str,
+    archetype: str,
     csv_dir: Path,
     json_dir: Path,
     bundle_dir: Path,
     title: str = "",
+    title_source: str = "caption",
 ) -> dict[str, Any]:
-    """Export 2D table grid to CSV and JSON files."""
+    """Export 2D table grid to CSV and JSON files and return canonical v2.5 catalog entry."""
     csv_file = csv_dir / f"{table_slug}.csv"
     with open(csv_file, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
@@ -173,12 +374,16 @@ def _export_table_files(
                 }
             )
 
+    resolved_title = title or table_slug.replace("_", " ").title()
     json_file = json_dir / f"{table_slug}.json"
     with open(json_file, "w", encoding="utf-8") as f:
         json.dump(
             {
                 "table_id": table_slug,
-                "title": title or table_slug.replace("_", " ").title(),
+                "table_number": table_number,
+                "title": resolved_title,
+                "title_source": title_source,
+                "archetype": archetype,
                 "rows_count": len(grid),
                 "columns_count": len(headers),
                 "headers": headers,
@@ -190,20 +395,31 @@ def _export_table_files(
             indent=2,
         )
 
-    return {
-        "table_id": table_slug,
-        "title": title or table_slug.replace("_", " ").title(),
-        "rows": len(grid),
-        "cols": len(headers),
-        "footnotes_count": len(footnotes),
-        "footnotes": footnotes,
-        "csv": str(csv_file.relative_to(bundle_dir)).replace("\\", "/"),
-        "json": str(json_file.relative_to(bundle_dir)).replace("\\", "/"),
-    }
+    return normalize_table_catalog_entry_v25(
+        {
+            "table_id": table_slug,
+            "file_stem": table_slug,
+            "table_number": table_number,
+            "part_id": None,
+            "archetype": archetype,
+            "title": resolved_title,
+            "title_source": title_source,
+            "rows_count": len(grid),
+            "columns_count": len(headers),
+            "headers": headers,
+            "csv_path": f"tables/csv/{table_slug}.csv",
+            "json_path": f"tables/json/{table_slug}.json",
+            "footnotes_count": len(footnotes),
+            "footnotes": footnotes,
+            "pdf_page_start": None,
+            "pdf_page_end": None,
+            "referenced_by_clauses": [],
+        }
+    )
 
 
 def resolve_hierarchical_headers(grid: list[list[str]]) -> tuple[list[list[str]], list[str]]:
-    """Combine multi-row table headers (e.g. category spans) into structured single-row headers."""
+    """Combine multi-row table headers into structured single-row headers."""
     if not grid:
         return grid, []
     if len(grid) < 2:
@@ -215,15 +431,15 @@ def resolve_hierarchical_headers(grid: list[list[str]]) -> tuple[list[list[str]]
 
     has_subheaders = False
     for c in range(max_w):
-        if c > 0 and row0[c] == row0[c - 1] and row1[c] != row1[c - 1]:
+        if c > 0 and row0[c] and row0[c] == row0[c - 1] and row1[c] != row1[c - 1]:
             has_subheaders = True
             break
 
     if has_subheaders:
         combined_header = []
         for c in range(max_w):
-            h0 = row0[c].strip()
-            h1 = row1[c].strip()
+            h0 = " ".join(row0[c].split()).strip()
+            h1 = " ".join(row1[c].split()).strip()
             if h0 and h1 and h0 != h1 and h1 not in ("—", "-", ""):
                 combined_header.append(f"{h0} — {h1}")
             else:
@@ -231,15 +447,36 @@ def resolve_hierarchical_headers(grid: list[list[str]]) -> tuple[list[list[str]]
         norm_grid = [combined_header] + [r + [""] * (max_w - len(r)) for r in grid[2:]]
         return norm_grid, combined_header
 
-    headers = [c or f"col_{i + 1}" for i, c in enumerate(row0)]
+    headers = [" ".join(c.split()).strip() or f"col_{i + 1}" for i, c in enumerate(row0)]
     norm_grid = [r + [""] * (max_w - len(r)) for r in grid]
     return norm_grid, headers
+
+
+def _build_unique_table_slug(
+    caption_num: str | None, table_counter: int, used_slugs: dict[str, int]
+) -> tuple[str, str]:
+    """Generate unique ASCII `bang_<id>` slug with collision suffix `_2`, `_3`."""
+    clean_cap = caption_num.strip(".- \t") if caption_num else ""
+    if clean_cap and clean_cap.isdigit():
+        base_num = f"{int(clean_cap):02d}"
+        base_slug = f"bang_{base_num}"
+    elif clean_cap:
+        base_num = clean_cap
+        base_slug = f"bang_{sanitize_slug(clean_cap, max_len=24)}"
+    else:
+        base_num = f"{table_counter:02d}"
+        base_slug = f"bang_{base_num}"
+
+    count = used_slugs.get(base_slug, 0) + 1
+    used_slugs[base_slug] = count
+    final_slug = base_slug if count == 1 else f"{base_slug}_{count}"
+    return final_slug, base_num
 
 
 def classify_and_extract_tables(
     docx_path: Path | str | Any, bundle_dir: Path
 ) -> list[dict[str, Any]]:
-    """3-Tier Semantic Table Classifier according to ADR 0021, ADR 0028, and ADR 0041."""
+    """Extract 2D data tables into `tables/csv`, `tables/json`, and `tables/tables_catalog.json` v2.5."""
     import docx.oxml
     import docx.oxml.table
     import docx.oxml.text.paragraph
@@ -248,14 +485,20 @@ def classify_and_extract_tables(
     if hasattr(docx_path, "seek"):
         docx_path.seek(0)
     doc = Document(docx_path if not isinstance(docx_path, Path) else str(docx_path))
-    tables_dir = bundle_dir / "tables"
-    csv_dir = tables_dir / "csv"
-    json_dir = tables_dir / "json"
 
-    if tables_dir.exists():
-        shutil.rmtree(tables_dir)
-    csv_dir.mkdir(parents=True, exist_ok=True)
-    json_dir.mkdir(parents=True, exist_ok=True)
+    # Ensure 5-Zone DOM tags exist even when invoked directly on an unsanitized DOCX
+    has_zone_tags = any(
+        child.get(CCBA_ZONE_ATTR) is not None for child in doc.element.body.iterchildren()
+    )
+    if not has_zone_tags:
+        partition_docx_zones(doc.element, tag_dom=True)
+
+    tables_dir = bundle_dir / DIR_TABLES
+    staging_root = bundle_dir / ".tables_staging"
+    if staging_root.exists():
+        shutil.rmtree(staging_root)
+    csv_dir = staging_root / "csv"
+    json_dir = staging_root / "json"
 
     blocks: list[tuple[str, Any]] = []
     for child in doc.element.body.iterchildren():
@@ -265,132 +508,162 @@ def classify_and_extract_tables(
             blocks.append(("tbl", Table(child, doc)))
 
     extracted_tables: list[dict[str, Any]] = []
+    used_slugs: dict[str, int] = {}
     table_counter = 0
+    current_section_context = ""
 
-    W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    try:
+        for block_idx, (b_type, obj) in enumerate(blocks):
+            if b_type == "p":
+                p_txt = " ".join(obj.text.replace("\xa0", " ").split()).strip()
+                if p_txt and _SECTION_HEADING_RE.match(p_txt):
+                    current_section_context = p_txt[:140]
+                continue
 
-    for block_idx, (b_type, obj) in enumerate(blocks):
-        if b_type != "tbl":
-            continue
-        table = obj
-        rows_cnt, cols_cnt = len(table.rows), len(table.columns)
-        cells = [c for row in table.rows for c in row.cells]
-        num_density = 0.0
-        if cells:
-            num_cells = sum(1 for c in cells if NUMERIC_CELL_PATTERN.search(c.text.strip()))
-            num_density = num_cells / len(cells)
+            table = obj
+            tbl_element = table._element
+            zone = tbl_element.get(CCBA_ZONE_ATTR, "")
+            if zone in (ZONE_ADMIN_HEADER, ZONE_ADMIN_SIGNATURE, ZONE_FORM_TEMPLATES):
+                continue
+            if is_tvpl_attachment_banner(tbl_element):
+                continue
 
-        table_text = " ".join(c.text.lower() for c in cells)
+            rows_xml = tbl_element.xpath("./w:tr")
+            rows_cnt = len(rows_xml)
+            grid_cols = tbl_element.xpath("./w:tblGrid/w:gridCol")
+            max_tr_cols = max((len(tr.xpath("./w:tc")) for tr in rows_xml), default=0)
+            num_grid_cols = len(grid_cols) if grid_cols else max_tr_cols
+            if rows_cnt == 0 or num_grid_cols == 0:
+                continue
 
-        if _is_admin_layout_table(
-            table_text, rows_cnt, cols_cnt, num_density
-        ) or _is_formula_frame_table(table, rows_cnt, cols_cnt):
-            continue
+            # Scope-safe cell reading (never invokes python-docx cell.text / CT_Tc.itertext())
+            direct_cell_texts = [
+                _extract_clean_tc_text(tc) for tr in rows_xml for tc in tr.xpath("./w:tc")
+            ]
+            num_density = 0.0
+            if direct_cell_texts:
+                num_cells = sum(1 for txt in direct_cell_texts if NUMERIC_CELL_PATTERN.search(txt))
+                num_density = num_cells / len(direct_cell_texts)
+            table_text = " ".join(txt.lower() for txt in direct_cell_texts)
 
-        caption_num, caption_title = _find_preceding_caption(blocks, block_idx)
-        if _is_glossary_table(blocks, block_idx, cols_cnt, caption_num):
-            continue
+            if _is_admin_layout_table(
+                table_text, rows_cnt, num_grid_cols, num_density
+            ) or _is_formula_frame_table(direct_cell_texts, rows_cnt, num_grid_cols):
+                continue
 
-        # Virtual 2D Grid extraction with tblGrid & vMerge forward-fill (ADR 0041)
-        tbl_element = table._element
-        grid_cols = tbl_element.xpath("./w:tblGrid/w:gridCol")
-        num_grid_cols = len(grid_cols) if grid_cols else cols_cnt
+            caption_num, caption_title = _find_preceding_caption(blocks, block_idx)
+            if _is_glossary_table(blocks, block_idx, num_grid_cols, caption_num):
+                continue
 
-        grid: list[list[str]] = []
-        v_merge_col_values: dict[int, str] = {}
-        internal_footnotes: list[str] = []
+            grid: list[list[str]] = []
+            v_merge_col_values: dict[int, str] = {}
+            internal_footnotes: list[str] = []
 
-        for tr in tbl_element.xpath("./w:tr"):
-            row_cells: list[str] = []
-            c_idx = 0
-            for tc in tr.xpath("./w:tc"):
-                span_nodes = tc.xpath("./w:tcPr/w:gridSpan/@w:val")
-                grid_span = int(span_nodes[0]) if span_nodes and span_nodes[0].isdigit() else 1
+            for tr in rows_xml:
+                row_cells: list[str] = []
+                c_idx = 0
+                for tc in tr.xpath("./w:tc"):
+                    span_nodes = tc.xpath("./w:tcPr/w:gridSpan/@w:val")
+                    grid_span = int(span_nodes[0]) if span_nodes and span_nodes[0].isdigit() else 1
+                    vmerge_nodes = tc.xpath("./w:tcPr/w:vMerge")
+                    cell_text = _extract_clean_tc_text(tc)
 
-                vmerge_nodes = tc.xpath("./w:tcPr/w:vMerge")
-                p_texts = []
-                for p in tc.xpath(".//w:p"):
-                    pt = "".join(t.text for t in p.xpath(".//w:t") if t.text).strip()
-                    if pt:
-                        p_texts.append(pt)
-                cell_text = " ".join(p_texts).strip()
-
-                if vmerge_nodes:
-                    v_val = vmerge_nodes[0].get(f"{{{W_NS}}}val", "")
-                    if v_val == "restart":
-                        v_merge_col_values[c_idx] = cell_text
+                    if vmerge_nodes:
+                        v_val = vmerge_nodes[0].get(f"{{{W_NS}}}val", "")
+                        if v_val == "restart":
+                            v_merge_col_values[c_idx] = cell_text
+                        else:
+                            cell_text = v_merge_col_values.get(c_idx, cell_text)
                     else:
-                        cell_text = v_merge_col_values.get(c_idx, cell_text)
-                else:
-                    v_merge_col_values[c_idx] = cell_text
+                        v_merge_col_values[c_idx] = cell_text
 
-                row_cells.append(cell_text)
-                for _ in range(1, grid_span):
                     row_cells.append(cell_text)
-                c_idx += grid_span
+                    for _ in range(1, grid_span):
+                        row_cells.append(cell_text)
+                    c_idx += grid_span
 
-            if num_grid_cols > 0:
                 if len(row_cells) < num_grid_cols:
                     row_cells.extend([""] * (num_grid_cols - len(row_cells)))
                 elif len(row_cells) > num_grid_cols:
                     row_cells = row_cells[:num_grid_cols]
 
-            if row_cells and any(row_cells):
-                non_empty = [c.strip() for c in row_cells if c.strip()]
-                first_text = non_empty[0] if non_empty else ""
-                if first_text.lower().startswith(("ghi chú:", "chú thích:", "chú dẫn:")):
-                    internal_footnotes.append(first_text)
-                    continue
-                grid.append(row_cells)
+                if row_cells and any(row_cells):
+                    non_empty = [c.strip() for c in row_cells if c.strip()]
+                    first_text = non_empty[0] if non_empty else ""
+                    if len(set(non_empty)) == 1 and first_text.lower().startswith(
+                        ("ghi chú:", "chú thích:", "chú dẫn:")
+                    ):
+                        internal_footnotes.append(first_text)
+                        continue
+                    grid.append(row_cells)
 
-        if not grid:
-            continue
+            if not grid:
+                continue
 
-        table_counter += 1
-        norm_grid, headers = resolve_hierarchical_headers(grid)
-        clean_cap = caption_num.strip(".- \t") if caption_num else None
-        table_slug = (
-            f"bang_{int(clean_cap):02d}"
-            if clean_cap and clean_cap.isdigit()
-            else (
-                f"bang_{clean_cap.replace('.', '_')}" if clean_cap else f"bang_{table_counter:02d}"
+            csv_dir.mkdir(parents=True, exist_ok=True)
+            json_dir.mkdir(parents=True, exist_ok=True)
+
+            table_counter += 1
+            table_slug, table_number = _build_unique_table_slug(
+                caption_num, table_counter, used_slugs
             )
-        )
-        footnotes = internal_footnotes + _harvest_table_footnotes(blocks, block_idx)
-        table_title = caption_title or f"Bảng {table_counter:02d}"
-        extracted_tables.append(
-            _export_table_files(
-                norm_grid,
-                headers,
-                footnotes,
-                table_slug,
-                csv_dir,
-                json_dir,
+            raw_title = caption_title or f"Bảng {table_number}"
+            enriched_title, title_source = _enrich_table_title(
+                raw_title, grid, current_section_context
+            )
+            norm_grid, headers = resolve_hierarchical_headers(grid)
+            is_hier = len(norm_grid) < len(grid)
+            footnotes = internal_footnotes + _harvest_table_footnotes(blocks, block_idx)
+            archetype = (
+                "HIERARCHICAL_GRID"
+                if is_hier
+                else ("FOOTNOTE_RICH" if footnotes else "FLAT_MATRIX")
+            )
+            extracted_tables.append(
+                _export_table_files(
+                    norm_grid,
+                    headers,
+                    footnotes,
+                    table_slug,
+                    table_number,
+                    archetype,
+                    csv_dir,
+                    json_dir,
+                    bundle_dir,
+                    title=enriched_title,
+                    title_source=title_source,
+                )
+            )
+
+        backup_dir = bundle_dir / ".tables_prev"
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+
+        if extracted_tables:
+            write_tables_catalog_v25(
                 bundle_dir,
-                title=table_title,
-            )
-        )
-
-    if extracted_tables:
-        catalog_entries: list[dict[str, Any]] = []
-        for t_info in extracted_tables:
-            catalog_entries.append(
-                {
-                    "table_id": t_info["table_id"],
-                    "file_stem": t_info["table_id"],
-                    "title": t_info.get("title") or t_info["table_id"].replace("_", " ").title(),
-                    "columns_count": t_info["cols"],
-                    "rows_count": t_info["rows"],
-                    "footnotes_count": t_info["footnotes_count"],
-                    "json_path": t_info["json"],
-                    "csv_path": t_info["csv"],
-                    "has_normative_conditions": True,
-                    "footnotes": t_info.get("footnotes", []),
-                }
+                extracted_tables,
+                doc_id=bundle_dir.name,
+                target_dir=staging_root,
             )
 
-        catalog_path = tables_dir / "tables_catalog.json"
-        with open(catalog_path, "w", encoding="utf-8") as f:
-            json.dump(catalog_entries, f, ensure_ascii=False, indent=2)
+        if tables_dir.exists():
+            tables_dir.rename(backup_dir)
+        try:
+            if extracted_tables:
+                staging_root.rename(tables_dir)
+            elif staging_root.exists():
+                shutil.rmtree(staging_root, ignore_errors=True)
+        except Exception:
+            if backup_dir.exists() and not tables_dir.exists():
+                backup_dir.rename(tables_dir)
+            raise
+        else:
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
+    except Exception:
+        if staging_root.exists():
+            shutil.rmtree(staging_root, ignore_errors=True)
+        raise
 
     return extracted_tables
