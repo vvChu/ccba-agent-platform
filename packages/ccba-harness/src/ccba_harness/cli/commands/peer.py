@@ -529,30 +529,9 @@ def _print_co_review_dry_run(
 
 def _render_co_review_cli_result(report: Any, as_json: bool) -> int:
     """Prints co-review consensus summary and maps verdict to canonical exit code."""
-    if as_json:
-        print(report.model_dump_json(indent=2))
-    else:
-        print(f"[OK] Consensus Verdict: {report.verdict} (Risk: {report.risk_score}/5)")
-        print(
-            f"Quorum: {len(report.completed_profiles)}/{len(report.expected_profiles)} completed."
-        )
-        if report.conditions:
-            print(f"Conditions ({len(report.conditions)}):")
-            for c in report.conditions:
-                tag = "[BLOCKING]" if c.blocking else "[ADVISORY]"
-                print(f"  - {c.id} {tag}: {c.description}")
+    from ccba_harness._peer_co_review import render_co_review_cli_output
 
-    if report.verdict in ("APPROVE", "APPROVE_PLAN", "FINAL_ACCEPT", "GATE_PASS"):
-        return 0
-    if report.verdict in ("APPROVE_WITH_CONDITIONS", "APPROVE_WITH_RESERVATIONS"):
-        return 2
-    if report.verdict == "REVISE_PLAN":
-        return 3
-    if report.verdict in ("REJECT", "REJECT_PLAN", "GATE_FAIL"):
-        return 4
-    if report.verdict == "HANDOFF":
-        return 5
-    return 1
+    return render_co_review_cli_output(report, as_json)
 
 
 def _validate_co_review_preconditions(

@@ -485,17 +485,21 @@ def _collect_prior_verdict_sessions(
             if env and env.request_id:
                 prompts_by_req[env.request_id] = env
         elif entry.name.startswith(_VERDICT_FILE_PREFIXES) and entry.name != cur_out_name:
+            from ._door_evidence import extract_verdict_indexable_sids  # noqa: PLC0415
+
             v = parse_verdict_from_md(text)
-            sid = (
-                str(getattr(v.telemetry, "session_id", "") or "").strip()
-                if v and v.telemetry
-                else ""
-            )
-            if v and v.request_id != cur_req_id and sid and sid.lower() not in ("none", "unknown"):
-                raw_verdicts.append((mtime, entry.name, v, sid))
+            sids = extract_verdict_indexable_sids(v) if v else []
+            if v and v.request_id != cur_req_id and sids:
+                raw_verdicts.append((mtime, entry.name, v, sids[0]))
     verdicts: list[tuple[float, float, str, Any, str]] = []
     for mt, v_name, v, sid in raw_verdicts:
         p_env = prompts_by_req.get(v.request_id)
+        if not hasattr(v.telemetry, "session_id") and (
+            p_env is None
+            or getattr(p_env, "request_type", None) == "plan"
+            or _is_prior_plan_session(p_env, v, v_name)
+        ):
+            continue
         v_iso = _parse_iso_ts(v.timestamp or (p_env.timestamp if p_env else None))
         delta_sec = (p_iso - v_iso) if (p_iso is not None and v_iso is not None) else (p_mtime - mt)
         if -60.0 <= delta_sec <= _MAX_RESUME_AGE_SECONDS:

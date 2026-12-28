@@ -1635,3 +1635,154 @@ def test_door_triage_flags_and_warns_non_reasoning_review(
     assert payload["post_impl_review_evidence"]["valid"] is True
     assert payload["post_impl_review_evidence"]["non_reasoning_review"] is True
     assert "[WARN-NON-REASONING-REVIEW]" in cap.err
+
+
+def test_co_review_worker_sids_enable_signoff_diff_and_reject_collisions(tmp_path: Path) -> None:
+    """Co-review with distinct worker sids unlocks Pass-2 signoff_diff; shared/partial sids fail closed."""
+    from ccba_harness._peer_telemetry import _auto_discover_resume_session_id
+    from ccba_harness.door_policy import verify_post_impl_review_evidence
+    from ccba_harness.peer import parse_envelope_from_md
+
+    def _write_co(
+        pe: Path,
+        slug: str,
+        req_id: str,
+        verdict: str,
+        blocking: bool,
+        cr_sid: str | None,
+        aa_sid: str | None,
+        ts: str,
+        resume: str = "new",
+        req_type: str = "review",
+    ) -> None:
+        (pe / f"prompt_{slug}.md").write_text(
+            f"---\nrequest_id: {req_id}\nfrom_agent: antigravity\nto_agent: grok\n"
+            f"request_type: {req_type}\nprofile: code_review\nresume_session_id: {resume}\n"
+            f"subject: Co\ntimestamp: '{ts}'\noutput_path: .md/peer_exchange/grok_consensus_{slug}.md\n---\nB\n",
+            encoding="utf-8",
+        )
+        cr_line = f"      session_id: {cr_sid}\n" if cr_sid else ""
+        aa_line = f"      session_id: {aa_sid}\n" if aa_sid else ""
+        cond = "[{id: C1, description: err, blocking: true}]" if blocking else "[]"
+        (pe / f"grok_consensus_{slug}.md").write_text(
+            f"---\nrequest_id: {req_id}\nverdict: {verdict}\nrisk_score: 2\ntimestamp: '{ts}'\n"
+            f"conditions: {cond}\nsummary: s\ntelemetry:\n  total_tokens: 200\n  cost_usd: 0.2\n"
+            f"  cost_mode: exact\n  profile_breakdown:\n    code_review:\n      model: grok-4.7-build\n"
+            f"{cr_line}    arch_audit:\n      model: grok-4.7-build\n{aa_line}---\nBody\n",
+            encoding="utf-8",
+        )
+
+    # 1. Clean root co-review (REJECT) -> Pass 2 signoff_diff ($0) resuming code_review sid -> VALID
+    pe_ok = tmp_path / "ok"
+    pe_ok.mkdir()
+    _write_co(
+        pe_ok,
+        "w1",
+        "req-w1-001",
+        "REJECT",
+        True,
+        "sid-cr-1",
+        "sid-aa-1",
+        "2026-12-28T05:10:00+00:00",
+    )
+    p2 = pe_ok / "prompt_w1_signoff_p2.md"
+    p2.write_text(
+        "---\nrequest_id: req-w1-002\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: signoff_diff\nresume_session_id: sid-cr-1\n"
+        "subject: S\ntimestamp: '2026-12-28T05:15:00+00:00'\n"
+        "output_path: .md/peer_exchange/grok_w1_signoff_p2.md\n---\nB\n",
+        encoding="utf-8",
+    )
+    env_p2 = parse_envelope_from_md(p2.read_text(encoding="utf-8"), prompt_path=p2)
+    assert (
+        _auto_discover_resume_session_id(
+            p2,
+            env_p2.model_copy(update={"resume_session_id": None}),
+            effective_profile="signoff_diff",
+        )
+        == "sid-cr-1"
+    )
+    (pe_ok / "grok_w1_signoff_p2.md").write_text(
+        "---\nrequest_id: req-w1-002\nverdict: FINAL_ACCEPT\nrisk_score: 1\n"
+        "timestamp: '2026-12-28T05:16:00+00:00'\nconditions: []\nsummary: ok\n"
+        "telemetry:\n  session_id: sid-signoff-2\n  primary_model: local-coder\n"
+        "  total_tokens: 100\n  cost_usd: 0.0\n  cost_mode: estimated\n---\nBody\n",
+        encoding="utf-8",
+    )
+    res_ok = verify_post_impl_review_evidence(pe_ok)
+    assert res_ok["valid"] is True
+    assert res_ok["matched_file"] == "grok_w1_signoff_p2.md"
+
+    # 2. Forked co-review with 2 distinct fresh sids linked to root co-review -> VALID
+    pe_fk = tmp_path / "fork_co"
+    pe_fk.mkdir()
+    _write_co(
+        pe_fk,
+        "r1",
+        "req-r1-001",
+        "REJECT",
+        True,
+        "sid-r1-cr",
+        "sid-r1-aa",
+        "2026-12-28T05:10:00+00:00",
+    )
+    _write_co(
+        pe_fk,
+        "r1_v2",
+        "req-r1-002",
+        "APPROVE",
+        False,
+        "sid-r2-cr",
+        "sid-r2-aa",
+        "2026-12-28T05:20:00+00:00",
+        resume="sid-r1-cr",
+    )
+    assert verify_post_impl_review_evidence(pe_fk)["valid"] is True
+
+    # 3. Corrupted shared sid (8b4c5805 collision) or partial sid -> FAIL-CLOSED
+    pe_col = tmp_path / "collision"
+    pe_col.mkdir()
+    _write_co(
+        pe_col,
+        "c1",
+        "req-c1",
+        "APPROVE",
+        False,
+        "8b4c5805",
+        "8b4c5805",
+        "2026-12-28T05:10:00+00:00",
+    )
+    assert verify_post_impl_review_evidence(pe_col)["valid"] is False
+
+    pe_part = tmp_path / "partial"
+    pe_part.mkdir()
+    _write_co(
+        pe_part, "p1", "req-p1", "APPROVE", False, "sid-only-cr", None, "2026-12-28T05:10:00+00:00"
+    )
+    assert verify_post_impl_review_evidence(pe_part)["valid"] is False
+
+    # 4. Plan-phase consensus tagged profile=code_review + request_type=plan is NOT auto-discovered
+    pe_plan = tmp_path / "plan_co"
+    pe_plan.mkdir()
+    _write_co(
+        pe_plan,
+        "pl",
+        "req-pl-001",
+        "APPROVE_WITH_CONDITIONS",
+        True,
+        "sid-plan-cr",
+        "sid-plan-aa",
+        "2026-12-28T05:10:00+00:00",
+        req_type="plan",
+    )
+    p_code = pe_plan / "prompt_pl_v2.md"
+    p_code.write_text(
+        "---\nrequest_id: req-pl-002\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: signoff_diff\nsubject: Code\n"
+        "timestamp: '2026-12-28T05:15:00+00:00'\noutput_path: .md/peer_exchange/out.md\n---\nB\n",
+        encoding="utf-8",
+    )
+    env_code = parse_envelope_from_md(p_code.read_text(encoding="utf-8"), prompt_path=p_code)
+    assert (
+        _auto_discover_resume_session_id(p_code, env_code, effective_profile="signoff_diff") is None
+    )

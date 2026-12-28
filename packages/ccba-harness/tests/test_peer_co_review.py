@@ -606,3 +606,67 @@ def test_peer_co_review_dry_run_displays_cooldowns_effective_chain_and_unknown_p
     out2 = capsys.readouterr().out
     assert "Profile: unknown_prof | Model: claude-opus-5-5-high" not in out2
     assert "Profile: unknown_prof | Model: grok-4.7" in out2
+
+
+def test_co_review_forces_fork_on_resumed_envelope_and_stamps_worker_sids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resumed co-review passes fork_session=True to workers and stamps distinct session_ids."""
+    import ccba_harness.peer as peer_mod
+    from ccba_harness._peer_co_review import orchestrate_peer_co_review, render_co_review_cli_output
+
+    pe_dir = tmp_path / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    fork_calls: list[tuple[str | None, bool | None]] = []
+
+    def _fake_invoke(
+        prompt_path: Path,
+        profile: str | None = None,
+        fork_session: bool | None = None,
+        **kw: object,
+    ) -> bool:
+        fork_calls.append((str(profile), fork_session))
+        sid = f"sid-worker-{profile}"
+        out_p = prompt_path.parent / f"grok_{profile}.md"
+        out_p.write_text(
+            f"---\nrequest_id: req-co-fork\nverdict: APPROVE\nrisk_score: 2\nsummary: ok\n"
+            f"telemetry:\n  session_id: {sid}\n  primary_model: grok-4.7-build\n"
+            f"  total_tokens: 100\n  cost_usd: 0.1\n  cost_mode: exact\n---\nBody\n",
+            encoding="utf-8",
+        )
+        return True
+
+    monkeypatch.setattr(peer_mod, "invoke_grok_cli", _fake_invoke)
+
+    p_root = pe_dir / "prompt_grok_co_root.md"
+    p_root.write_text(
+        "---\nrequest_id: req-co-root\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nresume_session_id: new\nsubject: Root\n"
+        "timestamp: '2026-12-28T06:00:00Z'\noutput_path: .md/peer_exchange/out_root.md\n---\nB\n",
+        encoding="utf-8",
+    )
+    rep_root = orchestrate_peer_co_review(p_root, workspace_root=tmp_path)
+    assert rep_root is not None
+    assert all(fk is None for _, fk in fork_calls)
+    assert rep_root.combined_telemetry is not None
+    bd = rep_root.combined_telemetry.profile_breakdown
+    assert bd["code_review"].session_id == "sid-worker-code_review"
+    assert bd["arch_audit"].session_id == "sid-worker-arch_audit"
+    assert render_co_review_cli_output(rep_root, as_json=False) == 0
+    assert (
+        "Session IDs: code_review=sid-worker-code_review, arch_audit=sid-worker-arch_audit"
+        in capsys.readouterr().out
+    )
+
+    fork_calls.clear()
+    p_res = pe_dir / "prompt_grok_co_resumed.md"
+    p_res.write_text(
+        "---\nrequest_id: req-co-res\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nresume_session_id: 8b4c5805-5a6e-4c9d-9740-fa5d22b60454\nsubject: Res\n"
+        "timestamp: '2026-12-28T06:05:00Z'\noutput_path: .md/peer_exchange/out_res.md\n---\nB\n",
+        encoding="utf-8",
+    )
+    rep_res = orchestrate_peer_co_review(p_res, workspace_root=tmp_path)
+    assert rep_res is not None
+    assert len(fork_calls) == 2
+    assert all(fk is True for _, fk in fork_calls)

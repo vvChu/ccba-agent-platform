@@ -296,6 +296,7 @@ class ProfileTelemetryItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     model: str
+    session_id: str | None = None
     input_tokens: int = 0
     output_tokens: int = 0
     reasoning_tokens: int = 0

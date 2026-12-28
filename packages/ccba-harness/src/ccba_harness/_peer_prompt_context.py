@@ -21,6 +21,7 @@ from ._peer_profiles import inject_turn_budget_guidance
 from ._peer_refusal_guard import DEFAULT_LOCAL_PROMPT_MAX_BYTES, is_excluded_peer_artifact_path
 
 DEFAULT_DIFF_BUDGET_BYTES = 24_576
+DEFAULT_SUMMARY_HEADER_MAX_BYTES = 2_048
 DEFAULT_ANCHOR_BUDGET_BYTES = 12_288
 DEFAULT_ANCHOR_MAX_WINDOW_LINES = 40
 DEFAULT_ANCHOR_RADIUS_LINES = 10
@@ -199,7 +200,11 @@ def _build_untracked_patch(ws_root: Path, rel: str) -> tuple[str | None, bool]:
 
 
 def _collect_diff_entries(
-    ws_root: Path, diff_out: str, untracked_z: str
+    ws_root: Path,
+    diff_out: str,
+    untracked_z: str,
+    *,
+    target_set: frozenset[str] = frozenset(),
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[str], list[str], int]:
     """Classify tracked and untracked patches into prod/non-prod lists and omitted/withheld counts."""
     prod: list[tuple[str, str]] = []
@@ -230,6 +235,7 @@ def _collect_diff_entries(
                 withheld_prod += 1
             continue
         valid_untracked.append(rel)
+    valid_untracked.sort(key=lambda r: (0 if r in target_set else 1, r))
     for rel in valid_untracked[DEFAULT_MAX_UNTRACKED_FILES:]:
         (omitted_non_prod if _is_non_production_review_path(rel) else omitted_prod).append(rel)
     for rel in valid_untracked[:DEFAULT_MAX_UNTRACKED_FILES]:
@@ -286,21 +292,69 @@ def _assemble_diff_block(
     return f"{base}\n\n{trailer}" if trailer else base
 
 
+def _render_diff_summary_header(summary_paths: list[str], budget_bytes: int) -> str:
+    """Render [AUTO-INJECTED DIFF SUMMARY] capped within min(budget_bytes, 2048, ...)."""
+    if not summary_paths or budget_bytes <= 0:
+        return ""
+    cap = min(budget_bytes, DEFAULT_SUMMARY_HEADER_MAX_BYTES, max(256, budget_bytes // 6))
+    heading = "[AUTO-INJECTED DIFF SUMMARY]"
+    used = len(heading.encode("utf-8"))
+    if used > cap:
+        return ""
+    lines: list[str] = [heading]
+    for idx, rel in enumerate(summary_paths):
+        line = f"- {rel}"
+        leftover = len(summary_paths) - idx - 1
+        reserve = len(f"\n... (+{leftover} more files)".encode()) if leftover > 0 else 0
+        line_bytes = len(f"\n{line}".encode())
+        if used + line_bytes + reserve <= cap:
+            lines.append(line)
+            used += line_bytes
+        else:
+            more = f"... (+{len(summary_paths) - idx} more files)"
+            if used + len(f"\n{more}".encode()) <= cap:
+                lines.append(more)
+            break
+    rendered = "\n".join(lines)
+    return rendered if len(rendered.encode("utf-8")) <= budget_bytes else ""
+
+
+def _extract_prompt_target_set(raw_prompt: str, ws_root: Path) -> frozenset[str]:
+    """Extract normalized repo-relative target_files set from prompt frontmatter."""
+    from ._peer_models import parse_envelope_from_md  # noqa: PLC0415
+
+    env = parse_envelope_from_md(raw_prompt)
+    if env is None or not env.target_files:
+        return frozenset()
+    return frozenset(
+        rel for raw in env.target_files if (rel := _normalize_safe_rel_path(ws_root, str(raw)))
+    )
+
+
 def _pack_tiered_diff_block(
     prod: list[tuple[str, str]],
     non_prod: list[tuple[str, str]],
     omitted_prod: list[str],
     omitted_non_prod: list[str],
     budget_bytes: int,
+    *,
+    target_set: frozenset[str] = frozenset(),
 ) -> tuple[str, list[str], list[str]]:
     """Pack prod patches first, then non-prod (only if zero prod omitted), strictly <= budget_bytes."""
+
+    def _prio_key(p: str) -> tuple[int, str]:
+        return (0 if p in target_set else 1, p)
+
+    ord_prod = sorted(prod, key=lambda it: _prio_key(it[0]))
+    ord_np = sorted(non_prod, key=lambda it: _prio_key(it[0]))
     summary_paths = sorted(
-        {*(r for r, _ in prod), *(r for r, _ in non_prod), *omitted_prod, *omitted_non_prod}
+        {*(r for r, _ in ord_prod), *(r for r, _ in ord_np), *omitted_prod, *omitted_non_prod},
+        key=_prio_key,
     )
     if not summary_paths:
         return "", omitted_prod, omitted_non_prod
-    header = "[AUTO-INJECTED DIFF SUMMARY]\n" + "\n".join(f"- {p}" for p in summary_paths)
-    if len(header.encode("utf-8")) > budget_bytes:
+    header = _render_diff_summary_header(summary_paths, budget_bytes)
+    if not header:
         return (
             "",
             sorted({*(r for r, _ in prod), *omitted_prod}),
@@ -309,17 +363,19 @@ def _pack_tiered_diff_block(
     included: list[str] = []
     om_prod = list(omitted_prod)
     om_non_prod = list(omitted_non_prod)
-    all_items = [(False, r, p) for r, p in prod] + [(True, r, p) for r, p in non_prod]
+    all_items = [(False, r, p) for r, p in ord_prod] + [(True, r, p) for r, p in ord_np]
     for idx, (is_np, rel, patch) in enumerate(all_items):
         if is_np and om_prod:
             om_non_prod.append(rel)
             continue
-        rem_paths = sorted({*om_prod, *om_non_prod, *(r for _, r, _ in all_items[idx + 1 :])})
+        rem_paths = sorted(
+            {*om_prod, *om_non_prod, *(r for _, r, _ in all_items[idx + 1 :])}, key=_prio_key
+        )
         if _assemble_diff_block(header, [*included, patch], rem_paths, budget_bytes) is not None:
             included.append(patch)
         else:
             (om_non_prod if is_np else om_prod).append(rel)
-    omitted_all = sorted({*om_prod, *om_non_prod})
+    omitted_all = sorted({*om_prod, *om_non_prod}, key=_prio_key)
     final_block = _assemble_diff_block(header, included, omitted_all, budget_bytes)
     if final_block is None:
         return (
@@ -385,13 +441,14 @@ def build_code_review_diff_context(
     git_pair = _resolve_merge_base_diff(ws_root)
     if git_pair is None:
         return raw_prompt, None, None
+    target_set = _extract_prompt_target_set(raw_prompt, ws_root)
     prod, non_prod, om_prod, om_non_prod, withheld_prod = _collect_diff_entries(
-        ws_root, git_pair[0], git_pair[1]
+        ws_root, git_pair[0], git_pair[1], target_set=target_set
     )
     if not prod and not non_prod and not om_prod and not om_non_prod and withheld_prod == 0:
         return raw_prompt, None, None
     block, om_prod, om_non_prod = _pack_tiered_diff_block(
-        prod, non_prod, om_prod, om_non_prod, max(0, budget_bytes)
+        prod, non_prod, om_prod, om_non_prod, max(0, budget_bytes), target_set=target_set
     )
     if not block:
         return raw_prompt, None, None
