@@ -46,10 +46,10 @@
 - **RULE-4.17 [3W]**:RO+AUDIT_BASE_SYSTEM_PROMPT(8t,--no-tools patch_fast/audit_direct);COND-XX+file:line;test_cli_contract_parity.
 - **RULE-4.18 [Clean]**:ADR/OBE->not_planned|completed;upstream_evaluator(120d,COMMERCIAL_LICENSED,partial->ADOPTED)+compile_skills.
 - **RULE-4.19 [WD]**:90s/+45s,no MCP/search;AutoSynth(2t);COND-DEGRADED-REASONING;_auto_discover_resume_session_id(!=Plan->Code);never overwrite grok_*.md.
-- **RULE-4.20 [Peer]**:Strict YAML+reviewed_sha256(__DELETED__);L1 Gate(verify-patch+door-triage,Plan!=Code);signoff 4t+resume<=56k+CD[60..21600s]+ACCOUNT_FORBIDDEN 3s/4h+402 4h;Reasoning-First;dedup 900s;REFUSAL 1x/1800s;MCP ccba-peer(960s,3ch);rag:8005->[FALLBACK].
+- **RULE-4.20 [Peer]**:Strict YAML+reviewed_sha256(__DELETED__);L1 Gate(verify-patch+door-triage,Plan!=Code);signoff/audit_direct local-coder->copilot(!=grok sticky)+4t+resume<=56k;audit_plan/arch_audit high;co-review fork+ProfileTelemetryItem.session_id(quorum fail-closed!=ambig/Plan);`[PREFLIGHT-COST-GUARD]`(4-AND Pass2+ heavy->signoff_diff,--force);CD[60..21600s]+ACCOUNT_FORBIDDEN 3s/4h+402 4h;Reasoning-First;dedup 900s;REFUSAL 1x/1800s;MCP ccba-peer(960s,3ch);rag:8005->[FALLBACK].
 - **RULE-4.21 [WT]**:Dirty main->worktree origin/<def>(rm pre-merge,`gh pr merge &&` del-br,REST PUT /merge,--enforce-tradeoff-card);CCBA_SKIP_GIT_PULL=1 sync_spoke;env -u DATABASE_URL pytest;<=2 sub,>=3 RO run_workflow.
 - **RULE-4.22 [Ablation]**:A/B via `run_workflow`+blinded `ccba-peer`(`audit_direct`,no_tools,0-reg);watch `TOKEN:` in sanitize_review_diff;exact Tradeoff Card labels.
-- **RULE-4.23 [AutoCtx]**:`_peer_prompt_context.py`(`CCBA_PEER_AUTO_CONTEXT=0`):24KB diff(excl `docs/index.html`/`*.min.*`/`*.map` via `is_excluded_peer_artifact_path`)/12KB anchors;<=40960B local;try/except `prepare_effective_prompt_file`.
+- **RULE-4.23 [AutoCtx]**:`_peer_prompt_context.py`(`CCBA_PEER_AUTO_CONTEXT=0`):24KB strict prod-first diff(summary<=min(B,2048,max(256,B//6)),`target_files` intra-tier+untracked[:32] prio,excl `docs/index.html`/`*.min.*`/`*.map` via `is_excluded_peer_artifact_path`)/12KB anchors;<=40960B local;try/except `prepare_effective_prompt_file`.
 
 ## Miền 5. Hạ Tầng
 - **RULE-5.1 [VIP]**:~/.gemini/antigravity/chrome_vip:9222;setDownloadBehavior /json/version.
@@ -58,7 +58,7 @@
 - **RULE-5.8 [Think]**:enable_thinking:False/floor;local-instruct|local-coder;G3/4 maxOutputTokens 256/2k/8k/16k/32k(!=minimal G4).
 - **RULE-5.9 [vLLM]**:~/.cache/vllm Inductor;--reasoning-parser&--tool-call-parser.
 - **RULE-5.11 [GH]**:gh view --json;PATCH gh api(!=pr edit);--body-file/jq;pull_request_template.md;sanitize_review_diff --check;CI->schedule.
-- **RULE-5.12 [Env]**:.venv/bin/python;wt PYTHONPATH=packages/ccba-harness/src;AGY HTTP_PROXY blocks :8005|:8045|:8090->stdio MCP;NO_PROXY=127.0.0.1,localhost.
+- **RULE-5.12 [Env]**:.venv/bin/python;wt PYTHONPATH=packages/ccba-harness/src;AGY HTTP_PROXY blocks :8005|:8045|:8090->stdio MCP;NO_PROXY=127.0.0.1,localhost;~/.grok/config.toml grok-4.7 ctx=256k.
 - **RULE-5.13 [OOXML]**:PYMUPDF_MESSAGE=fd:2+_get_fitz();.xlsx xl/media/*>2MiB;ParsedOOXMLPackage(secure XML+clone_root),OPC normpath,.rels,ZipInfo 1980.
 
 ## Miền 6. UCG

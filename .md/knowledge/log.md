@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-28] [synthesize] | Session Retrospective — Phân Tầng Chi Phí Peer Review & Chặn 3 Điểm Rò Cấu Trúc (`PR #1194` @ `d32f8434`, `PR #1196` @ `57316514`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
+- **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)
+- **Summary**: Đúc kết tri thức cuối phiên `fd9271d0` (`506+` steps, `153+` turns, `20.02M` tok, `~$25.39`, `ERROR=0`, `CLEARED=0`, `TOOL_EXCEPTION=0`): cập nhật gọn `RULE-4.20 [Peer]` (định tuyến `signoff_diff`/`audit_direct` `local-coder->copilot` gỡ `grok` sticky, hạ `audit_plan`/`arch_audit` `high`, cô lập `co-review` fork + quorum `ProfileTelemetryItem.session_id` fail-closed, và chốt chặn 4-AND `[PREFLIGHT-COST-GUARD]`), `RULE-4.23 [AutoCtx]` (kẹp header summary `<= 2048 B` + ưu tiên `target_files` trong `untracked[:32]` và nội bộ từng tầng `prod`/`non_prod` giữ PBT `strict prod-first`), và `RULE-5.12 [Env]` (`~/.grok/config.toml` `grok-4.7` `ctx=256k`) giữ `session_learnings.md <= 10.0 KB`; lưu biên bản chi tiết & kiểm toán phản biện `§20.3` (`14899c34`→`dc6a1f49`, `a5084dc0`, `25686f81`) vào `archive/session_learnings_history.md`; xác nhận `0` `SKILL.md` cần sửa (`already-covered` + ưu tiên chốt chặn tất định runtime) và vượt trọn bộ 4 Governance Gates + `verify-patch --preset skill`.
+
 ## [2026-12-28] [adr] | Triển Khai `feat/peer-cost-leak-guards` — Chặn 3 Điểm Rò Chi Phí Peer Review (`337` Tests & `8/8` CI PASS)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-28_peer_cost_leak_guards_grilling_resolution.md](decisions/2026-12-28_peer_cost_leak_guards_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
