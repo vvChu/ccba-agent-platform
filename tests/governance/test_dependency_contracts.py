@@ -367,7 +367,7 @@ def test_raw_bypass_violation_appends_fix_hints_from_seam_contracts() -> None:
     assert len(visitor.violations) == 1
     msg = visitor.violations[0].message
     assert (
-        "Platform-Aware KISS requires using 'ccba_pdf_prep:PDFProcessingPipeline' seam instead."
+        "Platform-Aware KISS requires using 'ccba_pdf_prep:PDFProcessingPipeline,extract_pdf_page_texts' seam instead."
         in msg
     )
     assert "Gợi ý thay thế: from ccba_pdf_prep import PDFProcessingPipeline" in msg

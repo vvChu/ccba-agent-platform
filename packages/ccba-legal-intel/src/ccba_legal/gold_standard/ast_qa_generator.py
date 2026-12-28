@@ -363,9 +363,9 @@ def generate_bundle_ast_and_qa(
         cid = str(c_item["clause_id"])
         adj_tables: set[str] = set()
         for m_tbl in _TABLE_REF_RE.finditer(raw_slice):
-            token = (m_tbl.group(1) or m_tbl.group(2) or m_tbl.group(3) or "").strip().lower()
-            resolved_tid = table_lookup.get(token) or table_lookup.get(
-                f"bang_{token.replace('.', '_')}"
+            tbl_ref = (m_tbl.group(1) or m_tbl.group(2) or m_tbl.group(3) or "").strip().lower()
+            resolved_tid = table_lookup.get(tbl_ref) or table_lookup.get(
+                f"bang_{tbl_ref.replace('.', '_')}"
             )
             if resolved_tid:
                 adj_tables.add(resolved_tid)

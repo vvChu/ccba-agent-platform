@@ -542,9 +542,9 @@ def test_legal_mcp_atomic_tools_symlink_rejection_and_no_bundle_path_leak(
         encoding="utf-8",
     )
 
-    outside_secret = tmp_path / "outside.md"
-    outside_secret.write_text("OUTSIDE_SECRET", encoding="utf-8")
-    (bundle / "templates" / "phu_luc_i" / "mau_99_symlink.md").symlink_to(outside_secret)
+    outside_target = tmp_path / "outside.md"
+    outside_target.write_text("OUTSIDE_PAYLOAD", encoding="utf-8")
+    (bundle / "templates" / "phu_luc_i" / "mau_99_symlink.md").symlink_to(outside_target)
 
     monkeypatch.setenv("CCBA_LEGAL_CORPUS_PATH", str(corpus))
     resps = _run_rpc(
@@ -616,13 +616,13 @@ def test_legal_mcp_atomic_tools_symlink_rejection_and_no_bundle_path_leak(
     # Symlink template escape MUST fail-closed with isError=True and zero absolute host path leak
     assert resps[4]["result"]["isError"] is True
     err_txt = resps[4]["result"]["content"][0]["text"]
-    assert "OUTSIDE_SECRET" not in err_txt
+    assert "OUTSIDE_PAYLOAD" not in err_txt
     assert str(tmp_path) not in err_txt
 
     # Symlink primary .md inside bundle MUST also fail-closed without leaking host path
     _KNOWLEDGE_ENGINE_CACHE.clear()
     (bundle / "nghi_dinh_217_2026_nd_cp.md").unlink()
-    (bundle / "nghi_dinh_217_2026_nd_cp.md").symlink_to(outside_secret)
+    (bundle / "nghi_dinh_217_2026_nd_cp.md").symlink_to(outside_target)
     sym_md_resp = _run_rpc(
         [
             {
@@ -637,7 +637,7 @@ def test_legal_mcp_atomic_tools_symlink_rejection_and_no_bundle_path_leak(
         ]
     )
     assert sym_md_resp[0]["result"]["isError"] is True
-    assert "OUTSIDE_SECRET" not in sym_md_resp[0]["result"]["content"][0]["text"]
+    assert "OUTSIDE_PAYLOAD" not in sym_md_resp[0]["result"]["content"][0]["text"]
     assert str(tmp_path) not in sym_md_resp[0]["result"]["content"][0]["text"]
 
     # Symlinked metadata.yaml must never be read during document_number discovery, and spaced paths are scrubbed
