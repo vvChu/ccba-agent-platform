@@ -63,7 +63,7 @@ def test_process_technical_standard_strategy_dummy_docx() -> None:
         md_file = bundle_dir / "tcvn_9999_2026.md"
         assert md_file.exists()
         md_text = md_file.read_text(encoding="utf-8")
-        assert "okf_version: '2.4'" in md_text or 'okf_version: "2.4"' in md_text
+        assert "okf_version: '2.5'" in md_text or 'okf_version: "2.5"' in md_text
         assert "## 1  QUY ĐỊNH CHUNG" in md_text
         assert "### 1.1  Phạm vi áp dụng" in md_text
         assert "formula-1" in md_text

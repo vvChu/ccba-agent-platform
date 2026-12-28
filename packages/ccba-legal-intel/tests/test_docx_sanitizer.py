@@ -379,3 +379,58 @@ def test_preserve_minimal_numeric_normative_table():
 
     root = etree.fromstring(xml_out.encode("utf-8"))
     assert len(root.xpath(".//w:tbl", namespaces=NAMESPACES)) == 1
+
+
+def test_v2_tvpl_bookmarks_fallback_cell_breaks_and_form_zone_guard(tmp_path):
+    """Verify OKF v2.5 sanitizer strips TVPL bookmarks before run merge, prunes non-empty Choice Fallback, converts cell w:br to \\n, and skips FORM_TEMPLATES tables."""
+    import pytest
+
+    from ccba_legal.converters._docx_zones import normalize_legacy_doc_to_docx
+
+    # 1. Stage 0 security guards: reject symlink and unknown magic header
+    bad_file = tmp_path / "bad.doc"
+    bad_file.write_bytes(b"ELF_NOT_A_WORD_DOC")
+    with pytest.raises(ValueError, match="magic header"):
+        normalize_legacy_doc_to_docx(bad_file)
+
+    sym_file = tmp_path / "sym.doc"
+    sym_file.symlink_to(bad_file)
+    with pytest.raises(ValueError, match="[Ss]ymlink"):
+        normalize_legacy_doc_to_docx(sym_file)
+
+    # 2. Stage 1A + 1B DOM hygiene & 5-Zone protection
+    mc_decl = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    body = (
+        f"<w:p {mc_decl}>"
+        '  <w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Điều </w:t></w:r>'
+        '  <w:bookmarkStart w:id="0" w:name="dieu_1"/>'
+        "  <w:r><w:rPr><w:b/></w:rPr><w:t>1. Phạm vi</w:t></w:r>"
+        '  <w:bookmarkEnd w:id="0"/>'
+        "  <mc:AlternateContent>"
+        "    <mc:Choice><w:r><w:t> CHOICE_ONLY</w:t></w:r></mc:Choice>"
+        "    <mc:Fallback><w:r><w:t> DUPLICATE_FALLBACK</w:t></w:r></mc:Fallback>"
+        "  </mc:AlternateContent>"
+        "</w:p>"
+        "<w:tbl>"
+        "  <w:tr>"
+        "    <w:tc><w:p><w:r><w:t>Dòng 1</w:t><w:br/><w:t>Dòng 2</w:t></w:r></w:p></w:tc>"
+        "    <w:tc><w:p><w:r><w:t>100 kN</w:t></w:r></w:p></w:tc>"
+        "  </w:tr>"
+        "</w:tbl>"
+        "<w:p><w:r><w:t>PHỤ LỤC I BIỂU MẪU HÀNH CHÍNH</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Mẫu số 01</w:t></w:r></w:p>"
+        "<w:tbl>"
+        '  <w:tblPr><w:tblBorders><w:top w:val="none"/><w:bottom w:val="none"/></w:tblBorders></w:tblPr>'
+        "  <w:tr><w:tc><w:p><w:r><w:t>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</w:t></w:r></w:p></w:tc></w:tr>"
+        "</w:tbl>"
+        "<w:p><w:r><w:t>FILE ĐƯỢC ĐÍNH KÈM THEO VĂN BẢN</w:t></w:r></w:p>"
+    )
+    sanitizer = DocxCanonicalSanitizer()
+    xml_out = get_sanitized_xml(sanitizer, make_docx_bytes(body))
+    assert "DUPLICATE_FALLBACK" not in xml_out
+    assert "FILE ĐƯỢC ĐÍNH KÈM THEO VĂN BẢN" not in xml_out
+    assert "Điều 1. Phạm vi" in xml_out
+    assert "Dòng 1\nDòng 2" in xml_out
+    root = etree.fromstring(xml_out.encode("utf-8"))
+    # Both data table and FORM_TEMPLATES Quốc hiệu table are preserved (FORM_TEMPLATES not unwrapped)
+    assert len(root.xpath(".//w:tbl", namespaces=NAMESPACES)) == 2

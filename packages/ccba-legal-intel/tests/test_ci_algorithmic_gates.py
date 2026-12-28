@@ -30,16 +30,19 @@ from ccba_legal.constants import (
     QA_BENCHMARK_SCHEMA_VERSION,
     STANDARD_COMPARTMENTS,
     TABLES_CATALOG_SCHEMA_VERSION,
+    TEMPLATES_CATALOG_SCHEMA_VERSION,
+    VALID_PDF_ORIGINS,
 )
 from ccba_legal.packager import package_bundle_v2
 
 
 def test_constants_ssot():
     """Verify central SSoT constants are properly defined."""
-    assert CURRENT_OKF_VERSION == "2.4"
-    assert "v2.4" in CURRENT_OKF_SPEC
-    assert CURRENT_CONVERTER_VERSION == "0.4.0"
+    assert CURRENT_OKF_VERSION == "2.5"
+    assert "v2.5" in CURRENT_OKF_SPEC
+    assert CURRENT_CONVERTER_VERSION == "0.5.0"
     assert CURRENT_OKF_SCHEMA_URI.startswith("https://schemas.ccba.vn/okf/")
+    assert len(VALID_PDF_ORIGINS) == 4
 
 
 def test_table_matrix_regularity_logic(tmp_path: Path):
@@ -145,10 +148,10 @@ def test_provenance_attestation_logic():
     """Test Provenance stamp validation against SSoT constants."""
     metadata: dict[str, Any] = {
         "id": "test_bundle",
-        "okf_spec": "v2.4 Universal",
-        "converter_version": "0.4.0",
+        "okf_spec": "v2.5 Universal",
+        "converter_version": "0.5.0",
         "extracted_at": "2026-09-04T13:30:00Z",
-        "schema_uri": "https://schemas.ccba.vn/okf/v2.4/schema.json",
+        "schema_uri": "https://schemas.ccba.vn/okf/v2.5/schema.json",
     }
     assert metadata.get("okf_spec") == CURRENT_OKF_SPEC
     assert metadata.get("converter_version") == CURRENT_CONVERTER_VERSION
@@ -230,28 +233,41 @@ def test_patch_manifest_versioning():
 
 def test_subsystem_schema_versions():
     """Verify auxiliary data component schema versions and structure."""
-    assert TABLES_CATALOG_SCHEMA_VERSION == "2.4"
-    assert FIGURES_CATALOG_SCHEMA_VERSION == "2.4"
-    assert AST_CLAUSES_SCHEMA_VERSION == "2.4"
-    assert QA_BENCHMARK_SCHEMA_VERSION == "2.4"
+    assert TABLES_CATALOG_SCHEMA_VERSION == "2.5"
+    assert TEMPLATES_CATALOG_SCHEMA_VERSION == "2.5"
+    assert FIGURES_CATALOG_SCHEMA_VERSION == "2.5"
+    assert AST_CLAUSES_SCHEMA_VERSION == "2.5"
+    assert QA_BENCHMARK_SCHEMA_VERSION == "2.5"
 
-    # Verify canonical tables_catalog schema shape
+    # Verify canonical OKF v2.5 tables_catalog schema shape
     sample_table_catalog = {
         "schema_version": TABLES_CATALOG_SCHEMA_VERSION,
         "okf_spec": CURRENT_OKF_SPEC,
+        "doc_id": "nghi_dinh_217_2026_nd_cp",
         "total_tables": 1,
         "tables": [
             {
                 "table_id": "bang_01",
-                "table_number": "1",
-                "title": "Bảng 1 - Phân cấp công trình",
+                "file_stem": "bang_01",
+                "table_number": "01",
+                "part_id": None,
                 "archetype": "FLAT_MATRIX",
-                "csv_file": "tables/csv/bang_01.csv",
-                "json_file": "tables/json/bang_01.json",
+                "title": "Bảng 1 - Phân cấp công trình",
+                "title_source": "caption",
+                "rows_count": 5,
+                "columns_count": 3,
+                "headers": ["STT", "Loại công trình", "Cấp"],
+                "csv_path": "tables/csv/bang_01.csv",
+                "json_path": "tables/json/bang_01.json",
+                "footnotes_count": 0,
+                "footnotes": [],
+                "pdf_page_start": 10,
+                "pdf_page_end": 11,
+                "referenced_by_clauses": ["dieu-3"],
             }
         ],
     }
-    assert sample_table_catalog["schema_version"] == "2.4"
+    assert sample_table_catalog["schema_version"] == "2.5"
     assert sample_table_catalog["okf_spec"] == CURRENT_OKF_SPEC
     assert len(sample_table_catalog["tables"]) == 1
 
@@ -272,7 +288,7 @@ def test_subsystem_schema_versions():
             }
         ],
     }
-    assert sample_figures_catalog["schema_version"] == "2.4"
+    assert sample_figures_catalog["schema_version"] == "2.5"
     assert len(sample_figures_catalog["figures"]) == 1
 
 

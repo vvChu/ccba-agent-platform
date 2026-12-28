@@ -154,7 +154,7 @@ def test_cli_sync_subcommand(mock_knowledge_corpus: Path, tmp_path: Path) -> Non
         str(mock_knowledge_corpus),
     ]
 
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    res = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
     assert res.returncode == 0, f"CLI stderr: {res.stderr}"
     assert "AUTOMATED LEGAL KNOWLEDGE SYNC" in res.stdout
     assert "1-Click Legal Sync Completed Successfully!" in res.stdout
