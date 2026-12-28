@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-28] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q2`) & `APPROVE_PLAN` — Nâng Cấp Bộ Skills Pháp Lý & Seam Docs Lên OKF v2.5 (`LEGAL_ADR_0046`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `ccba-peer` `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-28_okf_v25_legal_skills_grilling_resolution.md](decisions/2026-12-28_okf_v25_legal_skills_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q2` và vượt Pre-Impl Peer Plan Audit 2 Pass (`6c3b6e5c` `grok-4.7-build` `3B/1A` $\to$ `634dbe43` `signoff_diff` `APPROVE_PLAN` Risk `2` `0` blk) cho đợt nâng cấp 4 skills pháp lý, `packages/ccba-legal-intel/AGENTS.md`, `CONTEXT.md`, `docs/rules/knowledge_research_protocol.md`, 7 tệp vệ tinh active và Catalog lên chuẩn OKF v2.5 Universal (Giao thức Truy Xuất Kép 3 bước qua 8 MCP tools `ccba-legal-rag`); giữ nguyên bản shim `resources/legal_registry.yaml` bảo vệ `VvC_Notes` & CI cô lập, cách ly ký hiệu `LEGAL_ADR_0046` khỏi `HUB-ADR 0046`.
+
 ## [2026-12-28] [synthesize] | Session Retrospective — Phân Tầng Chi Phí Peer Review & Chặn 3 Điểm Rò Cấu Trúc (`PR #1194` @ `d32f8434`, `PR #1196` @ `57316514`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-session-retrospective`)
 - **Affected Files**: [session_learnings.md](session_learnings.md), [archive/session_learnings_history.md](archive/session_learnings_history.md), [log.md](log.md)

@@ -1,6 +1,6 @@
 ---
 name: ccba-legal-ingest
-description: Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.4 và kiểm định 15-Gate CI. Không dùng để tư vấn tình huống hoặc tra cứu điều khoản lẻ.
+description: Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.5 và kiểm định 15-Gate CI. Không dùng để tư vấn tình huống hoặc tra cứu điều khoản lẻ.
 bundle: _consulting
 scope: universal
 posture: skill-bound
@@ -13,7 +13,7 @@ tier: kernel
 command: /ccba-legal-ingest
 layer: _consulting
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: "CCBA Hub"
 gpi:
   s: 4.0
@@ -54,17 +54,17 @@ conforms_to:
 
 # Skill: CCBA Legal Ingest Workflow (`ccba-legal-ingest`)
 
-Quy trình tự động hóa thu thập, chuyển đổi sang tiêu chuẩn **OKF v2.4 Universal Agent-Centric (ADR 0034 - ADR 0042)**, hợp nhất VBHN và kiểm định qua **15 Cổng Master CI Gate** không dung thứ cho bất kỳ Luật, Nghị định, Thông tư, QCVN hoặc TCVN mới.
+Quy trình tự động hóa thu thập, chuyển đổi sang tiêu chuẩn **OKF v2.5 Universal Clean-Slate (`LEGAL_ADR_0046`)**, hợp nhất VBHN và kiểm định qua **15 Cổng Master CI Gate** cho Luật, Nghị định, Thông tư, QCVN hoặc TCVN mới.
 
 ---
 
-## 🏛️ Quy Trình Chuẩn Hóa Văn Bản Mới (Universal OKF v2.4 Pipeline)
+## 🏛️ Quy Trình Chuẩn Hóa Văn Bản Mới (Universal OKF v2.5 Pipeline)
 
 Bất kỳ khi nào tiếp nhận một văn bản mới, Agent thực hiện theo quy trình chuẩn:
 
 ```
-[Bước 0: Thu thập & Xác thực] ──► [Bước 1: OKF v2.4 Convert] ──► [Bước 1.5: Đối Soát Ground Truth] ──► [Bước 2: VBHN Consolidation] ──► [Bước 3: Scoped Master CI]
- (ccba-platform ingest-legal)     (Zero-LLM Verbatim AST)         (Zero-Prune Invariant)             (Nếu có văn bản sửa đổi)          (validate --bundle <slug>)
+[Bước 0: Thu thập & 4-Tier PDF] ──► [Bước 1: OKF v2.5 5-Zone] ──► [Bước 1.5: Đối Soát Ground Truth] ──► [Bước 2: VBHN] ──► [Bước 3: 15-Gate CI]
+ (ccba-platform ingest-legal)       (DocxCanonicalSanitizer v2)    (Zero-Prune Invariant)               (Nếu sửa đổi)      (validate --bundle)
 ```
 
 ---
@@ -87,22 +87,24 @@ Bất kỳ khi nào tiếp nhận một văn bản mới, Agent thực hiện th
   python -m ccba_legal fetch "<tvpl_url>" -o "legal_docs/<category>/<doc_slug>/sources"
   ```
 * **Kiểm Chứng URL Kế Thừa (`legal_registry.yaml`):** Trước khi chạy `fetch` hoặc `ingest-legal` từ `tvpl_url` kế thừa trong `legal_registry.yaml`, **BẮT BUỘC** đối chiếu tiêu đề và số hiệu văn bản thực tế tại trang đích; nếu ID TVPL cũ trỏ nhầm sang văn bản khác, dừng ngay và tra lại URL chuẩn trước khi tải.
-* **Barrier & Dual-PDF Rule:** Nếu bị chặn cào tự động -> DỪNG và xin `.docx` + `.pdf` chính quy (cấm LLM viết Markdown). Với PDF scan mờ/TCVN3 cũ -> giữ `<slug>_raw_scan.pdf`, xuất Vector PDF qua `ccba_ooxml.convert_to_pdf` và gắn `pdf_origin: docx_vector_rendered` (chi tiết 4 kịch bản tại `references/ingest_scenarios_and_15_gates.md`).
-* **Timeout Tệp Lớn & Kiểm Tra Tải Muộn:** `tier_downloader` mặc định chờ `60s` (tự gia hạn tối đa `300s` khi `.crdownload` đang tăng dung lượng; cấu hình qua `CCBA_LEGAL_DOWNLOAD_TIMEOUT` và `CCBA_LEGAL_DOWNLOAD_MAX_TIMEOUT`) và `SpokeHydrator` mặc định `rclone --timeout 120s` (`CCBA_HYDRATOR_RCLONE_TIMEOUT`). Nếu PDF dung lượng lớn hoàn tất muộn sau khi lệnh báo timeout, kiểm tra `~/Downloads/<tvpl_id>.*` để thu hồi trực tiếp vào `sources/` thay vì tải lại.
-* **Tiêu chí hoàn thành:** Thu thập đầy đủ tệp DOCX gốc và PDF công báo số hóa vào thư mục `sources/` kèm mã băm SHA-256 xác thực.
+* **Tầng 0 `.doc` Format Gate & 4 Hạng `pdf_origin` (Gate 0 / Sub-Gate 5.5 — `provenance.py`):**
+  - **Tệp `.doc` cổ điển:** Kiểm tra magic-bytes, từ chối symlink, lưu `sources/<slug>_raw.doc`, chuyển `.docx` qua `ccba_ooxml:run_soffice` (profile cô lập, tắt macro); chặn fail-closed font phi Unicode (`.Vn*`, `VNI-*`).
+  - **4 hạng `pdf_origin`:** `born_digital_signed_pdf` (PKCS#7 `/ByteRange`) & `born_digital_vector_pdf` chạy `independent_3way_referee` (`text_parity_rate >= 70.0%`); `docx_vector_rendered` (kèm `<slug>_raw_scan.pdf`) chạy `dual_pdf_render_anchor` (`>= 70.0%`); `gazette_scan_pdf` chạy `sha256_scan_only` (`text_parity_rate: null`, tọa độ trang `null` — cấm chấm khống `100%`).
+* **Timeout Tệp Lớn & Kiểm Tra Tải Muộn:** `tier_downloader` chờ `60s`–`300s` (`CCBA_LEGAL_DOWNLOAD_TIMEOUT`), `SpokeHydrator` chờ `120s`. Nếu PDF hoàn tất muộn sau timeout, kiểm tra `~/Downloads/<tvpl_id>.*` để thu hồi vào `sources/`.
+* **Tiêu chí hoàn thành:** Thu thập đủ tệp gốc vào `sources/` kèm SHA-256 và phân loại đúng 1 trong 4 hạng `pdf_origin`.
 
 ---
 
-### Bước 1: Chuyển Đổi Sang OKF v2.4 Bundle (`DocxCanonicalSanitizer` — ADR 0037, 0042, 0044)
+### Bước 1: Chuyển Đổi Sang OKF v2.5 Bundle (`DocxCanonicalSanitizer v2.0` — `LEGAL_ADR_0046`)
 
 ```powershell
 python -m ccba_legal convert --docx-path "legal_docs/<category>/<doc_slug>/sources/<doc_slug>.docx" --target-bundle-dir "legal_docs/<category>/<doc_slug>" [--archetype VBPL_ADMIN]
 ```
 
-* **Pha 1 (`DocxCanonicalSanitizer`):** Gọt `w:rsid*`/`<w:proofErr>`, gộp run NFC, unwrap Borderless Layout Tables.
-* **Pha 2 (Verbatim AST):** Trích xuất Markdown $1:1$ từ DOCX (cấm LLM rewrite), tách 4 ngăn kéo `tables/`, `figures/`, `annexes/`, `templates/`, giữ gốc ở `sources/`, sinh `clauses.json` và `qa_benchmark.json`.
-* **Pha 3 (Smart Fallbacks):** Uncaptioned table tagging, Single-Annex `"1"`, Multi-Part `part_id`, KaTeX multiline `\qquad (X)`. Dùng `--archetype VBPL_ADMIN` để ép rõ profile hành chính nếu xử lý văn bản ngoại lệ có nhiều mục thập phân (Thông tư ngắn sửa đổi QCVN/TCVN mặc định được scanner nhận diện tự động).
-* **Tiêu chí hoàn thành:** Tạo thành công bundle OKF v2.4 xác định nguyên văn 100% kèm đầy đủ các ngăn kéo và cây AST `clauses.json`.
+* **Pha 1 (`DocxCanonicalSanitizer v2.0` — 5-Zone In-Memory):** Gỡ banner/hyperlink TVPL, xóa bookmark ngoài complex field trước khi gộp run NFC, cắt `<mc:Fallback>` trùng lặp, đổi `<w:br/>` ô bảng thành `\n` (bảo vệ `w:object`, `m:oMath`, `w:drawing`, `w:instrText`, `w:fldChar`), và phân vùng `<w:body>` thành **5-Zone** (`ADMIN_HEADER`, `NORMATIVE_BODY`, `ADMIN_SIGNATURE`, `TECHNICAL_ANNEX`, `FORM_TEMPLATES`).
+* **Pha 2 (Verbatim AST & Catalog v2.5):** Trích xuất Markdown từ DOCX (cấm LLM rewrite), sinh `tables/tables_catalog.json` lược đồ `dict` v2.5 (đọc trực tiếp `<w:tc>` chống nhân ba chữ — **Sub-Gate 13.5**), `templates/templates_catalog.json` với tên tệp ASCII `^[a-z0-9_]+\.md$` (bỏ hộp Quốc hiệu NĐ 30/2020 — **Sub-Gate 8.4**), `clauses.json` 1-hop (`breadcrumb`, `pdf_page_start/end`, `adjacency`) và `index.md` ($\le 120$ dòng).
+* **Pha 3 (Smart Fallbacks):** Uncaptioned table tagging, Single-Annex `"1"`, Multi-Part `part_id`, KaTeX multiline `\qquad (X)`, `--archetype VBPL_ADMIN` cho văn bản ngoại lệ.
+* **Tiêu chí hoàn thành:** Tạo thành công bundle OKF v2.5 trích xuất AST Zero-LLM từ DOCX đạt **Gate 11 DOCX-to-Markdown Verbatim Parity `>= 98.0%`** kèm đầy đủ ngăn kéo và `clauses.json`.
 
 ---
 
@@ -137,7 +139,7 @@ python -m ccba_legal consolidate --manifest "legal_docs/<category>/<doc_slug>/pa
    python scripts/hydrate_sources_from_vault.py --push --bundle <slug>
    ```
    Tuyệt đối **CẤM** chạy `--push` toàn cục không kèm `--bundle` để tránh đồng bộ nhầm hàng loạt nguồn chưa kiểm chứng.
-4. **Ngưỡng đạt:** `0 Errors, 0 Warnings, 100% Visual Parity, Gate 11 >= 98.0%, 100% PDF SHA-256 Match` (chi tiết Bảng 15 Cổng tại `references/ingest_scenarios_and_15_gates.md`).
+4. **Ngưỡng đạt:** `0 Errors, 0 Warnings, Gate 9 Markdown Visual Parity (0 lỗi trình bày), Gate 11 DOCX-to-Markdown Verbatim Parity >= 98.0%, Gate 0 / Sub-Gate 5.5 Quad-SHA256 & 4-Tier pdf_origin Parity` (chi tiết tại `references/ingest_scenarios_and_15_gates.md`).
 * **Tiêu chí hoàn thành:** Đăng ký sổ bộ thành công và toàn bộ 15 Cổng Master Spoke CI Validator đạt trạng thái PASSED (0 Errors, 0 Warnings).
 
 ## 5. Rào Chắn Điểm Liệt & Cập Nhật Hiệu Lực Văn Bản (Hard Floor Invariant)
@@ -148,4 +150,4 @@ python -m ccba_legal consolidate --manifest "legal_docs/<category>/<doc_slug>/pa
 
 | Tệp Tham Chiếu | Ngữ Cảnh Triệu Hồi & Mục Đích Sử Dụng |
 | :--- | :--- |
-| `references/ingest_scenarios_and_15_gates.md` | Chi tiết 4 kịch bản thu thập nguồn (`TVPLSessionMutex`, Dual-PDF ADR 0049), Pha 3 Fallbacks, ma trận Ground Truth Bước 1.5 và bảng đặc tả 15 Cổng Master CI Gates |
+| `references/ingest_scenarios_and_15_gates.md` | Chi tiết 4 kịch bản thu thập nguồn, Tầng 0 `run_soffice`, bảng 4 hạng `pdf_origin`, Sub-Gate `5.5`/`8.4`/`13.5` và bảng đặc tả 15 Cổng Master CI Gates OKF v2.5 |

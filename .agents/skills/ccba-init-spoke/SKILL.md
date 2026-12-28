@@ -85,7 +85,7 @@ python scripts/ccba_platform_cli.py init-spoke \
    ```bash
    python scripts/ccba_platform_cli.py init-spoke --archetype specialized_extension --sub-type personal_sandbox --type "Phần mềm" --mode software
    ```
-3. **`knowledge_corpus`** (Kho tri thức pháp điển quốc gia OKF v2.4 Universal):
+3. **`knowledge_corpus`** (Kho tri thức pháp điển quốc gia OKF v2.5 Universal):
    ```bash
    python scripts/ccba_platform_cli.py init-spoke --archetype knowledge_corpus --type "Pháp điển" --mode software
    ```

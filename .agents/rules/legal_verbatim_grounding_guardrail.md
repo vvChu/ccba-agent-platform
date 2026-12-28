@@ -25,7 +25,7 @@ Khi thực hiện nhiệm vụ liên quan đến một văn bản pháp lý mà 
    - Nguồn dữ liệu: Thư Viện Pháp Luật (`thuvienphapluat.vn`), Cổng TTĐT Chính phủ (`vanban.chinhphu.vn`), hoặc Cổng TTĐT Bộ Xây dựng (`moc.gov.vn`).
    - Tải về tệp DOCX hoặc PDF số chính thức và lưu vào `.md/extracted_docs/`.
 2. **Bước 2 — Trích xuất nguyên văn có kiểm chứng:**  
-   Sử dụng công cụ bóc tách (`fitz`, `pdfplumber`, `easyocr`, OCR hoặc Multimodal Vision) để chuyển toàn văn sang Markdown chuẩn OKF v2.4 trước khi đưa vào codebase hay cấu hình RAG.
+   Sử dụng pipeline chuyển đổi Zero-LLM tất định (`DocxCanonicalSanitizer v2.0` qua `python -m ccba_legal convert`) để chuyển toàn văn sang gói chuẩn **OKF v2.5 Universal** trước khi đưa vào codebase hay cấu hình RAG.
 3. **Bước 3 — Thủ tục Dừng khẩn cấp khi thiếu nguồn (Hard Stop on Missing Source):**  
    Nếu hệ thống không thể tự tải văn bản (không có mạng, tài liệu mật, hoặc nguồn không khả dụng), Agent **BẮT BUỘC PHẢI DỪNG LẠI VÀ BÁO CÁO NGƯỜI DÙNG**:
    - Nêu rõ tên và số hiệu văn bản còn thiếu.

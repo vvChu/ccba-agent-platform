@@ -158,7 +158,7 @@ python "$env:CCBA_HUB_PATH\scripts\sync_spoke.py" --spoke . --list-backups
 python "$env:CCBA_HUB_PATH\scripts\sync_spoke.py" --spoke . --rollback
 ```
 
-### ⚖️ Chế độ 6: Đồng Bộ Tri Thức Pháp Lý Chuẩn OKF v2.4 (Two-Tier Legal Sync — ADR 0050)
+### ⚖️ Chế độ 6: Đồng Bộ Tri Thức Pháp Lý Chuẩn OKF v2.5 (Two-Tier Legal Sync — ADR 0050)
 - **💡 Mặc định Zero-Bloat (Reference-Only):** Mặc định Spoke không bị phình to dữ liệu (không copy các gói tệp văn bản lớn). Spoke tra cứu pháp điển trực tiếp từ Hub hoặc gọi RAG qua `ccba-ai` trên LiteLLM Spark.
 - **📦 Kéo gói pháp lý vật lý (`--pull-assets`):** Dành riêng cho các Spoke chuyên trách pháp điển cần dữ liệu tĩnh ngoại tuyến:
   ```bash
@@ -204,7 +204,7 @@ python "$env:CCBA_HUB_PATH\scripts\sync_spoke.py" --spoke . --rollback
 | `--verify` | | Chạy kiểm tra tự động hậu đồng bộ: `LinkAuditor` (`.agents/AGENTS.md`, `.md/INDEX.md`), `scripts/_guardrails/check_spoke_cleanliness.py`, `scripts/_guardrails/check_hub_import_depth.py`, và `pytest`. |
 | `--verify-timeout` | `SECONDS` | Giới hạn thời gian (giây, áp dụng cho **từng lệnh**) của `--verify` trên `scripts/sync_spoke.py` (ưu tiên cao hơn `CCBA_VERIFY_TIMEOUT`, mặc định `180`s). |
 | `--rollback` | `--undo` | Khôi phục thư mục `.agents/` từ snapshot sao lưu gần nhất. |
-| `--pull-assets` | | Kéo bản sao vật lý các gói tri thức pháp lý OKF v2.4 về Spoke (mặc định: `False`). |
+| `--pull-assets` | | Kéo bản sao vật lý các gói tri thức pháp lý OKF v2.5 về Spoke (mặc định: `False`). |
 | `--allow-stale-catalog` | | Cho phép thực thi `--apply` ngay cả khi `catalog.yaml` chưa được biên dịch lại (Emergency Override). |
 | `CCBA_SKIP_GIT_PULL` | Env var (`=1`) | Bỏ qua bước tự động gọi `git pull` trên repo Hub khi thực thi đồng bộ (chỉ nhận đúng giá trị `"1"`; gán khác `"1"` như `"true"` vẫn sẽ kích hoạt pull). |
 | `CCBA_VERIFY_TIMEOUT` | Env var (`SECONDS`) | Timeout mặc định (giây) cho `--verify`; giá trị rỗng/khoảng trắng hoặc không hợp lệ sẽ fail-closed — gỡ override bằng `unset CCBA_VERIFY_TIMEOUT`. |

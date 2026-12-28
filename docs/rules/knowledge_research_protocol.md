@@ -10,7 +10,7 @@
 
 Mọi tri thức và văn bản thu thập từ Internet (văn bản quy phạm pháp luật, tiêu chuẩn kỹ thuật xây dựng, tài liệu thẩm định) bắt buộc tuân thủ **3 nguyên tắc bất biến của `HUB-ADR-0059`** (*Strict Verbatim Invariant*, *Mandatory Acquisition-First Policy*, và *Cryptographic Provenance Stamping*):
 
-- **Quy chuẩn Gói Pháp lý OKF v2.4 & Trích dẫn Điều khoản:** Xem quy định chi tiết về `source_assets` trong `metadata.yaml`, đối soát `clauses.json` và hàm kiểm định `ccba_legal.grounding.verify_legal_grounding()` tại `.agents/rules/legal_verbatim_grounding_guardrail.md`.
+- **Quy chuẩn Gói Pháp lý OKF v2.5 & Trích dẫn Điều khoản:** Xem quy định chi tiết về `source_assets` trong `metadata.yaml`, đối soát `clauses.json` và hàm kiểm định `ccba_legal.grounding.verify_legal_grounding()` tại `.agents/rules/legal_verbatim_grounding_guardrail.md`.
 - **Phạm vi của Giao thức này:** Quy định lược đồ siêu dữ liệu xuất xứ tệp thu thập trực tuyến (`.meta.yaml` / `provenance_registry.yaml`) và thứ tự định tuyến công cụ thu thập 3 tầng (`HTTP SDK -> CDP 9222 -> Hard Stop`).
 
 ---
@@ -20,7 +20,7 @@ Mọi tri thức và văn bản thu thập từ Internet (văn bản quy phạm 
 Mọi tệp tài liệu thu thập từ Internet phải được ghi nhận siêu dữ liệu xuất xứ (Provenance Metadata) vào tệp sidecar `.meta.yaml` hoặc registry tập trung (`.md/extracted_docs/provenance_registry.yaml`):
 
 ```yaml
-# Provenance Metadata YAML Specification (OKF v2.4 / ADR-0059)
+# Provenance Metadata YAML Specification (OKF v2.5 / ADR-0059)
 source_url: "https://thuvienphapluat.vn/van-ban/Xay-dung-Do-thi/Nghi-dinh-217-2026-ND-CP-quan-ly-hoat-dong-dau-tu-xay-dung-654321.aspx"
 retrieved_at: "2026-09-22T03:30:00Z"
 sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
