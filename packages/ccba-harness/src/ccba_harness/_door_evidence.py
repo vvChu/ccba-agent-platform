@@ -651,3 +651,143 @@ def resolve_git_base_ref(root_dir: Path, base_ref: str | None = None) -> str | N
         if _is_valid_git_commit_ref(root_dir, cand):
             return cand
     return None
+
+
+def _clean_telemetry_sid(raw: Any) -> str | None:
+    """Normalize a telemetry session_id, rejecting empty, 'none', and 'unknown'."""
+    sid = str(raw or "").strip()
+    return sid if sid and sid.lower() not in {"none", "unknown"} else None
+
+
+def extract_verdict_indexable_sids(
+    verdict: Any, *, required_co_profiles: frozenset[str] | None = None
+) -> list[str]:
+    """Extract distinct valid session IDs from single or quorum-valid combined telemetry."""
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
+
+    tel = getattr(verdict, "telemetry", None)
+    if isinstance(tel, PeerVerdictTelemetry):
+        sid = _clean_telemetry_sid(tel.session_id)
+        return [sid] if sid else []
+    if not isinstance(tel, CombinedTelemetry):
+        return []
+    bd = tel.profile_breakdown or {}
+    if required_co_profiles is not None:
+        if not required_co_profiles.issubset(bd.keys()):
+            return []
+        if not all(bool((bd[p].model or "").strip()) for p in bd):
+            return []
+        raw_present = [
+            s for k in bd if (s := _clean_telemetry_sid(getattr(bd[k], "session_id", None)))
+        ]
+        if not raw_present:
+            return []
+        req_sids = [
+            _clean_telemetry_sid(getattr(bd[p], "session_id", None)) for p in required_co_profiles
+        ]
+        if any(s is None for s in req_sids) or len(raw_present) != len(set(raw_present)):
+            return []
+    ordered_keys = sorted(bd.keys(), key=lambda k: (0 if k == "code_review" else 1, k))
+    out: list[str] = []
+    for key in ordered_keys:
+        sid = _clean_telemetry_sid(getattr(bd[key], "session_id", None))
+        if sid and sid not in out:
+            out.append(sid)
+    return out
+
+
+def _collect_combined_raw_sids(
+    verdict: Any, required_co_profiles: frozenset[str]
+) -> tuple[bool, list[str], bool]:
+    """Inspect CombinedTelemetry breakdown returning (has_quorum, raw_present_sids, all_req_distinct)."""
+    bd = getattr(verdict.telemetry, "profile_breakdown", None) or {}
+    has_quorum = required_co_profiles.issubset(bd.keys()) and all(
+        bool((bd[p].model or "").strip()) for p in bd
+    )
+    ordered = sorted(bd.keys(), key=lambda k: (0 if k == "code_review" else 1, k))
+    raw_present = [
+        s for k in ordered if (s := _clean_telemetry_sid(getattr(bd[k], "session_id", None)))
+    ]
+    req_ok = (
+        has_quorum
+        and all(
+            _clean_telemetry_sid(getattr(bd[p], "session_id", None)) for p in required_co_profiles
+        )
+        and len(raw_present) == len(set(raw_present))
+    )
+    return has_quorum, raw_present, req_ok
+
+
+def index_verdicts_by_sid(
+    peer_exchange_dir: Path,
+    prompts: dict[str, Any],
+    scan_prefixes: tuple[str, ...],
+    required_co_profiles: frozenset[str],
+) -> tuple[list[tuple[Path, Any]], dict[str, tuple[Any, Any]], set[str]]:
+    """Index parsed verdicts and unique valid session IDs (fail-closed on collisions)."""
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry, parse_verdict_from_md
+
+    parsed: list[tuple[Path, Any]] = []
+    by_sid: dict[str, tuple[Any, Any]] = {}
+    seen_sids: set[str] = set()
+    ambiguous_sids: set[str] = set()
+    for md_path in sorted(peer_exchange_dir.glob("*.md"), key=lambda p: (p.stem, p.name)):
+        if not md_path.name.startswith(scan_prefixes):
+            continue
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if (verdict := parse_verdict_from_md(text)) is None:
+            continue
+        parsed.append((md_path, verdict))
+        env = prompts.get(verdict.request_id)
+        if isinstance(verdict.telemetry, PeerVerdictTelemetry):
+            sids = extract_verdict_indexable_sids(verdict)
+        elif isinstance(verdict.telemetry, CombinedTelemetry):
+            _, raw_present, req_ok = _collect_combined_raw_sids(verdict, required_co_profiles)
+            if raw_present and not req_ok:
+                for bad_sid in raw_present:
+                    seen_sids.add(bad_sid)
+                    ambiguous_sids.add(bad_sid)
+                    by_sid.pop(bad_sid, None)
+                continue
+            sids = raw_present if req_ok else []
+        else:
+            sids = []
+        for sid in sids:
+            if sid in seen_sids:
+                ambiguous_sids.add(sid)
+                by_sid.pop(sid, None)
+            else:
+                seen_sids.add(sid)
+                if env is not None:
+                    by_sid[sid] = (verdict, env)
+    return parsed, by_sid, ambiguous_sids
+
+
+def extract_valid_post_impl_sid(
+    verdict: Any,
+    *,
+    is_forked: bool,
+    required_co_profiles: frozenset[str],
+    ambiguous_sids: set[str] | None = None,
+) -> str | None:
+    """Validate telemetry session proof for a Post-Impl verdict (fail-closed on collisions)."""
+    from ._peer_models import CombinedTelemetry, PeerVerdictTelemetry  # noqa: PLC0415
+
+    ambig = ambiguous_sids or set()
+    tel = getattr(verdict, "telemetry", None)
+    if isinstance(tel, PeerVerdictTelemetry):
+        sid = _clean_telemetry_sid(tel.session_id)
+        return sid if (sid and sid not in ambig) else None
+    if isinstance(tel, CombinedTelemetry):
+        has_quorum, raw_present, req_ok = _collect_combined_raw_sids(verdict, required_co_profiles)
+        if not has_quorum:
+            return None
+        if not raw_present:
+            return "co-review:code_review+arch_audit" if not is_forked else None
+        if not req_ok or any(s in ambig for s in raw_present):
+            return None
+        return raw_present[0]
+    return None

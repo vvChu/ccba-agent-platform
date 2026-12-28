@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-28] [adr] | Triển Khai `feat/peer-cost-leak-guards` — Chặn 3 Điểm Rò Chi Phí Peer Review (`337` Tests & `8/8` CI PASS)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-28_peer_cost_leak_guards_grilling_resolution.md](decisions/2026-12-28_peer_cost_leak_guards_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3`, vượt Pre-Impl Peer Plan Audit 2 Pass (`14899c34` $\to$ `dc6a1f49` `FINAL_ACCEPT` `0` blk) và triển khai trên worktree `feat/peer-cost-leak-guards` (`ADR-0061` receipt `4f877081`): cô lập `fork_session=True` cho worker `peer-co-review` + mở lineage `signoff_diff` `$0` qua `ProfileTelemetryItem.session_id` (fail-closed khi thiếu/trùng `sid`), kẹp trần `2 KB` `[AUTO-INJECTED DIFF SUMMARY]` + ưu tiên `target_files` khôi phục `24,558 B` inline diff trên nhánh `1,424` tệp `ccba-legal-knowledge` giữ PBT `strict prod-first`, và bật `[PREFLIGHT-COST-GUARD]` trong `_peer_dedup.py` (`337/337` tests & `verify-patch --preset ci` `8/8` PASS).
+
 ## [2026-12-27] [adr] | Triển Khai `feat/peer-cost-tiering-profiles` — Phân Tầng Chi Phí Peer Review & Thẩm Định Biến Thể Grok (`Post-Impl 0 blk`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A)
 - **Affected Files**: [decisions/2026-12-27_peer_review_cost_tiering_and_grok_variants_grilling_resolution.md](decisions/2026-12-27_peer_review_cost_tiering_and_grok_variants_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

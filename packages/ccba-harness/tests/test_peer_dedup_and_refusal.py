@@ -698,3 +698,96 @@ def test_warn_future_envelope_timestamp_python310_z_and_threshold(
         is False
     )
     assert capsys.readouterr().err == ""
+
+
+def test_preflight_cost_guard_blocks_pass2_heavy_profile_leak_without_false_positives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pass-2 §20.3 follow-up with resume='new' on heavy profile fails fast unless --force or cross-phase."""
+    from ccba_harness._peer_dedup import check_pass2_heavy_profile_leak
+
+    monkeypatch.delenv("CCBA_PEER_FORCE", raising=False)
+    pe = tmp_path / ".md" / "peer_exchange"
+    pe.mkdir(parents=True)
+
+    # Prior Pass 1 Code Review verdict
+    (pe / "prompt_grok_review_spoke_wave2.md").write_text(
+        "---\nrequest_id: req-spoke-wave2\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: W2\ntimestamp: '2026-12-28T05:48:00Z'\n"
+        "output_path: .md/peer_exchange/grok_review_spoke_wave2.md\n---\nPass 1\n",
+        encoding="utf-8",
+    )
+    (pe / "grok_review_spoke_wave2.md").write_text(
+        "---\nrequest_id: req-spoke-wave2\nverdict: APPROVE_WITH_CONDITIONS\nrisk_score: 3\n"
+        "timestamp: '2026-12-28T05:53:00Z'\nconditions:\n  - {id: C1, description: bug, blocking: true}\n"
+        "summary: fix\ntelemetry:\n  session_id: 27d7bec9-1111-2222-3333-444444444444\n"
+        "  primary_model: grok-4.7-build\n  total_tokens: 100\n  cost_usd: 0.46\n---\nBody\n",
+        encoding="utf-8",
+    )
+
+    # 1. Exact leak scenario: Pass 2 code_review + resume='new' + _v2 + [ADOPT_AS_IS] -> BLOCKED
+    p_v2 = pe / "prompt_grok_review_spoke_wave2_v2.md"
+    p_v2.write_text(
+        "---\nrequest_id: req-spoke-wave2-002\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: W2 P2\ntimestamp: '2026-12-28T05:56:00Z'\n"
+        "output_path: .md/peer_exchange/grok_review_spoke_wave2_v2.md\n---\n"
+        "| C1 | [ADOPT_AS_IS] | `spoke_cli.py:12` |\n",
+        encoding="utf-8",
+    )
+    assert check_pass2_heavy_profile_leak(p_v2, None, "code_review", force=False) is False
+    err = capsys.readouterr().err
+    assert "[PREFLIGHT-COST-GUARD]" in err
+    assert (
+        "--profile signoff_diff --resume 27d7bec9-1111-2222-3333-444444444444 --fork-session" in err
+    )
+
+    # 2. --force bypasses cleanly
+    assert check_pass2_heavy_profile_leak(p_v2, None, "code_review", force=True) is True
+
+    # 3. No false-positive on unbracketed ADOPT_AS_IS prose
+    p_unbr = pe / "prompt_grok_review_spoke_wave2_v3.md"
+    p_unbr.write_text(
+        p_v2.read_text(encoding="utf-8").replace("[ADOPT_AS_IS]", "ADOPT_AS_IS"),
+        encoding="utf-8",
+    )
+    assert check_pass2_heavy_profile_leak(p_unbr, None, "code_review", force=False) is True
+
+    # 4. No false-positive on first Post-Impl code_review after a Plan audit_plan/signoff_diff
+    pe2 = tmp_path / "plan_to_code"
+    pe2.mkdir()
+    (pe2 / "prompt_grok_feat_x_plan.md").write_text(
+        "---\nrequest_id: req-feat-x-plan\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: plan\nprofile: audit_plan\nsubject: Plan\n"
+        "timestamp: '2026-12-28T05:00:00Z'\noutput_path: .md/peer_exchange/grok_feat_x_plan.md\n---\nP\n",
+        encoding="utf-8",
+    )
+    (pe2 / "grok_feat_x_plan.md").write_text(
+        "---\nrequest_id: req-feat-x-plan\nverdict: APPROVE_PLAN\nrisk_score: 1\n"
+        "timestamp: '2026-12-28T05:05:00Z'\nconditions: []\nsummary: ok\n"
+        "telemetry:\n  session_id: sid-plan-only\n  primary_model: grok-4.7-build\n---\nB\n",
+        encoding="utf-8",
+    )
+    p_post = pe2 / "prompt_grok_review_feat_x_v2.md"
+    p_post.write_text(
+        "---\nrequest_id: req-feat-x-002\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: Code\ntimestamp: '2026-12-28T05:20:00Z'\n"
+        "output_path: .md/peer_exchange/grok_review_feat_x_v2.md\n---\n"
+        "Implemented [ADOPT_AS_IS] from plan.\n",
+        encoding="utf-8",
+    )
+    assert check_pass2_heavy_profile_leak(p_post, None, "code_review", force=False) is True
+
+    # 5. No false-positive on feature slug containing 'signoff' without numeric round suffix
+    p_slug = pe / "prompt_grok_review_signoff_workflow.md"
+    p_slug.write_text(
+        "---\nrequest_id: req-signoff-workflow\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: Signoff feature\ntimestamp: '2026-12-28T05:57:00Z'\n"
+        "output_path: .md/peer_exchange/grok_review_signoff_workflow.md\n---\n"
+        "[ADOPT_AS_IS] supported.\n",
+        encoding="utf-8",
+    )
+    assert check_pass2_heavy_profile_leak(p_slug, None, "code_review", force=False) is True

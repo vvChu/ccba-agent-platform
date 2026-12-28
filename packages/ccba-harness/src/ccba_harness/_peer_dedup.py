@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 from ._mutex import FileMutexLock
 from ._parameter_cleanliness import _run_git_ro
-from ._peer_models import parse_envelope_from_md, parse_verdict_from_md
+from ._peer_models import extract_frontmatter, parse_envelope_from_md, parse_verdict_from_md
 
 DEFAULT_DEDUP_TTL_SECONDS = 900.0
 MAX_DISPATCH_RECEIPTS = 200
@@ -20,6 +21,16 @@ _MAX_UNTRACKED_HASH_BYTES = 2 * 1024 * 1024
 _MAX_UNTRACKED_FILES = 256
 _MAX_UNTRACKED_TOTAL_BYTES = 16 * 1024 * 1024
 _DEDUP_EXEMPT_PROFILES: frozenset[str] = frozenset({"patch_fast", "agentic_code"})
+_BRACKETED_TRIAGE_TAGS: tuple[str, ...] = (
+    "[ADOPT_AS_IS]",
+    "[ADOPT_ADAPTED]",
+    "[REBUT_WITH_EVIDENCE]",
+)
+_STRICT_PASS2_ROUND_RE = re.compile(
+    r"(?:^|[-_])(?:v[2-9]\d*|r[2-9]\d*|round[2-9]\d*|pass[2-9]\d*|p[2-9]\d*|00[2-9])(?:[-_.]|$)",
+    re.IGNORECASE,
+)
+_HEAVY_PASS1_PROFILES: frozenset[str] = frozenset({"code_review", "audit_plan", "arch_audit"})
 
 
 def is_force_dispatch_enabled() -> bool:
@@ -449,6 +460,93 @@ def execute_grok_invoke(
     )
     if ctx is None:
         return False
+    if not check_pass2_heavy_profile_leak(
+        prompt_path, resume_session_id, ctx[1].get("effective_profile"), force=force
+    ):
+        return False
     return _run_dedup_or_failover(
         prompt_path, ctx, eff_cwd, profile, model, tier, no_tools, worktree, force, peer_ns
     )
+
+
+def _find_same_phase_prior_stem_sid(prompt_path: Path, envelope: Any, eff_prof: str) -> str | None:
+    """Find a same-phase prior session matching Tier-1 thread stem, or None."""
+    from ._peer_telemetry import (  # noqa: PLC0415
+        _collect_prior_verdict_sessions,
+        _is_prior_plan_session,
+        _match_tier1_stem_session,
+        _parse_iso_ts,
+    )
+
+    if not prompt_path.parent.is_dir():
+        return None
+    cur_req = str(getattr(envelope, "request_id", "") or "")
+    cur_out = Path(str(getattr(envelope, "output_path", "") or "")).name
+    p_mtime = prompt_path.stat().st_mtime if prompt_path.exists() else time.time()
+    prompts_by_req, verdicts = _collect_prior_verdict_sessions(
+        prompt_path.parent, cur_req, cur_out, _parse_iso_ts(envelope.timestamp), p_mtime
+    )
+    target_is_plan = eff_prof == "audit_plan"
+    same_phase = [
+        item
+        for item in verdicts
+        if _is_prior_plan_session(prompts_by_req.get(item[3].request_id), item[3], item[2])
+        == target_is_plan
+    ]
+    if not same_phase:
+        return None
+    return _match_tier1_stem_session(
+        cur_req,
+        prompt_path.name,
+        same_phase,
+        prompts_by_req,
+        block_plan_sessions=not target_is_plan,
+    )
+
+
+def check_pass2_heavy_profile_leak(
+    prompt_path: Path,
+    raw_resume: str | None,
+    effective_profile: str | None,
+    *,
+    force: bool = False,
+) -> bool:
+    """Return False and emit [PREFLIGHT-COST-GUARD] when a Pass 2+ §20.3 follow-up targets a heavy profile."""
+    if force or is_force_dispatch_enabled():
+        return True
+    eff_prof = str(effective_profile or "").strip()
+    if eff_prof not in _HEAVY_PASS1_PROFILES or not prompt_path.is_file():
+        return True
+    from ._peer_telemetry import _OPT_OUT_RESUME_TOKENS  # noqa: PLC0415
+
+    try:
+        content = prompt_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    envelope = parse_envelope_from_md(content, prompt_path=prompt_path)
+    if envelope is None:
+        return True
+    explicit_res = str(
+        raw_resume if raw_resume is not None else (envelope.resume_session_id or "")
+    ).strip()
+    if explicit_res and explicit_res.lower() not in _OPT_OUT_RESUME_TOKENS:
+        return True
+    cur_req = str(envelope.request_id or "")
+    if not (
+        _STRICT_PASS2_ROUND_RE.search(prompt_path.stem) or _STRICT_PASS2_ROUND_RE.search(cur_req)
+    ):
+        return True
+    _, body = extract_frontmatter(content)
+    if not any(tag in body for tag in _BRACKETED_TRIAGE_TAGS):
+        return True
+    prior_sid = _find_same_phase_prior_stem_sid(prompt_path, envelope, eff_prof)
+    if not prior_sid:
+        return True
+    sys.stderr.write(
+        f"[PREFLIGHT-COST-GUARD] Prompt '{prompt_path.name}' is a Pass 2+ §20.3 follow-up "
+        f"for same-phase session {prior_sid} but requests heavy profile '{eff_prof}'; "
+        f"rerun with --profile signoff_diff --resume {prior_sid} --fork-session ($0.00) "
+        "or pass --force to override.\n"
+    )
+    sys.stderr.flush()
+    return False

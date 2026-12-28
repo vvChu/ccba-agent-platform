@@ -115,8 +115,11 @@ def _consolidate_peer_conditions(
 
 def _to_profile_telemetry_item(tel: PeerVerdictTelemetry) -> ProfileTelemetryItem:
     """Converts a single PeerVerdictTelemetry into a ProfileTelemetryItem."""
+    raw_sid = (tel.session_id or "").strip()
+    clean_sid = raw_sid if raw_sid and raw_sid.lower() not in {"none", "unknown"} else None
     return ProfileTelemetryItem(
         model=tel.primary_model,
+        session_id=clean_sid,
         input_tokens=tel.input_tokens or 0,
         output_tokens=tel.output_tokens or 0,
         reasoning_tokens=tel.reasoning_tokens or 0,
@@ -125,6 +128,47 @@ def _to_profile_telemetry_item(tel: PeerVerdictTelemetry) -> ProfileTelemetryIte
         cost_usd=round(tel.cost_usd or 0.0, 4),
         duration_seconds=round(tel.duration_seconds or 0.0, 2),
     )
+
+
+def format_co_review_session_ids(report: Any) -> str | None:
+    """Format per-profile session_id summary line for peer-co-review CLI output."""
+    tel = getattr(report, "combined_telemetry", None)
+    bd = getattr(tel, "profile_breakdown", None) if tel is not None else None
+    if not isinstance(bd, dict):
+        return None
+    parts = [
+        f"{prof}={sid}"
+        for prof, item in bd.items()
+        if (sid := str(getattr(item, "session_id", "") or "").strip())
+    ]
+    return f"Session IDs: {', '.join(parts)}" if parts else None
+
+
+def render_co_review_cli_output(report: Any, as_json: bool) -> int:
+    """Print co-review consensus summary (including per-profile session IDs) and return exit code."""
+    if as_json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print(f"[OK] Consensus Verdict: {report.verdict} (Risk: {report.risk_score}/5)")
+        print(
+            f"Quorum: {len(report.completed_profiles)}/{len(report.expected_profiles)} completed."
+        )
+        if sid_line := format_co_review_session_ids(report):
+            print(sid_line)
+        if report.conditions:
+            print(f"Conditions ({len(report.conditions)}):")
+            for c in report.conditions:
+                tag = "[BLOCKING]" if c.blocking else "[ADVISORY]"
+                print(f"  - {c.id} {tag}: {c.description}")
+    if report.verdict in ("APPROVE", "APPROVE_PLAN", "FINAL_ACCEPT", "GATE_PASS"):
+        return 0
+    if report.verdict in ("APPROVE_WITH_CONDITIONS", "APPROVE_WITH_RESERVATIONS"):
+        return 2
+    if report.verdict == "REVISE_PLAN":
+        return 3
+    if report.verdict in ("REJECT", "REJECT_PLAN", "GATE_FAIL"):
+        return 4
+    return 5 if report.verdict == "HANDOFF" else 1
 
 
 def _consolidate_peer_telemetry(
@@ -286,6 +330,8 @@ def _run_co_review_workers(
     timeout: float | None,
     worktree: bool,
     workspace_root: Path | None = None,
+    *,
+    fork_session: bool | None = None,
 ) -> dict[str, PeerVerdictBlock]:
     """Dispatches co-review profile tasks in parallel via ThreadPoolExecutor."""
     from . import peer as _peer_mod
@@ -298,6 +344,7 @@ def _run_co_review_workers(
             profile=p_name,
             timeout=timeout if timeout is not None else spec.get("timeout"),
             worktree=worktree,
+            fork_session=fork_session,
             workspace_root=workspace_root,
         )
         if not ok or not p_out.exists():
@@ -431,10 +478,19 @@ def orchestrate_peer_co_review(
             with contextlib.suppress(OSError):
                 os.chmod(temp_dir, 0o700)
             start_time = time.time()
+            from ._peer_telemetry import _OPT_OUT_RESUME_TOKENS  # noqa: PLC0415
+
+            raw_res = str(envelope.resume_session_id or "").strip()
+            eff_fork = True if (raw_res and raw_res.lower() not in _OPT_OUT_RESUME_TOKENS) else None
             tasks = _prepare_co_review_tasks(profiles, envelope, content or "", temp_dir)
             workers_count = max_workers if max_workers is not None else min(len(profiles), 4)
             verdicts = _run_co_review_workers(
-                tasks, workers_count, timeout, worktree, workspace_root=eff_root
+                tasks,
+                workers_count,
+                timeout,
+                worktree,
+                workspace_root=eff_root,
+                fork_session=eff_fork,
             )
             report = synthesize_verdicts(
                 request_id=envelope.request_id,

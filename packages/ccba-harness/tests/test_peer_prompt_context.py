@@ -479,3 +479,68 @@ def test_excluded_docs_index_and_minified_artifacts_preserve_diff_complete(tmp_p
     assert (sug2, mode2) == (5, "diff_complete")
     assert "src/docs/index.html" in rendered2
     assert "src/min.js" in rendered2
+
+
+def test_large_corpus_branch_caps_summary_header_and_prioritizes_target_files(
+    tmp_path: Path,
+) -> None:
+    """700+ changed corpus files do not blow 24 KB summary header, and target_files pack first."""
+    repo = _init_repo(tmp_path)
+    (repo / "legal_docs").mkdir()
+    for idx in range(700):
+        (repo / "legal_docs" / f"doc_{idx:04d}_long_corpus_bundle_table.csv").write_text(
+            f"col1,col2\n{idx},val\n", encoding="utf-8"
+        )
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "spoke_cli.py").write_text(
+        "def upgrade_v25() -> int:\n    return 25\n", encoding="utf-8"
+    )
+    prompt = repo / "prompt_review.md"
+    raw = (
+        "---\nrequest_id: req-large-corpus\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: code_review\nresume_session_id: new\n"
+        "subject: Spoke Wave 2\ntimestamp: '2026-12-28T06:00:00Z'\n"
+        "output_path: .md/peer_exchange/out.md\ntarget_files:\n  - scripts/spoke_cli.py\n---\nReview.\n"
+    )
+    prompt.write_text(raw, encoding="utf-8")
+
+    rendered, _sug, mode = ctx_mod.enrich_prompt_with_workspace_context(
+        raw, prompt, _base_opts(repo)
+    )
+    assert mode == "diff_partial"
+    assert "[AUTO-INJECTED DIFF SUMMARY]" in rendered
+    assert "... (+" in rendered
+    assert "diff --git a/scripts/spoke_cli.py b/scripts/spoke_cli.py" in rendered
+    assert "def upgrade_v25() -> int:" in rendered
+
+    # Tiny budget edge cases (< 256 B) never exceed budget_bytes
+    prod = [("scripts/a.py", "diff --git a/scripts/a.py b/scripts/a.py\n+1")]
+    blk_tiny, om_p, _ = ctx_mod._pack_tiered_diff_block(prod, [], [], [], 20)
+    assert blk_tiny == ""
+    assert om_p == ["scripts/a.py"]
+    blk_120, _, _ = ctx_mod._pack_tiered_diff_block(prod, [], [], [], 120)
+    assert len(blk_120.encode("utf-8")) <= 120
+
+
+@settings(derandomize=True, max_examples=50, deadline=None)
+@given(
+    budget=st.integers(min_value=0, max_value=24_576),
+    n_corpus=st.integers(min_value=1, max_value=60),
+    target_idx=st.integers(min_value=0, max_value=59),
+)
+def test_pbt_summary_header_and_target_priority_never_exceed_budget(
+    budget: int, n_corpus: int, target_idx: int
+) -> None:
+    """PBT: Any budget 0..24576 stays <= budget and prioritizes target prod before tests."""
+    t_rel = f"scripts/t_{target_idx % n_corpus}.py"
+    prod = [
+        (f"legal/c_{i:03d}.csv", f"diff --git a/legal/c_{i:03d}.csv b/legal/c_{i:03d}.csv\n+x")
+        for i in range(n_corpus)
+    ] + [(t_rel, f"diff --git a/{t_rel} b/{t_rel}\n+target")]
+    tests = [("tests/test_x.py", "diff --git a/tests/test_x.py b/tests/test_x.py\n+t")]
+    block, om_prod, _ = ctx_mod._pack_tiered_diff_block(
+        prod, tests, [], [], budget, target_set=frozenset({t_rel})
+    )
+    assert len(block.encode("utf-8")) <= budget
+    if om_prod:
+        assert "diff --git a/tests/test_x.py " not in block
