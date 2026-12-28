@@ -17,6 +17,13 @@ from typing import Any
 
 import yaml
 
+from ccba_legal._bundle_assets import (
+    assert_safe_contained_path,
+    enrich_clause_with_v25_context,
+    get_table_asset,
+    get_template_asset,
+    list_bundle_assets_summary,
+)
 from ccba_legal.models import LegalDocStatus
 from ccba_legal.registry import (
     LegalRegistryManager,
@@ -246,10 +253,14 @@ class LegalKnowledgeEngine:
 
     @staticmethod
     def _verify_bundle_containment(b_path: Path, base_dir: Path) -> Path:
-        """Verifies CWE-22 Tier 2 containment of a resolved bundle directory."""
+        """Verifies CWE-22 Tier 2 containment and rejects symlink bundle directories."""
+        if b_path.is_symlink():
+            raise ValueError(f"Path traversal / symlink bundle rejected: '{b_path.name}'")
         resolved = b_path.resolve()
         if not resolved.is_relative_to(base_dir.resolve()):
-            raise ValueError(f"Path traversal detected: bundle '{resolved}' outside '{base_dir}'")
+            raise ValueError(
+                f"Path traversal detected: bundle '{b_path.name}' outside allowed corpus root"
+            )
         return resolved
 
     def _collect_bundle_candidates(self) -> list[tuple[Path, Path]]:
@@ -266,11 +277,13 @@ class LegalKnowledgeEngine:
         categories = {"01_vbpl", "02_qcvn", "03_tcvn", "04_appendices"}
         for s_dir in search_dirs:
             for child in sorted(s_dir.iterdir()):
-                if not child.is_dir():
+                if child.is_symlink() or not child.is_dir():
                     continue
                 if child.name in categories:
                     all_candidates.extend(
-                        (sub, s_dir) for sub in sorted(child.iterdir()) if sub.is_dir()
+                        (sub, s_dir)
+                        for sub in sorted(child.iterdir())
+                        if not sub.is_symlink() and sub.is_dir()
                     )
                 else:
                     all_candidates.append((child, s_dir))
@@ -281,7 +294,11 @@ class LegalKnowledgeEngine:
     ) -> Path | None:
         """Matches a candidate bundle against its metadata.yaml id or document_number."""
         for b, s_dir in all_candidates:
-            meta_p = b / "metadata.yaml"
+            try:
+                b_resolved = self._verify_bundle_containment(b, s_dir)
+                meta_p = assert_safe_contained_path(b_resolved / "metadata.yaml", b_resolved)
+            except ValueError:
+                continue
             if not meta_p.is_file():
                 continue
             try:
@@ -293,7 +310,7 @@ class LegalKnowledgeEngine:
                         continue
                     c_norm = re.sub(r"[\s\-_/.]+", "_", candidate_val.lower()).strip("_")
                     if candidate_val.lower() == doc_id.lower() or c_norm == norm_slug:
-                        return self._verify_bundle_containment(b, s_dir)
+                        return b_resolved
             except Exception:
                 pass
         return None
@@ -341,25 +358,31 @@ class LegalKnowledgeEngine:
         return None
 
     def _load_bundle(self, bundle_dir: Path, norm_slug: str) -> dict[str, Any]:
-        """Load and cache bundle assets (metadata, clauses AST, markdown content)."""
+        """Load and cache bundle assets with symlink-safe containment checks."""
         if norm_slug in self._bundle_cache:
             return self._bundle_cache[norm_slug]
+        if bundle_dir.is_symlink():
+            raise ValueError(f"Path traversal / symlink bundle rejected: '{bundle_dir.name}'")
 
         metadata: dict[str, Any] = {}
         meta_p = bundle_dir / "metadata.yaml"
-        if meta_p.is_file():
-            try:
-                metadata = yaml.safe_load(meta_p.read_text(encoding="utf-8")) or {}
-            except Exception:
-                pass
+        if meta_p.exists():
+            safe_meta = assert_safe_contained_path(meta_p, bundle_dir)
+            if safe_meta.is_file():
+                try:
+                    metadata = yaml.safe_load(safe_meta.read_text(encoding="utf-8")) or {}
+                except Exception:
+                    pass
 
         clauses: list[dict[str, Any]] = []
         clauses_p = bundle_dir / "clauses.json"
-        if clauses_p.is_file():
-            try:
-                clauses = json.loads(clauses_p.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+        if clauses_p.exists():
+            safe_clauses = assert_safe_contained_path(clauses_p, bundle_dir)
+            if safe_clauses.is_file():
+                try:
+                    clauses = json.loads(safe_clauses.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
 
         md_files = sorted(
             (
@@ -373,7 +396,8 @@ class LegalKnowledgeEngine:
         md_text = ""
         if md_files:
             pref = [p for p in md_files if p.stem.lower() == bundle_dir.name.lower()]
-            main_md_path = pref[0] if pref else md_files[0]
+            chosen_md = pref[0] if pref else md_files[0]
+            main_md_path = assert_safe_contained_path(chosen_md, bundle_dir)
             try:
                 md_text = main_md_path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
@@ -677,7 +701,7 @@ class LegalKnowledgeEngine:
                 .strip()
             )
 
-        return {
+        payload = {
             "doc_id": doc_id,
             "clause_id": canonical_id,
             "title": title or canonical_id,
@@ -685,46 +709,25 @@ class LegalKnowledgeEngine:
             "bundle_path": str(bundle_dir),
             "source_file": bundle_data["main_md_path"].name if bundle_data["main_md_path"] else "",
         }
+        return enrich_clause_with_v25_context(self, doc_id, bundle_data, payload)
 
     def get_table(self, doc_id: str, table_id: str, format: str = "markdown") -> str | None:
-        """Extract table data from OKF bundle in CSV or Markdown format."""
-        clean_table_id = table_id[:-4] if table_id.lower().endswith(".csv") else table_id
-        if not SAFE_IDENTIFIER_PATTERN.match(doc_id) or ".." in doc_id:
-            raise ValueError(f"Path traversal detected in doc_id: '{doc_id}'")
-        if not SAFE_IDENTIFIER_PATTERN.match(clean_table_id) or ".." in clean_table_id:
-            raise ValueError(f"Path traversal detected in table_id: '{clean_table_id}'")
+        """Extract table data from OKF bundle in Markdown, CSV, or JSON format."""
+        return get_table_asset(
+            self,
+            doc_id,
+            table_id,
+            fmt=format,
+            csv_to_markdown_fn=csv_to_markdown,
+        )
 
-        bundle_dir = self.find_bundle_dir(doc_id)
-        if not bundle_dir:
-            return None
+    def get_template(self, doc_id: str, template_id: str) -> dict[str, Any] | None:
+        """Retrieve an atomic form template Markdown + catalog metadata from OKF bundle."""
+        return get_template_asset(self, doc_id, template_id)
 
-        cand_names = [
-            f"{clean_table_id}.csv",
-            f"{clean_table_id.replace('-', '_')}.csv",
-            f"{clean_table_id.replace('_', '-')}.csv",
-            clean_table_id,
-        ]
-        csv_candidates: list[Path] = []
-        for sub_dir in (bundle_dir / "tables" / "csv", bundle_dir / "tables"):
-            if sub_dir.is_dir():
-                csv_candidates.extend(sub_dir / name for name in cand_names)
-
-        target_file = next((cand for cand in csv_candidates if cand.is_file()), None)
-        if not target_file:
-            return None
-
-        resolved = target_file.resolve()
-        if not resolved.is_relative_to(bundle_dir.resolve()):
-            raise ValueError(
-                f"Path traversal detected: table '{resolved}' outside bundle directory '{bundle_dir}'"
-            )
-
-        try:
-            raw_csv = resolved.read_text(encoding="utf-8-sig")
-        except Exception:
-            raw_csv = resolved.read_text(encoding="utf-8", errors="replace")
-
-        return raw_csv if format.lower() == "csv" else csv_to_markdown(raw_csv)
+    def list_bundle_assets(self, doc_id: str) -> dict[str, Any] | None:
+        """List bundle navigation map (`index.md`), tables, templates, annexes, and clauses count."""
+        return list_bundle_assets_summary(self, doc_id)
 
 
 __all__ = ["LegalKnowledgeEngine", "canonicalize_clause_id", "csv_to_markdown"]

@@ -66,6 +66,8 @@ if TYPE_CHECKING:
         DocxCanonicalSanitizer,
         load_bundle_formula_overrides,
         omml_to_latex,
+        write_tables_catalog_v25,
+        write_templates_catalog_v25,
     )
     from .coordinator import (
         LegalIntelPipeline,
@@ -180,9 +182,14 @@ if TYPE_CHECKING:
         get_text_normalizer,
         normalize_chunk_text,
     )
-    from .packager import OKFBundlePackager
+    from .packager import (
+        OKFBundlePackager,
+        build_agent_index_md,
+        sanitize_slug,
+    )
     from .provenance import (
         check_structure_alignment,
+        classify_pdf_origin,
         compute_docx_to_markdown_parity,
         compute_text_parity,
         extract_docx_data,
@@ -240,6 +247,8 @@ __all__ = [
     "query_ground_truth",
     "ManifestGenerator",
     "OKFBundlePackager",
+    "build_agent_index_md",
+    "sanitize_slug",
     "OKFStructureProcessor",
     "extract_parent_metadata",
     "AppendixSplitter",
@@ -339,6 +348,8 @@ __all__ = [
     "normalize_docx_markdown",
     "normalize_clause_numbers",
     "classify_and_extract_tables",
+    "write_tables_catalog_v25",
+    "write_templates_catalog_v25",
     "validate_template_and_table_integrity",
     "validate_registry_sync",
     "compile_sharded_registry",
@@ -356,6 +367,7 @@ __all__ = [
     "is_formula_image",
     # === Ingestion Provenance & Verification (Gate 0 / Gate 11 / ADR 0016) ===
     "verify_docx_against_pdf",
+    "classify_pdf_origin",
     "verify_docx_against_markdown",
     "verify_bundle_docx_vs_markdown",
     "compute_docx_to_markdown_parity",
@@ -422,6 +434,8 @@ _LAZY_EXPORTS = {
     "DocxCanonicalSanitizer": "ccba_legal.converters",
     "load_bundle_formula_overrides": "ccba_legal.converters",
     "omml_to_latex": "ccba_legal.converters",
+    "write_tables_catalog_v25": "ccba_legal.converters",
+    "write_templates_catalog_v25": "ccba_legal.converters",
     "LegalIntelPipeline": "ccba_legal.coordinator",
     "LegalProcessor": "ccba_legal.coordinator",
     "LegalProcessResult": "ccba_legal.coordinator",
@@ -506,7 +520,10 @@ _LAZY_EXPORTS = {
     "get_text_normalizer": "ccba_legal.normalizers",
     "normalize_chunk_text": "ccba_legal.normalizers",
     "OKFBundlePackager": "ccba_legal.packager",
+    "build_agent_index_md": "ccba_legal.packager",
+    "sanitize_slug": "ccba_legal.packager",
     "check_structure_alignment": "ccba_legal.provenance",
+    "classify_pdf_origin": "ccba_legal.provenance",
     "compute_docx_to_markdown_parity": "ccba_legal.provenance",
     "compute_text_parity": "ccba_legal.provenance",
     "extract_docx_data": "ccba_legal.provenance",

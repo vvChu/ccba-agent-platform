@@ -17,14 +17,19 @@ from urllib.parse import quote, urlparse
 import requests
 
 from ccba_legal.currency_resolver import ROLE_SPEC_TABLE
+from ccba_legal.engine import LegalKnowledgeEngine
 from ccba_legal.federated_rag import FederatedLegalEngine
 from ccba_legal.grounding import LEGAL_DISCLAIMER
-from ccba_legal.registry import LegalRegistryManager
+from ccba_legal.registry import LegalRegistryManager, discover_master_registry_path
 from ccba_maskara import detect_secrets_in_text, redact_secrets_and_pii
 
 __all__ = [
+    "get_legal_clause_tool",
+    "get_legal_table_tool",
+    "get_legal_template_tool",
     "inspect_document_preview_tool",
     "inspect_vector_stats_tool",
+    "list_bundle_assets_tool",
     "run_legal_mcp_cli",
     "search_legal_corpus_tool",
     "serve_legal_mcp",
@@ -40,6 +45,7 @@ _INSTRUCTIONS = (
     "and heed RULE-3.1 lifecycle warnings."
 )
 _ENGINE_CACHE: dict[str, FederatedLegalEngine] = {}
+_KNOWLEDGE_ENGINE_CACHE: dict[str, LegalKnowledgeEngine] = {}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -186,7 +192,9 @@ def _rag_http(
     return data if isinstance(data, dict) else {"results": data}
 
 
-def _check_currency_warnings(text_or_id: str) -> list[str]:
+def _check_currency_warnings(
+    text_or_id: str, registry_mgr: LegalRegistryManager | None = None
+) -> list[str]:
     norm = re.sub(r"\s+", "", text_or_id).upper()
     warnings: list[str] = []
     for spec in ROLE_SPEC_TABLE.values():
@@ -195,7 +203,23 @@ def _check_currency_warnings(text_or_id: str) -> list[str]:
         sup_norm = re.sub(r"\s+", "", sup).upper()
         if sup_norm and sup_norm in norm:
             warnings.append(f"RULE-3.1: [{sup}] đã hết hiệu lực, thay thế bởi [{active}].")
-    return warnings
+    if registry_mgr is not None and registry_mgr.registry_path.is_file():
+        lifecycle = registry_mgr.get_lifecycle(text_or_id)
+        if isinstance(lifecycle, dict) and lifecycle.get("warning"):
+            warnings.append(str(lifecycle["warning"]))
+    return list(dict.fromkeys(warnings))
+
+
+def _get_local_knowledge_engine() -> LegalKnowledgeEngine:
+    env_corpus = os.environ.get("CCBA_LEGAL_CORPUS_PATH", "").strip()
+    key = "|".join([env_corpus, str(Path.cwd().resolve())])
+    with _CACHE_LOCK:
+        k_engine = _KNOWLEDGE_ENGINE_CACHE.get(key)
+        if k_engine is None:
+            corpus_arg: Path | None = Path(env_corpus) if env_corpus else None
+            k_engine = LegalKnowledgeEngine(corpus_dir=corpus_arg)
+            _KNOWLEDGE_ENGINE_CACHE[key] = k_engine
+        return k_engine
 
 
 def _get_local_engine() -> FederatedLegalEngine:
@@ -281,11 +305,9 @@ def validate_legal_citation_tool(so_hieu: str) -> tuple[dict[str, Any], bool]:
         return data, False
     except (requests.RequestException, ValueError) as exc:
         _log_diagnostic(f"validate_legal_citation Tier-1 fallback: {exc}")
-        mgr = LegalRegistryManager()
+        mgr = LegalRegistryManager(registry_path=discover_master_registry_path())
         lifecycle = mgr.get_lifecycle(doc_ref) if mgr.registry_path.is_file() else {}
-        warnings = _check_currency_warnings(doc_ref)
-        if isinstance(lifecycle, dict) and lifecycle.get("warning"):
-            warnings.append(str(lifecycle["warning"]))
+        warnings = _check_currency_warnings(doc_ref, registry_mgr=mgr)
         if not mgr.registry_path.is_file() and not warnings:
             return _quarantine_payload(f"RAG unreachable ({exc}) and registry missing.")
         return {
@@ -324,6 +346,88 @@ def inspect_document_preview_tool(doc_id: str, page: int = 1) -> tuple[dict[str,
     except (requests.RequestException, ValueError) as exc:
         _log_diagnostic(f"inspect_document_preview unavailable: {exc}")
         return _quarantine_payload(f"RAG preview unreachable: {exc}")
+
+
+def _sanitize_mcp_error(exc: Exception) -> str:
+    """Scrub any absolute POSIX or Windows filesystem paths (including spaces) from MCP errors."""
+    msg = str(exc)
+    msg = re.sub(r"'(?:[A-Za-z]:\\|/)[^']*'", "'<redacted_path>'", msg)
+    msg = re.sub(r'"(?:[A-Za-z]:\\|/)[^"]*"', '"<redacted_path>"', msg)
+    msg = re.sub(r"(?:[A-Za-z]:\\|/)[^\s'\":,)\]]+", "<redacted_path>", msg)
+    return msg
+
+
+def get_legal_clause_tool(doc_id: str, clause_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve an exact clause, breadcrumb, PDF page span, and 1-hop adjacency."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        res = k_engine.get_clause(doc_id.strip(), clause_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if res is None:
+        return {"error": f"Clause '{clause_id}' not found in bundle '{doc_id}'."}, True
+    safe_res = {k: v for k, v in res.items() if k != "bundle_path"}
+    warnings = _check_currency_warnings(doc_id, registry_mgr=k_engine.registry_mgr)
+    if safe_res.get("lifecycle_warning"):
+        warnings = list(dict.fromkeys([*warnings, str(safe_res["lifecycle_warning"])]))
+    safe_res["rule_3_1_warnings"] = warnings
+    safe_res["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_res, False
+
+
+def get_legal_table_tool(
+    doc_id: str, table_id: str, fmt: str = "markdown"
+) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve a 2D normative table in Markdown, CSV, or JSON format."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        content = k_engine.get_table(doc_id.strip(), table_id.strip(), format=fmt)
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if content is None:
+        return {"error": f"Table '{table_id}' not found in bundle '{doc_id}'."}, True
+    return {
+        "doc_id": doc_id.strip(),
+        "table_id": table_id.strip(),
+        "format": fmt.strip().lower(),
+        "content": content,
+        "rule_3_1_warnings": _check_currency_warnings(doc_id, registry_mgr=k_engine.registry_mgr),
+        "disclaimer": LEGAL_DISCLAIMER,
+    }, False
+
+
+def get_legal_template_tool(doc_id: str, template_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve an atomic administrative form template from `templates/`."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        tpl = k_engine.get_template(doc_id.strip(), template_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if tpl is None:
+        return {"error": f"Template '{template_id}' not found in bundle '{doc_id}'."}, True
+    safe_tpl = {k: v for k, v in tpl.items() if k != "bundle_path"}
+    safe_tpl["rule_3_1_warnings"] = _check_currency_warnings(
+        doc_id, registry_mgr=k_engine.registry_mgr
+    )
+    safe_tpl["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_tpl, False
+
+
+def list_bundle_assets_tool(doc_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically inspect OKF v2.5 Agent Navigation Map (`index.md`), tables, and templates."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        summary = k_engine.list_bundle_assets(doc_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if summary is None:
+        return {"error": f"Bundle '{doc_id}' not found in local OKF corpus."}, True
+    safe_summary = {k: v for k, v in summary.items() if k != "bundle_path"}
+    safe_summary["rule_3_1_warnings"] = _check_currency_warnings(
+        doc_id, registry_mgr=k_engine.registry_mgr
+    )
+    safe_summary["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_summary, False
 
 
 _TOOL_SPECS: dict[
@@ -373,6 +477,66 @@ _TOOL_SPECS: dict[
         },
         lambda a: inspect_document_preview_tool(str(a["doc_id"]), int(a.get("page", 1))),
     ),
+    "get_legal_clause": (
+        "Retrieve an exact statutory clause, hierarchical breadcrumb, PDF page span, and 1-hop adjacency.",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
+                "clause_id": {
+                    "type": "string",
+                    "description": "Clause ID/alias (e.g. d12, d12k1, 1.1).",
+                },
+            },
+            "required": ["doc_id", "clause_id"],
+            "additionalProperties": False,
+        },
+        lambda a: get_legal_clause_tool(str(a["doc_id"]), str(a["clause_id"])),
+    ),
+    "get_legal_table": (
+        "Retrieve a deterministic 2D normative table in Markdown, CSV, or JSON format.",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
+                "table_id": {"type": "string", "description": "Table ID (e.g. bang_01, bang_1_1)."},
+                "format": {"type": "string", "enum": ["markdown", "csv", "json"]},
+            },
+            "required": ["doc_id", "table_id"],
+            "additionalProperties": False,
+        },
+        lambda a: get_legal_table_tool(
+            str(a["doc_id"]), str(a["table_id"]), str(a.get("format", "markdown"))
+        ),
+    ),
+    "get_legal_template": (
+        "Retrieve an atomic administrative form template Markdown and metadata from templates/.",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
+                "template_id": {
+                    "type": "string",
+                    "description": "Template ID or code (e.g. mau_01).",
+                },
+            },
+            "required": ["doc_id", "template_id"],
+            "additionalProperties": False,
+        },
+        lambda a: get_legal_template_tool(str(a["doc_id"]), str(a["template_id"])),
+    ),
+    "list_bundle_assets": (
+        "Inspect OKF v2.5 Agent Navigation Map (index.md), tables, templates, and clauses count for a bundle.",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
+            },
+            "required": ["doc_id"],
+            "additionalProperties": False,
+        },
+        lambda a: list_bundle_assets_tool(str(a["doc_id"])),
+    ),
 }
 
 
@@ -385,8 +549,11 @@ def _validate_tool_args(args: dict[str, Any], schema: dict[str, Any]) -> str | N
     for key, val in args.items():
         spec = props[key]
         ptype = spec.get("type")
-        if ptype == "string" and not isinstance(val, str):
-            return f"Expected string for '{key}'"
+        if ptype == "string":
+            if not isinstance(val, str):
+                return f"Expected string for '{key}'"
+            if "enum" in spec and val not in spec["enum"]:
+                return f"Invalid enum value for '{key}'"
         if ptype == "boolean" and not isinstance(val, bool):
             return f"Expected boolean for '{key}'"
         if ptype == "integer":

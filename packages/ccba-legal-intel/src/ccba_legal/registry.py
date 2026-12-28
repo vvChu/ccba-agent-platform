@@ -64,9 +64,13 @@ class LegalRegistryManager:
         if registry_path:
             self.registry_path = Path(registry_path)
         else:
-            cwd_cand = Path.cwd() / ".md" / "data" / "legal_registry.yaml"
+            cwd = Path.cwd()
+            cwd_cand = cwd / ".md" / "data" / "legal_registry.yaml"
+            is_hub_root = (cwd / "packages" / "ccba-legal-intel").is_dir()
             self.registry_path = (
-                cwd_cand.resolve() if cwd_cand.is_file() else discover_master_registry_path()
+                cwd_cand.resolve()
+                if (cwd_cand.is_file() and not is_hub_root)
+                else discover_master_registry_path()
             )
         self._inverted_replacements: dict[str, dict[str, Any]] = {}
 

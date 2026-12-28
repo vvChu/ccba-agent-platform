@@ -1,15 +1,16 @@
-"""CCBA Gate 0: Universal Ingestion Provenance & DOCX vs PDF Cross-Verification Engine (ADR 0016).
+"""CCBA Gate 0: Universal Ingestion Provenance & 4-Tier Bilateral PDF Referee Engine (ADR 0016, ADR 0043, ADR 0046).
 
-Compares official PDF Gazette Scan (Ground Truth) against freshly downloaded DOCX from TVPL:
-1. Legal Metadata & Signature Alignment (Title, Number, Signer, Issuing Body).
-2. Heading & Chapter Hierarchy Alignment (Chương I-n, Điều 1-n / Section 1.1-n).
-3. Appendices & Forms Inventory (Phụ lục I-n).
-4. Text Parity & Zero Data Loss Scoring across any registered bundle.
+Distinguishes the 4 canonical Vietnamese legal PDF provenance tiers:
+- `born_digital_signed_pdf`: Cryptographically signed PKCS#7 (`/ByteRange` / VGCA) born-digital PDF.
+- `born_digital_vector_pdf`: Born-digital vector PDF without embedded PKCS#7 signature dictionary.
+- `docx_vector_rendered`: Dual-PDF vector render exported from official DOCX alongside `*_raw_scan.pdf`.
+- `gazette_scan_pdf`: Pure raster Gazette scan (fallback when no born-digital PDF exists; verified via SHA-256).
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import re
 import sys
 import unicodedata
@@ -21,10 +22,14 @@ from docx import Document
 from ccba_legal.constants import (
     GATE_0_MIN_DOCX_PDF_PARITY,
     GATE_11_MIN_VERBATIM_PARITY,
+    PDF_ORIGIN_BORN_DIGITAL_SIGNED,
+    PDF_ORIGIN_BORN_DIGITAL_VECTOR,
+    PDF_ORIGIN_DOCX_VECTOR_RENDERED,
+    PDF_ORIGIN_GAZETTE_SCAN,
+    VALID_PDF_ORIGINS,
 )
 from ccba_pdf_prep import extract_pdf_page_texts
 
-# Enforce UTF-8 output encoding
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -60,6 +65,13 @@ _GREEK_LATEX_TO_UNICODE = {
     r"\cdot": "·",
 }
 
+_PKCS7_SIG_MARKER_RE = re.compile(
+    rb"/ByteRange\s*\[",
+)
+_PKCS7_SUBFILTER_RE = re.compile(
+    rb"(?:/Type\s*/Sig\b|/SubFilter\s*/(?:adbe\.pkcs7|ETSI\.CAdES)|/FT\s*/Sig\b)",
+)
+
 
 def normalize_text(text: str) -> str:
     """Clean and normalize whitespace and special punctuation for comparison."""
@@ -71,21 +83,76 @@ def normalize_text(text: str) -> str:
     return text.strip().lower()
 
 
+def has_pkcs7_digital_signature(pdf_path: Path) -> bool:
+    """Inspect raw PDF bytes for PKCS#7 / CAdES cryptographic signature dictionaries."""
+    if not pdf_path.is_file():
+        return False
+    try:
+        raw = pdf_path.read_bytes()
+    except OSError:
+        return False
+    return bool(_PKCS7_SIG_MARKER_RE.search(raw) and _PKCS7_SUBFILTER_RE.search(raw))
+
+
+def classify_pdf_origin(
+    pdf_path: Path | None,
+    raw_scan_path: Path | None = None,
+    declared_origin: str | None = None,
+    *,
+    preloaded_pdf_text: str | None = None,
+) -> str:
+    """Deterministically classify a bundle's PDF into one of the 4 canonical `pdf_origin` tiers."""
+    has_raw_scan = raw_scan_path is not None and raw_scan_path.is_file()
+    if not has_raw_scan and pdf_path is not None and pdf_path.parent.is_dir():
+        has_raw_scan = bool(sorted(pdf_path.parent.glob("*_raw_scan.pdf"), key=lambda p: p.name))
+
+    if pdf_path is None or not pdf_path.is_file():
+        if has_raw_scan:
+            return PDF_ORIGIN_DOCX_VECTOR_RENDERED
+        if declared_origin in VALID_PDF_ORIGINS:
+            return str(declared_origin)
+        return PDF_ORIGIN_GAZETTE_SCAN
+
+    if preloaded_pdf_text is None:
+        _, pdf_full_text = extract_pdf_data(pdf_path)
+    else:
+        pdf_full_text = preloaded_pdf_text
+
+    clean_pdf = normalize_text(pdf_full_text)
+    if len(clean_pdf) < 200:
+        return PDF_ORIGIN_GAZETTE_SCAN
+
+    if has_raw_scan or declared_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED:
+        return PDF_ORIGIN_DOCX_VECTOR_RENDERED
+    if has_pkcs7_digital_signature(pdf_path):
+        return PDF_ORIGIN_BORN_DIGITAL_SIGNED
+    return PDF_ORIGIN_BORN_DIGITAL_VECTOR
+
+
 def find_bundle_assets(root_dir: Path, bundle_dir: Path) -> tuple[Path | None, Path | None]:
-    """Locates matching .docx and .pdf files for a given bundle directory."""
+    """Locate primary `.pdf` (excluding `*_raw_scan.pdf`) and `.docx` files for a bundle."""
     slug = bundle_dir.name
     pdf_path: Path | None = None
     docx_path: Path | None = None
 
-    # Search PDF locations
     pdf_candidates = (
         [
             bundle_dir / f"{slug}.pdf",
             bundle_dir / "sources" / f"{slug}.pdf",
         ]
-        + sorted(bundle_dir.glob("*.pdf"), key=lambda p: p.name)
+        + sorted(
+            (p for p in bundle_dir.glob("*.pdf") if not p.name.endswith("_raw_scan.pdf")),
+            key=lambda p: p.name,
+        )
         + (
-            sorted((bundle_dir / "sources").glob("*.pdf"), key=lambda p: p.name)
+            sorted(
+                (
+                    p
+                    for p in (bundle_dir / "sources").glob("*.pdf")
+                    if not p.name.endswith("_raw_scan.pdf")
+                ),
+                key=lambda p: p.name,
+            )
             if (bundle_dir / "sources").exists()
             else []
         )
@@ -95,7 +162,6 @@ def find_bundle_assets(root_dir: Path, bundle_dir: Path) -> tuple[Path | None, P
             pdf_path = p
             break
 
-    # Search DOCX locations
     extracted_dir = root_dir / ".md" / "extracted_docs" / slug
     docx_candidates = (
         (
@@ -119,16 +185,99 @@ def find_bundle_assets(root_dir: Path, bundle_dir: Path) -> tuple[Path | None, P
 
 
 def extract_docx_data(docx_path: Path) -> tuple[list[str], int, str]:
-    """Reads paragraphs, tables count, and text from DOCX."""
+    """Read body paragraphs, tables count, and full text (including table cells) from DOCX."""
     doc = Document(str(docx_path))
     docx_paras = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-    return docx_paras, len(doc.tables), "\n".join(docx_paras)
+    cell_texts: list[str] = []
+    seen_tcs: set[int] = set()
+    for tbl in doc.tables:
+        for row in tbl.rows:
+            for cell in row.cells:
+                tc_id = id(cell._tc)
+                if tc_id in seen_tcs:
+                    continue
+                seen_tcs.add(tc_id)
+                txt = " ".join(cell.text.split()).strip()
+                if txt:
+                    cell_texts.append(txt)
+    combined_text = "\n".join(docx_paras + cell_texts)
+    return docx_paras, len(doc.tables), combined_text
 
 
 def extract_pdf_data(pdf_path: Path) -> tuple[int, str]:
-    """Extracts page count and full text from PDF."""
+    """Extract page count and full text from PDF via `ccba_pdf_prep` seam."""
     pages_text = extract_pdf_page_texts(pdf_path, suppress_errors=True)
     return len(pages_text), "".join(page_text + "\n" for page_text in pages_text)
+
+
+def locate_pdf_page_spans(
+    pdf_path: Path | None,
+    queries: list[str],
+    *,
+    pdf_origin: str | None = None,
+    monotonic: bool = True,
+) -> list[tuple[int | None, int | None]]:
+    """Map ordered heading/title queries to 1-indexed `(pdf_page_start, pdf_page_end)` spans.
+
+    Returns `(None, None)` for every item when `pdf_origin == 'gazette_scan_pdf'` or the PDF
+    lacks an extractable vector text layer.
+    """
+    if not queries:
+        return []
+    if pdf_path is None or not pdf_path.is_file() or pdf_origin == PDF_ORIGIN_GAZETTE_SCAN:
+        return [(None, None)] * len(queries)
+
+    raw_pages = extract_pdf_page_texts(pdf_path, suppress_errors=True)
+    if not raw_pages:
+        return [(None, None)] * len(queries)
+
+    norm_pages = [normalize_text(pt) for pt in raw_pages]
+    if sum(len(np) for np in norm_pages) < 200:
+        return [(None, None)] * len(queries)
+
+    total_pages = len(norm_pages)
+    starts: list[int | None] = []
+    cursor_idx = 0
+
+    for q in queries:
+        nq = normalize_text(q)
+        if not nq:
+            starts.append(None)
+            continue
+        probes = [nq[:55], nq[:32], nq[:20]]
+        probes = [pr.strip() for pr in probes if len(pr.strip()) >= 5]
+        found_page: int | None = None
+        search_ranges = (
+            (range(cursor_idx, total_pages), range(0, cursor_idx))
+            if monotonic
+            else (range(0, total_pages),)
+        )
+        for probe in probes:
+            for r_span in search_ranges:
+                for p_idx in r_span:
+                    if probe in norm_pages[p_idx]:
+                        found_page = p_idx + 1
+                        if monotonic and p_idx >= cursor_idx:
+                            cursor_idx = p_idx
+                        break
+                if found_page is not None:
+                    break
+            if found_page is not None:
+                break
+        starts.append(found_page)
+
+    spans: list[tuple[int | None, int | None]] = []
+    for idx, p_start in enumerate(starts):
+        if p_start is None:
+            spans.append((None, None))
+            continue
+        p_end = total_pages
+        for nxt in starts[idx + 1 :]:
+            if nxt is not None:
+                p_end = max(p_start, nxt)
+                break
+        spans.append((p_start, min(total_pages, p_end)))
+    return spans
 
 
 def _parse_article_id(raw: str) -> int | str | None:
@@ -150,7 +299,7 @@ def _article_sort_key(item: int | str) -> tuple[int, str]:
 
 
 def check_structure_alignment(pdf_text: str, docx_paras: list[str]) -> dict[str, Any]:
-    """Extracts articles/chapters from PDF & DOCX and calculates match parity."""
+    """Extract articles/chapters/appendices from PDF & DOCX and calculate match parity."""
     pdf_nfc = unicodedata.normalize("NFC", pdf_text)
     docx_nfc = [unicodedata.normalize("NFC", p) for p in docx_paras]
 
@@ -194,27 +343,70 @@ def check_structure_alignment(pdf_text: str, docx_paras: list[str]) -> dict[str,
     }
 
 
-def compute_text_parity(pdf_text: str, docx_paras: list[str]) -> float:
-    """Calculates text parity score by sampling paragraphs (>40 chars)."""
+def compute_text_parity(pdf_text: str, docx_paras: list[str]) -> float | None:
+    """Calculate text parity score by sampling paragraphs (`>= 40` chars, fallback `>= 10` chars).
+
+    Returns `None` when the PDF is a raster scan (`len(clean_pdf) < 200`) or `docx_paras` has
+    zero sampleable paragraphs, eliminating fake `100.0%` scan scores.
+    """
     clean_pdf = normalize_text(pdf_text)
     if not clean_pdf or len(clean_pdf) < 200:
-        # Scanned PDF image scan without OCR layer
-        return 100.0
+        return None
+
+    for min_len in (40, 10):
+        matched, total = 0, 0
+        for p in docx_paras:
+            p_nfc = unicodedata.normalize("NFC", p)
+            if len(p_nfc) >= min_len:
+                probe = normalize_text(p_nfc[:50])
+                if not probe:
+                    continue
+                total += 1
+                if probe in clean_pdf:
+                    matched += 1
+        if total > 0:
+            return matched / total * 100.0
+    return None
+
+
+def check_3way_table_csv_parity(bundle_dir: Path, pdf_full_text: str) -> float | None:
+    """Sample extracted CSV table cells (`>= 12` chars) against born-digital PDF text layer."""
+    csv_dir = bundle_dir / "tables" / "csv"
+    if not csv_dir.is_dir():
+        return None
+    clean_pdf = normalize_text(pdf_full_text)
+    if len(clean_pdf) < 200:
+        return None
 
     matched, total = 0, 0
-    for p in docx_paras:
-        p_nfc = unicodedata.normalize("NFC", p)
-        if len(p_nfc) >= 40:
-            total += 1
-            if normalize_text(p_nfc[:50]) in clean_pdf:
-                matched += 1
-    return (matched / total * 100.0) if total else 100.0
+    for csv_file in sorted(csv_dir.glob("*.csv"), key=lambda p: p.name):
+        try:
+            with csv_file.open("r", encoding="utf-8-sig", newline="") as fh:
+                for row in csv.reader(fh):
+                    for cell in row:
+                        first_line = cell.splitlines()[0].strip() if cell else ""
+                        if "—" in first_line:
+                            first_line = first_line.split("—")[-1].strip()
+                        nc = normalize_text(first_line)
+                        if len(nc) >= 12:
+                            total += 1
+                            if nc[:35] in clean_pdf:
+                                matched += 1
+                            if total >= 120:
+                                break
+                    if total >= 120:
+                        break
+        except OSError:
+            continue
+        if total >= 120:
+            break
+    return (matched / total * 100.0) if total > 0 else None
 
 
 def verify_bundle_docx_vs_pdf(
     root_dir: Path, bundle_dir: Path, doc_entry: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Audits provenance between DOCX source and official PDF for any bundle."""
+    """Audit bilateral provenance between DOCX, OKF artifacts, and official PDF using 4-tier `pdf_origin`."""
     slug = bundle_dir.name
     pdf_path, docx_path = find_bundle_assets(root_dir, bundle_dir)
 
@@ -226,26 +418,52 @@ def verify_bundle_docx_vs_pdf(
         }
 
     pdf_pages, pdf_full_text = extract_pdf_data(pdf_path)
-    docx_paras, docx_tables, docx_full_text = extract_docx_data(docx_path)
-    is_scanned = len(pdf_full_text.strip()) < 200
+    docx_paras, docx_tables, _docx_full_text = extract_docx_data(docx_path)
+    sources_dir = bundle_dir / "sources"
+    raw_scans = (
+        sorted(sources_dir.glob("*_raw_scan.pdf"), key=lambda p: p.name)
+        if sources_dir.is_dir()
+        else []
+    )
+    declared_origin = str(doc_entry.get("pdf_origin", "")).strip() if doc_entry else ""
+    pdf_origin = classify_pdf_origin(
+        pdf_path,
+        raw_scans[0] if raw_scans else None,
+        declared_origin or None,
+        preloaded_pdf_text=pdf_full_text,
+    )
+    is_scanned = pdf_origin == PDF_ORIGIN_GAZETTE_SCAN
 
     struct = check_structure_alignment(pdf_full_text, docx_paras)
     parity_rate = compute_text_parity(pdf_full_text, docx_paras)
+    csv_parity_rate: float | None = None
 
-    if is_scanned:
-        # Scanned image scan PDF (Ground Truth Gazette)
+    if pdf_origin == PDF_ORIGIN_GAZETTE_SCAN:
+        verification_mode = "sha256_scan_only"
         overall_pass = pdf_pages > 0 and len(docx_paras) > 0
+    elif pdf_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED:
+        verification_mode = "dual_pdf_render_anchor"
+        overall_pass = (
+            pdf_pages > 0 and parity_rate is not None and parity_rate >= GATE_0_MIN_DOCX_PDF_PARITY
+        )
     else:
+        verification_mode = "independent_3way_referee"
+        csv_parity_rate = check_3way_table_csv_parity(bundle_dir, pdf_full_text)
         doc_num = doc_entry.get("document_number", "") if doc_entry else ""
         num_match = (normalize_text(doc_num) in normalize_text(pdf_full_text)) if doc_num else True
+        csv_ok = csv_parity_rate is None or csv_parity_rate >= 60.0
         overall_pass = (
             len(struct["missing_in_docx"]) == 0
+            and parity_rate is not None
             and parity_rate >= GATE_0_MIN_DOCX_PDF_PARITY
             and num_match
+            and csv_ok
         )
 
     return {
         "doc_id": slug,
+        "pdf_origin": pdf_origin,
+        "verification_mode": verification_mode,
         "is_scanned": is_scanned,
         "pdf_pages": pdf_pages,
         "docx_paras": len(docx_paras),
@@ -259,11 +477,14 @@ def verify_bundle_docx_vs_pdf(
         "appendices_pdf": struct["appendices_pdf"],
         "appendices_docx": struct["appendices_docx"],
         "text_parity_rate": parity_rate,
+        "csv_cell_parity_rate": csv_parity_rate,
         "overall_pass": overall_pass,
     }
 
 
 class ParityResult(tuple[float, list[tuple[int, str]]]):
+    """Tuple-compatible verbatim parity result between DOCX paragraphs and Markdown."""
+
     def __new__(
         cls, parity_rate: float, missing_paras: list[tuple[int, str]], effective_paras: int = 0
     ) -> ParityResult:
@@ -302,7 +523,7 @@ def compute_docx_to_markdown_parity(docx_paras: list[str], combined_md: str) -> 
 
     norm_md = norm_words(combined_md)
     if not docx_paras:
-        return ParityResult(100.0, [], 0)
+        return ParityResult(0.0, [], 0)
 
     missing_paras: list[tuple[int, str]] = []
     effective_docx_paras = 0
@@ -325,7 +546,6 @@ def compute_docx_to_markdown_parity(docx_paras: list[str], combined_md: str) -> 
         if matched:
             effective_docx_paras += 1
         else:
-            # Check if paragraph is administrative enacting preamble (conforming to ADR 0021 Pure Body)
             p_low = re.sub(r"\s+", " ", unicodedata.normalize("NFC", p).strip().lower())
             if (
                 p_low.startswith("căn cứ ")
@@ -343,8 +563,8 @@ def compute_docx_to_markdown_parity(docx_paras: list[str], combined_md: str) -> 
 
     parity_rate = (
         ((effective_docx_paras - len(missing_paras)) / effective_docx_paras) * 100.0
-        if effective_docx_paras
-        else 100.0
+        if effective_docx_paras > 0
+        else 0.0
     )
     return ParityResult(parity_rate, missing_paras, effective_docx_paras)
 
@@ -367,7 +587,6 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
     if not docx_paras_raw:
         return {"status": "skipped", "message": "DOCX has no non-empty paragraphs"}
 
-    # Exclude administrative circular wrapper if present before technical regulation (ADR 0021)
     has_circular = any(
         k in p.upper()
         for p in docx_paras_raw[:15]
@@ -432,7 +651,7 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
         if "sources" not in md_f.parts:
             try:
                 md_texts.append(md_f.read_text(encoding="utf-8"))
-            except Exception:
+            except OSError:
                 pass
 
     tables_dir = bundle_dir / "tables"
@@ -440,21 +659,22 @@ def verify_bundle_docx_vs_markdown(bundle_dir: Path) -> dict[str, Any]:
         for csv_f in sorted(tables_dir.rglob("*.csv")):
             try:
                 md_texts.append(csv_f.read_text(encoding="utf-8"))
-            except Exception:
+            except OSError:
                 pass
 
     combined_md = "\n".join(md_texts)
     parity_res = compute_docx_to_markdown_parity(docx_paras, combined_md)
     parity_rate, missing_paras = parity_res
 
+    effective_paras = int(getattr(parity_res, "effective_paras", 0))
     return {
         "status": "success",
         "bundle_name": bundle_dir.name,
-        "docx_paras": getattr(parity_res, "effective_paras", len(docx_paras)),
+        "docx_paras": effective_paras,
         "parity_rate": parity_rate,
         "missing_count": len(missing_paras),
         "missing_paras": missing_paras,
-        "pass": parity_rate >= GATE_11_MIN_VERBATIM_PARITY,
+        "pass": effective_paras > 0 and parity_rate >= GATE_11_MIN_VERBATIM_PARITY,
     }
 
 
@@ -464,7 +684,6 @@ def verify_nd207_docx_vs_pdf(root_dir: Path) -> dict[str, Any]:
     return verify_bundle_docx_vs_pdf(root_dir, bundle_dir)
 
 
-# Public aliases
 verify_docx_against_pdf = verify_bundle_docx_vs_pdf
 verify_docx_against_markdown = verify_bundle_docx_vs_markdown
 
@@ -497,11 +716,10 @@ def main() -> int:
                 target_bundles.append(candidate)
                 break
     else:
-        # Default or --all: scan all categories
         for cat in ["01_vbpl", "02_qcvn", "03_tcvn"]:
             cat_dir = legal_docs / cat
             if cat_dir.exists():
-                for b in cat_dir.iterdir():
+                for b in sorted(cat_dir.iterdir(), key=lambda p: p.name):
                     if b.is_dir() and not b.name.startswith("."):
                         p_path, d_path = find_bundle_assets(root_dir, b)
                         if p_path and d_path:
@@ -521,8 +739,10 @@ def main() -> int:
             continue
 
         status_str = "✅ PASS" if res["overall_pass"] else "❌ FAIL"
+        rate_val = res["text_parity_rate"]
+        parity_str = f"{rate_val:.1f}%" if isinstance(rate_val, float) else "SCAN (SHA-256)"
         print(
-            f"• [{b.name[:35]:<35}] | PDF: {res['pdf_pages']:<3} trang | DOCX: {res['docx_paras']:<4} đoạn | Parity: {res['text_parity_rate']:.1f}% | {status_str}"
+            f"• [{b.name[:35]:<35}] | {res['pdf_origin']:<24} | PDF: {res['pdf_pages']:<3} tr | Parity: {parity_str:<14} | {status_str}"
         )
         if not res["overall_pass"]:
             all_passed = False
@@ -531,11 +751,10 @@ def main() -> int:
 
     print("=================================================================")
     if all_passed:
-        print("🎉 PASSED GATE 0: 100% tệp DOCX khớp chuẩn xác với PDF Công báo gốc!")
+        print("🎉 PASSED GATE 0: 100% tệp DOCX khớp chuẩn xác với PDF nguồn!")
         return 0
-    else:
-        print("❌ FAILED GATE 0: Phát hiện sai biệt dữ liệu giữa DOCX và PDF.")
-        return 1
+    print("❌ FAILED GATE 0: Phát hiện sai biệt dữ liệu giữa DOCX và PDF.")
+    return 1
 
 
 if __name__ == "__main__":
