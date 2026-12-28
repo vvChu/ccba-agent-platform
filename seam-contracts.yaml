@@ -20,9 +20,9 @@ cards:
     kind: package
     binding:
       mode: local_import
-    import_path: ccba_ooxml:DocxDocument,XlsxTemplateFiller,XlsxWorkbookWriter,XlsxReader,CalculationSheetBuilder,build_calc_sheet_from_yaml,TechnicalReportBuilder,build_tech_report_from_yaml
+    import_path: ccba_ooxml:DocxDocument,XlsxTemplateFiller,XlsxWorkbookWriter,XlsxReader,CalculationSheetBuilder,build_calc_sheet_from_yaml,TechnicalReportBuilder,build_tech_report_from_yaml,run_soffice
     capability:
-      in: [docx, xlsx, pptx, markdown]
+      in: [doc, docx, xlsx, pptx, markdown]
       out: [docx, xlsx, structured_table, markdown]
     hardware: [any]
     failure_modes: [corrupted_zip, schema_mismatch]
@@ -34,7 +34,7 @@ cards:
     kind: package
     binding:
       mode: local_import
-    import_path: ccba_pdf_prep:PDFProcessingPipeline
+    import_path: ccba_pdf_prep:PDFProcessingPipeline,extract_pdf_page_texts
     capability:
       in: [pdf]
       out: [tiles, segments, text, png]
@@ -51,7 +51,7 @@ cards:
     command: /ccba-legal-ingest
     skill_path: .agents/skills/ccba-legal-ingest/SKILL.md
     capability:
-      in: [pdf, docx, tvpl_url]
+      in: [pdf, doc, docx, tvpl_url]
       out: [okf_bundle, clauses_json]
     hardware: [any]
     failure_modes: [tvpl_captcha, invalid_okf_structure]
@@ -260,8 +260,8 @@ cards:
       endpoint_env: RAG_SERVICE_URL
     import_path: ccba_legal.mcp_server:run_legal_mcp_cli,serve_legal_mcp
     capability:
-      in: [legal_query, doc_id]
-      out: [legal_rag_results, citation_graph, document_preview]
+      in: [legal_query, doc_id, clause_id, table_id, template_id]
+      out: [legal_rag_results, citation_graph, document_preview, legal_clause, legal_table, legal_template, bundle_assets]
     hardware: [any]
     failure_modes: [health_timeout, missing_corpus, auth_error]
     owner: hub-legal
