@@ -4,13 +4,13 @@
 - **Trạng thái:** `[IMPLEMENTING — docs/upgrade-legal-skills-okf-v25]` *(Pre-Impl `6c3b6e5c` $\to$ `634dbe43` `APPROVE_PLAN`, Risk `2`, `0` blk)*
 - **ADR-0061 Receipt (`index_sha256`):** `68cc9aa71541bd82458250361321e96a447daaa1c640335c368e404e65efba12` (tái sử dụng `legal_rag.v1`, `legal_ingest.v1`, `legal_advisor.v1`, `ooxml_processor.v1`)
 - **Tài liệu & Mã nguồn đối soát:**
-  - [../../packages/ccba-legal-intel/AGENTS.md](../../packages/ccba-legal-intel/AGENTS.md)
-  - [../../packages/ccba-legal-intel/src/ccba_legal/mcp_server.py](../../packages/ccba-legal-intel/src/ccba_legal/mcp_server.py)
-  - [../../packages/ccba-legal-intel/src/ccba_legal/engine.py](../../packages/ccba-legal-intel/src/ccba_legal/engine.py)
-  - [../../packages/ccba-legal-intel/src/ccba_legal/_bundle_assets.py](../../packages/ccba-legal-intel/src/ccba_legal/_bundle_assets.py)
-  - [../../packages/ccba-legal-intel/src/ccba_legal/provenance.py](../../packages/ccba-legal-intel/src/ccba_legal/provenance.py)
-  - [../../scripts/sync_hub_adr_matrix.py](../../scripts/sync_hub_adr_matrix.py)
-  - [../../docs/adr/0067-one-way-door-manifest-and-backpressure-circuit-breaker.md](../../docs/adr/0067-one-way-door-manifest-and-backpressure-circuit-breaker.md)
+  - [../../../packages/ccba-legal-intel/AGENTS.md](../../../packages/ccba-legal-intel/AGENTS.md)
+  - [../../../packages/ccba-legal-intel/src/ccba_legal/mcp_server.py](../../../packages/ccba-legal-intel/src/ccba_legal/mcp_server.py)
+  - [../../../packages/ccba-legal-intel/src/ccba_legal/engine.py](../../../packages/ccba-legal-intel/src/ccba_legal/engine.py)
+  - [../../../packages/ccba-legal-intel/src/ccba_legal/_bundle_assets.py](../../../packages/ccba-legal-intel/src/ccba_legal/_bundle_assets.py)
+  - [../../../packages/ccba-legal-intel/src/ccba_legal/provenance.py](../../../packages/ccba-legal-intel/src/ccba_legal/provenance.py)
+  - [../../../scripts/sync_hub_adr_matrix.py](../../../scripts/sync_hub_adr_matrix.py)
+  - [../../../docs/adr/0067-one-way-door-manifest-and-backpressure-circuit-breaker.md](../../../docs/adr/0067-one-way-door-manifest-and-backpressure-circuit-breaker.md)
 
 ## 1. Cây Quyết Định Đã Khóa (`Q1`–`Q2`)
 
