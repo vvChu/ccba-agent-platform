@@ -63,14 +63,33 @@ def _intersect_reviewed_files_sha256(
     verdicts: dict[str, PeerVerdictBlock],
 ) -> dict[str, str] | None:
     """Intersect non-None reviewed_files_sha256 maps across completed profiles (preserving `{}`)."""
+    from ._door_snapshot import BULK_OVERFLOW_SENTINEL_KEY, TOCTOU_MODIFIED_SENTINEL
+
     if not comp_profiles:
         return None
-    maps = [verdicts[p].reviewed_files_sha256 for p in comp_profiles]
-    if any(m is None for m in maps):
+    raw_maps = [verdicts[p].reviewed_files_sha256 for p in comp_profiles]
+    if any(m is None for m in raw_maps):
         return None
-    common = dict(maps[0] or {})
+    maps: list[dict[str, str]] = [m for m in raw_maps if m is not None]
+    if any(BULK_OVERFLOW_SENTINEL_KEY in m for m in maps):
+        common: dict[str, str] = {}
+        if all(m.get(BULK_OVERFLOW_SENTINEL_KEY) == "1" for m in maps):
+            common[BULK_OVERFLOW_SENTINEL_KEY] = "1"
+        all_keys = sorted({k for m in maps for k in m if k != BULK_OVERFLOW_SENTINEL_KEY})
+        for key in all_keys:
+            vals = [m.get(key) for m in maps]
+            first = vals[0]
+            if (
+                first is not None
+                and first != TOCTOU_MODIFIED_SENTINEL
+                and all(v == first for v in vals)
+            ):
+                common[key] = first
+            else:
+                common[key] = TOCTOU_MODIFIED_SENTINEL
+        return common
+    common = dict(maps[0])
     for m in maps[1:]:
-        assert m is not None
         common = {k: v for k, v in common.items() if m.get(k) == v}
     return common
 

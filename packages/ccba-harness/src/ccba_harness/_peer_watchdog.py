@@ -526,10 +526,16 @@ def _resolve_profile_tool_policy(
     is_signoff: bool = False,
 ) -> tuple[Any, Any, Any, Any]:
     """Resolves tool allow/deny lists and system prompt for a profile invocation."""
+    del is_signoff
     tools, disallowed, deny = spec.get("tools"), spec.get("disallowed_tools"), spec.get("deny")
     sys_prompt = spec.get("system_prompt")
+    base_sys = (
+        lineage_prompt
+        if (lineage_prompt and sys_prompt == AUDIT_BASE_SYSTEM_PROMPT)
+        else sys_prompt
+    )
     if no_tools:
-        eff_sys = sys_prompt if eff_resume else adapt_system_prompt_for_no_tools(sys_prompt)
+        eff_sys = base_sys if eff_resume else adapt_system_prompt_for_no_tools(base_sys)
         return None, list(NO_TOOLS_DISALLOW_LIST), ["*"], eff_sys
     if eff_resume and tools is None and deny == ["*"]:
         return (
@@ -538,9 +544,7 @@ def _resolve_profile_tool_policy(
             ["Bash", "Write", "Edit", "WebFetch"],
             lineage_prompt or AUDIT_BASE_SYSTEM_PROMPT,
         )
-    if is_signoff and sys_prompt == AUDIT_BASE_SYSTEM_PROMPT and lineage_prompt:
-        sys_prompt = lineage_prompt
-    return tools, disallowed, deny, sys_prompt
+    return tools, disallowed, deny, base_sys
 
 
 def _resolve_lineage_prompt_for_profile(
@@ -551,10 +555,11 @@ def _resolve_lineage_prompt_for_profile(
     prompt_path: Path | None,
     no_tools: bool,
 ) -> tuple[bool, str | None]:
-    """Computes lineage-aware system prompt override once for signoff_diff or resumed no-tools."""
+    """Computes lineage-aware system prompt override once for signoff_diff, arch_audit, or resumed no-tools."""
     is_signoff = effective_profile == "signoff_diff" or spec is PROFILE_SPECS.get("signoff_diff")
-    if is_signoff:
-        return True, _resolve_phase_system_prompt(
+    is_arch_audit = effective_profile == "arch_audit" or spec is PROFILE_SPECS.get("arch_audit")
+    if is_signoff or is_arch_audit:
+        return is_signoff, _resolve_phase_system_prompt(
             eff_resume, envelope, prompt_path, fallback_on_missing_lineage=True
         )
     if eff_resume and not no_tools and spec.get("tools") is None and spec.get("deny") == ["*"]:

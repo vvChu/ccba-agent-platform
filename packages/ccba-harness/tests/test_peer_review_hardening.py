@@ -1772,3 +1772,47 @@ def test_billing_exhaustion_4h_cooldown_and_negative_controls(
             encoding="utf-8",
         )
         assert has_terminal_quota_retry(f"sid-bill-neg-{idx}", session_root=sess_root) is False
+
+
+def test_progress_tag_family_regex_and_cost_guard_sanitization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Family tag filter captures [PREFLIGHT-COST-GUARD] & new tags, excludes [PEER-SUMMARY], strips sid."""
+    from ccba_harness._peer_progress import (
+        build_stderr_progress_handler,
+        is_progress_line,
+        sanitize_progress_log_line,
+    )
+
+    for accepted in (
+        "[PREFLIGHT-COST-GUARD] Prompt 'p_r2.md' is a Pass 2+ §20.3 follow-up for same-phase session abc123",
+        "[PEER-FUTURE-SIGNAL-2] future diagnostic",
+        "[PREFLIGHT-NEW-GATE] future preflight",
+        "[WARN-CUSTOM-CHECK] future warning",
+    ):
+        assert is_progress_line(accepted) is True, accepted
+
+    for rejected in (
+        "[PEER-SUMMARY] Verdict: APPROVE | Risk: 1",
+        "[PEER-lowercase] invalid tag",
+        "[PEER-BAD SPACE] invalid tag",
+        "plain stderr line",
+    ):
+        assert is_progress_line(rejected) is False, rejected
+
+    raw_cg = (
+        "[PREFLIGHT-COST-GUARD] Prompt 'p_r2.md' is a Pass 2+ §20.3 follow-up for "
+        "same-phase session secret-sid-9999 but requests heavy profile 'code_review'"
+    )
+    assert sanitize_progress_log_line(raw_cg) == "[PREFLIGHT-COST-GUARD] heavy follow-up blocked"
+
+    log_path = tmp_path / "live_progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_path))
+    notifs: list[dict[str, Any]] = []
+    handler = build_stderr_progress_handler("peer_dispatch", "tok-cg", notifs.append, lambda: False)
+    handler(raw_cg + "\n")
+    persisted = log_path.read_text(encoding="utf-8")
+    assert "[PREFLIGHT-COST-GUARD] heavy follow-up blocked" in persisted
+    assert "secret-sid-9999" not in persisted
+    assert len(notifs) == 1
+    assert "secret-sid-9999" not in notifs[0]["params"]["message"]

@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-29] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `FINAL_ACCEPT` — Phân Tầng SHA-256 Bulk-Dirty, Định Tuyến Auto-Diff `arch_audit` Post-Impl & Chuẩn Hóa Họ Tag `peer-mcp` (`fix/peer-bulk-sha-and-arch-diff`, `AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md](decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` và Pre-Impl Peer Plan Audit 2 Pass (`grok-4.7-build` `bb298944` `4B/3A` $\to$ `signoff_diff` `b41f0ea2` **`FINAL_ACCEPT`**, Risk `2`, `0` blocking; `ADR-0061` receipt `68cc9aa7` → `peer_dispatch.v1`): (`Q1`) tách leaf `_door_snapshot.py` phân tầng ưu tiên SHA-256 `Tier 1..4` trong trần `64` tệp cho kho bulk-dirty kèm sentinel `'::bulk_overflow::'` & `'__TOCTOU_MODIFIED__'`, đóng kín cả nhánh `post_sha is None` và `co-review` lệch khóa; (`Q2`) định tuyến động `arch_audit` ở pha Post-Impl sang `24 KB` auto-diff + `CODE_REVIEW_SYSTEM_PROMPT` trên cả nhánh có tools lẫn `no_tools` và xóa `del prompt_path` ở `_peer_prompt_context.py`; (`Q3`) chuẩn hóa `_PROGRESS_TAG_RE` cho họ `[PEER-*] / [PREFLIGHT-*] / [WARN-*]` và sanitize `[PREFLIGHT-COST-GUARD]` về chuỗi tĩnh, kéo `_peer_failover_signals.py` xuống `~632 / 650` LOC. Dừng chờ `proceed`.
+
 ## [2026-12-29] [synthesize] | Phát Hành Gia Cố Peer Review Hậu PR `#1188`/`#1194`/`#1196` (`PR #1199 @ b700f709`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
