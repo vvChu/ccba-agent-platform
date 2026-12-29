@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-29] [synthesize] | Phát Hành Gia Cố Peer Review Hậu PR `#1188`/`#1194`/`#1196` (`PR #1199 @ b700f709`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất `PR #1199` (`b700f709`, `--squash` từ `764f5b02`, `19` files, `+1,422/-412`, xóa worktree & branch local/remote): tách leaf `_peer_session_discovery.py` giữ trọn 8 split modules `< 650` LOC (`peer.py` `0` edits `648/650`), khóa kép 3 lớp auto-resume/sticky, thêm safety-net `grok-4.7` + `High-Risk Parent Reasoning Gate` + full-turn `parse_verdict_from_md` chat-tail synthesis, tắt cảnh báo giả worker tạm `peer_co_review` và tỉa *Superseded Prompt* khỏi `pending_grok`. Pre-Impl `9c6e6de5` $\to$ `d5159ef1`, Post-Impl `4395dde9` $\to$ `515a9c2b` (`grok-4.7-build`, **`FINAL_ACCEPT`**, Risk `1`, `0` blk / `0` adv), `4/4` Live Outside Checks PASS, TRIHT `12/12` (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `2777d007` PASS.
+
 ## [2026-12-29] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) — Xử Lý Triệt Để 4 Lỗi Vận Hành Peer Review Hậu PR `#1188`/`#1194`/`#1196` (`fix/peer-post-upgrade-hardening`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

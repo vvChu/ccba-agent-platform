@@ -1,7 +1,7 @@
 # Quyết Định `/ccba-grilling` (`Q1`–`Q3`) — Xử Lý Triệt Để 4 Lỗi Vận Hành Peer Review Hậu PR `#1188`/`#1194`/`#1196`
 
 > **Ngày chốt:** 2026-12-29  
-> **Trạng thái:** `[IMPLEMENTED & VERIFIED — fix/peer-post-upgrade-hardening, Pre-Impl 9c6e6de5 → d5159ef1 FINAL_ACCEPT 0 blk, Post-Impl 4395dde9 → 515a9c2b FINAL_ACCEPT 0 blk / 0 adv, 1,043 tests & 8/8 CI PASS]`  
+> **Trạng thái:** `[COMPLETED — PR #1199 @ b700f709, Pre-Impl 9c6e6de5 → d5159ef1 FINAL_ACCEPT 0 blk, Post-Impl 4395dde9 → 515a9c2b FINAL_ACCEPT 0 blk / 0 adv, TRIHT 12/12 & Hub CI 8/8 PASS]`  
 > **Cổng bàn giao (`ADR-0067`):** `ONE_WAY_DOOR` (`1` Atomic PR trên worktree `/tmp/wt-peer-post-upgrade-hardening` từ `origin/main` @ `ad83befa` — tách leaf `_peer_session_discovery.py` + chạm `7` module nội bộ `ccba-harness`, giữ `peer.py` bất biến `648/650` LOC)  
 > **ADR-0061 Audit Receipt (`index_sha256`):** `68cc9aa71541bd82458250361321e96a447daaa1c640335c368e404e65efba12`
 > - Query (`ccba-platform find-seam --in peer_prompt --out peer_verdict --json`): `MATCH` → `peer_dispatch.v1` (`ccba_harness:run_peer_dispatch_cli,run_peer_mcp_cli`)
