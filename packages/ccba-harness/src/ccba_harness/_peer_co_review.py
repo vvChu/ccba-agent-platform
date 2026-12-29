@@ -337,16 +337,19 @@ def _run_co_review_workers(
     from . import peer as _peer_mod
 
     def _worker(item: tuple[str, Path, Path]) -> tuple[str, PeerVerdictBlock | None]:
+        from ._peer_refusal_guard import suppress_non_canonical_path_warnings  # noqa: PLC0415
+
         p_name, p_prompt, p_out = item
         spec = PROFILE_SPECS.get(p_name, {})
-        ok = _peer_mod.invoke_grok_cli(
-            prompt_path=p_prompt,
-            profile=p_name,
-            timeout=timeout if timeout is not None else spec.get("timeout"),
-            worktree=worktree,
-            fork_session=fork_session,
-            workspace_root=workspace_root,
-        )
+        with suppress_non_canonical_path_warnings():
+            ok = _peer_mod.invoke_grok_cli(
+                prompt_path=p_prompt,
+                profile=p_name,
+                timeout=timeout if timeout is not None else spec.get("timeout"),
+                worktree=worktree,
+                fork_session=fork_session,
+                workspace_root=workspace_root,
+            )
         if not ok or not p_out.exists():
             return p_name, None
         out_str, _ = _peer_mod.safe_read_and_hash(p_out)

@@ -480,6 +480,7 @@ PROFILE_SPECS: dict[str, dict[str, Any]] = {
             "apikeyfun-claude-opus-5-5",
             "gemini-4-carbon-high",
             "gemini-4-hydrogen-xhigh",
+            "grok-4.7",
         ],  # ccba:allow-raw-model
         "max_turns": 4,
         "tools": ["read_file", "grep", "list_dir"],

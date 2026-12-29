@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -14,6 +13,7 @@ from typing import Any
 from ._mutex import FileMutexLock
 from ._parameter_cleanliness import _run_git_ro
 from ._peer_models import extract_frontmatter, parse_envelope_from_md, parse_verdict_from_md
+from ._peer_session_discovery import has_strict_pass2_round_suffix
 
 DEFAULT_DEDUP_TTL_SECONDS = 900.0
 MAX_DISPATCH_RECEIPTS = 200
@@ -25,10 +25,6 @@ _BRACKETED_TRIAGE_TAGS: tuple[str, ...] = (
     "[ADOPT_AS_IS]",
     "[ADOPT_ADAPTED]",
     "[REBUT_WITH_EVIDENCE]",
-)
-_STRICT_PASS2_ROUND_RE = re.compile(
-    r"(?:^|[-_])(?:v[2-9]\d*|r[2-9]\d*|round[2-9]\d*|pass[2-9]\d*|p[2-9]\d*|00[2-9])(?:[-_.]|$)",
-    re.IGNORECASE,
 )
 _HEAVY_PASS1_PROFILES: frozenset[str] = frozenset({"code_review", "audit_plan", "arch_audit"})
 
@@ -533,7 +529,7 @@ def check_pass2_heavy_profile_leak(
         return True
     cur_req = str(envelope.request_id or "")
     if not (
-        _STRICT_PASS2_ROUND_RE.search(prompt_path.stem) or _STRICT_PASS2_ROUND_RE.search(cur_req)
+        has_strict_pass2_round_suffix(prompt_path.stem) or has_strict_pass2_round_suffix(cur_req)
     ):
         return True
     _, body = extract_frontmatter(content)

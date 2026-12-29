@@ -144,6 +144,9 @@ def compute_pending_queues(
         if now_ts is not None
         else max((float(i.get("mtime", 0.0)) for i in registry.values()), default=0.0)
     )
+    from ._peer_session_discovery import collect_superseded_prompt_names  # noqa: PLC0415
+
+    superseded = collect_superseded_prompt_names(registry)
     pending_grok: list[str] = []
     pending_anti: list[str] = []
     for name, item in registry.items():
@@ -157,7 +160,7 @@ def compute_pending_queues(
                 for c in cand_outs
             )
             if env.request_id not in answered_ids and not is_fresher_out:
-                if _is_stale_prompt(item, env, ref_ts, max_age_seconds):
+                if name in superseded or _is_stale_prompt(item, env, ref_ts, max_age_seconds):
                     if stale_dropped_out is not None:
                         stale_dropped_out.append(name)
                 else:

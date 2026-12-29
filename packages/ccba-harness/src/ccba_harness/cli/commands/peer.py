@@ -164,43 +164,48 @@ def _resolve_dry_run_chain_and_lines(
     eff_resume: str | None,
     cwd: Path | None = None,
     profile: str | None = None,
+    peer_dir: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Resolve effective dry-run candidate chain (size-guard, cooldown, sticky) and diagnostic lines."""
-    from ccba_harness._peer_failover import (
-        _apply_local_size_guard,
-        apply_session_sticky_affinity,
-        is_cooldown_ignored,
-        load_active_cooldowns,
-    )
-    from ccba_harness._peer_refusal_guard import (
-        format_dry_run_diag_lines,
-        resolve_candidate_cooldown,
-    )
+    from ccba_harness import _peer_failover as _pf
+    from ccba_harness import _peer_refusal_guard as _prg
+    from ccba_harness import _peer_session_discovery as _psd
 
     p_bytes = len(content.encode("utf-8")) if content else None
-    sized = _apply_local_size_guard(
+    risk_cands = _psd.filter_high_risk_signoff_non_reasoning(
         models,
+        eff_resume,
+        profile=profile,
+        explicit_model=explicit_model,
+        peer_dir=peer_dir,
+        cwd=cwd,
+    )
+    sized = _pf._apply_local_size_guard(
+        risk_cands,
         prompt_bytes=p_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
         cwd=cwd,
     )
-    dropped = [m for m in models if m not in sized]
-    cooldowns = {} if (explicit_model or is_cooldown_ignored()) else load_active_cooldowns()
-    active_cd: list[tuple[str, dict[str, Any], str]] = []
-    effective: list[str] = []
-    for m in sized:
-        rec, matched_key = resolve_candidate_cooldown(cooldowns, m, profile)
-        if rec is not None and matched_key is not None:
-            active_cd.append((m, rec, matched_key))
-        else:
-            effective.append(m)
-    effective, sticky_model = apply_session_sticky_affinity(
-        effective or sized, eff_resume, explicit_model=explicit_model, emit_log=False, cwd=cwd
+    hr_dropped = [m for m in models if m not in risk_cands]
+    dropped = [m for m in risk_cands if m not in sized]
+    cds = {} if (explicit_model or _pf.is_cooldown_ignored()) else _pf.load_active_cooldowns()
+    resolved = [(m, *_prg.resolve_candidate_cooldown(cds, m, profile)) for m in sized]
+    active_cd = [(m, rec, key) for m, rec, key in resolved if rec is not None and key is not None]
+    effective = [m for m, rec, key in resolved if rec is None or key is None]
+    effective, sticky = _pf.apply_session_sticky_affinity(
+        effective or sized,
+        eff_resume,
+        explicit_model=explicit_model,
+        emit_log=False,
+        cwd=cwd,
+        profile=profile,
     )
-    lines = format_dry_run_diag_lines(
-        dropped, active_cd, len(sized), sticky_model, effective, eff_resume, profile
+    lines = _prg.format_dry_run_diag_lines(
+        dropped, active_cd, len(sized), sticky, effective, eff_resume, profile
     )
+    if hr_dropped:
+        lines.insert(0, f"[DRY-RUN] High-Risk Guard Dropped: {', '.join(hr_dropped)}")
     return effective, lines
 
 
@@ -240,14 +245,15 @@ def _print_dispatch_dry_run(
     from ccba_harness import peer as _peer
     from ccba_harness._peer_failover import _check_signoff_triage_tags
     from ccba_harness._peer_failover_signals import strip_internal_grok_opts
+    from ccba_harness._peer_prompt_context import preview_dry_run_opts
     from ccba_harness._peer_refusal_guard import warn_future_envelope_timestamp
 
     content, _ = _peer.safe_read_and_hash(prompt_path)
     envelope = _peer.parse_envelope_from_md(content or "", prompt_path=prompt_path)
     warn_future_envelope_timestamp(prompt_path, envelope)
-    active_profile = args.profile or (envelope.profile if envelope else None)
-    eff_prof = str(active_profile or "").strip() or None
-    spec = _peer.PROFILE_SPECS.get(str(active_profile), _peer.DEFAULT_GROK_SPEC)
+    active_prof = args.profile or (envelope.profile if envelope else None)
+    eff_prof = str(active_prof or "").strip() or None
+    spec = _peer.PROFILE_SPECS.get(str(active_prof), _peer.DEFAULT_GROK_SPEC)
     models = _peer._resolve_target_models(args.model, args.tier, spec)
     opts = _peer._resolve_grok_profile_options(
         spec,
@@ -258,25 +264,23 @@ def _print_dispatch_dry_run(
         args.resume_session_id,
         args.fork_session,
         prompt_path,
-        effective_profile=active_profile,
+        effective_profile=active_prof,
     )
     eff_res = opts.get("resume_session_id")
     _check_signoff_triage_tags(prompt_path, content or "", eff_prof, eff_res)
-    effective, flines = _resolve_dry_run_chain_and_lines(
-        models, content, bool(args.model), eff_res, cwd=workspace_root, profile=eff_prof
+    eff, flines = _resolve_dry_run_chain_and_lines(
+        models, content, bool(args.model), eff_res, workspace_root, eff_prof, prompt_path.parent
     )
-    model = effective[0] if effective else models[0]
-    from ccba_harness._peer_prompt_context import preview_dry_run_opts
-
+    model = eff[0] if eff else models[0]
     p_opts = preview_dry_run_opts(opts, prompt_path, content or "", model, workspace_root)
     cmd = _peer.build_grok_cmd(
         prompt_path, model, worktree=args.worktree, **strip_internal_grok_opts(p_opts)
     )
     out_arg = getattr(args, "output_file", None)
     out_name = Path(envelope.output_path).name if envelope and envelope.output_path else "stdout"
-    out_p = output_path or (Path(out_arg).resolve() if out_arg else (prompt_path.parent / out_name))
+    out_p = output_path or (Path(out_arg).resolve() if out_arg else prompt_path.parent / out_name)
     return _emit_dispatch_dry_run_lines(
-        active_profile, model, models, flines, p_opts["max_turns"], out_p, workspace_root, cmd
+        active_prof, model, models, flines, p_opts["max_turns"], out_p, workspace_root, cmd
     )
 
 

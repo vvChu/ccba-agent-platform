@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-29] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) — Xử Lý Triệt Để 4 Lỗi Vận Hành Peer Review Hậu PR `#1188`/`#1194`/`#1196` (`fix/peer-post-upgrade-hardening`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md](decisions/2026-12-29_peer_post_upgrade_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` từ kiểm toán thực tế `28` biên bản trên 4 repo (`ADR-0061` receipt `68cc9aa7` → `peer_dispatch.v1`): chốt Khóa kép 3 lớp cho Auto-Resume & Sticky (cấm sticky `is_non_reasoning_model`, cách ly pha đối xứng `Plan ↔ Code`, ngữ pháp hậu tố vòng `2..9` neo cuối + phủ quyết Vòng 1 `-001` tránh bắt nhầm `okf-v25`), bổ sung safety-net cuối chuỗi `grok-4.7` + `parse_verdict_from_md` chat-tail synthesis + `High-Risk Reasoning Gate` (`REJECT*` / `risk >= 5` / `blocking >= 5`) cho `signoff_diff`, tắt cảnh báo giả worker tạm `peer_co_review`, tự động tỉa *Superseded Prompt* khỏi `pending_grok`, và tách leaf `_peer_session_discovery.py` bảo toàn trần `< 650`/`< 800` LOC.
+
 ## [2026-12-28] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q2`) & `APPROVE_PLAN` — Nâng Cấp Bộ Skills Pháp Lý & Seam Docs Lên OKF v2.5 (`LEGAL_ADR_0046`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` + `ccba-peer` `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-28_okf_v25_legal_skills_grilling_resolution.md](decisions/2026-12-28_okf_v25_legal_skills_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
