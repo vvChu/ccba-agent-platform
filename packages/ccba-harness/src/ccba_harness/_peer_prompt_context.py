@@ -576,6 +576,28 @@ def build_plan_anchor_context(
     return f"{raw_prompt.rstrip()}\n\n{redacted}", None, "anchors_partial"
 
 
+def _uses_code_review_diff_context(
+    eff_profile: str,
+    raw_prompt: str,
+    prompt_path: Path,
+    opts: Mapping[str, Any],
+) -> bool:
+    """Return True when the dispatch should inject the 24 KB code-review git diff."""
+    if eff_profile == "code_review":
+        return True
+    if eff_profile != "arch_audit":
+        return False
+    from ._peer_profiles import CODE_REVIEW_SYSTEM_PROMPT  # noqa: PLC0415
+
+    if opts.get("system_prompt") is not None:
+        return opts.get("system_prompt") == CODE_REVIEW_SYSTEM_PROMPT
+    from ._peer_frontmatter import parse_envelope_from_md  # noqa: PLC0415
+    from ._peer_watchdog import _fallback_phase_prompt_from_envelope  # noqa: PLC0415
+
+    env = parse_envelope_from_md(raw_prompt, prompt_path=prompt_path)
+    return _fallback_phase_prompt_from_envelope(env, prompt_path) == CODE_REVIEW_SYSTEM_PROMPT
+
+
 def enrich_prompt_with_workspace_context(
     raw_prompt: str,
     prompt_path: Path,
@@ -585,7 +607,6 @@ def enrich_prompt_with_workspace_context(
     max_bytes_override: int | None = None,
 ) -> tuple[str, int | None, str | None]:
     """Enrich peer prompts with bounded diff or anchor excerpts; never raises."""
-    del prompt_path
     try:
         if (
             not is_auto_context_enabled()
@@ -604,11 +625,8 @@ def enrich_prompt_with_workspace_context(
         redactor = _load_maskara_redactor()
         if redactor is None:
             return raw_prompt, None, None
-        base_budget = (
-            DEFAULT_DIFF_BUDGET_BYTES
-            if eff_profile == "code_review"
-            else DEFAULT_ANCHOR_BUDGET_BYTES
-        )
+        use_diff = _uses_code_review_diff_context(eff_profile, raw_prompt, prompt_path, opts)
+        base_budget = DEFAULT_DIFF_BUDGET_BYTES if use_diff else DEFAULT_ANCHOR_BUDGET_BYTES
         if is_local:
             raw_bytes = len(raw_prompt.encode("utf-8"))
             base_budget = min(
@@ -617,7 +635,7 @@ def enrich_prompt_with_workspace_context(
             )
         if max_bytes_override is not None:
             base_budget = min(base_budget, max(0, max_bytes_override))
-        if eff_profile == "code_review":
+        if use_diff:
             return build_code_review_diff_context(
                 raw_prompt, ws_root, redactor, budget_bytes=base_budget
             )

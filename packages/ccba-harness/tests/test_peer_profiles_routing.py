@@ -494,3 +494,85 @@ def test_audit_direct_timeout_is_240_seconds() -> None:
 
     assert PROFILE_SPECS["audit_direct"]["timeout"] == 240.0
     assert PROFILE_SPECS["patch_fast"]["timeout"] == 120.0
+
+
+def test_arch_audit_dynamic_phase_system_prompt_tools_and_no_tools(tmp_path: Path) -> None:
+    """Post-Impl arch_audit gets CODE_REVIEW_SYSTEM_PROMPT while Pre-Impl stays on AUDIT_BASE."""
+    from ccba_harness._peer_models import PeerPromptEnvelope
+    from ccba_harness._peer_profiles import (
+        AUDIT_BASE_SYSTEM_PROMPT,
+        CODE_REVIEW_SYSTEM_PROMPT,
+        NO_TOOLS_SYSTEM_NOTICE,
+        PROFILE_SPECS,
+    )
+    from ccba_harness._peer_watchdog import _resolve_grok_profile_options
+
+    assert PROFILE_SPECS["arch_audit"]["system_prompt"] == AUDIT_BASE_SYSTEM_PROMPT
+
+    for req_type in ("review", "verify", "audit", "implement"):
+        env_post = PeerPromptEnvelope(
+            request_id=f"req-arch-post-{req_type}",
+            from_agent="antigravity",
+            to_agent="grok",
+            request_type=req_type,
+            profile="arch_audit",
+            subject="Post-impl arch review",
+            output_path=".md/peer_exchange/grok_arch_post.md",
+        )
+        p_post = tmp_path / f"prompt_grok_review_{req_type}.md"
+        opts_tools = _resolve_grok_profile_options(
+            PROFILE_SPECS["arch_audit"],
+            env_post,
+            None,
+            None,
+            False,
+            None,
+            None,
+            p_post,
+            effective_profile="arch_audit",
+        )
+        assert opts_tools["effective_profile"] == "arch_audit"
+        assert opts_tools["system_prompt"] == CODE_REVIEW_SYSTEM_PROMPT
+
+        opts_no_tools = _resolve_grok_profile_options(
+            PROFILE_SPECS["arch_audit"],
+            env_post,
+            None,
+            None,
+            True,
+            None,
+            None,
+            p_post,
+            effective_profile="arch_audit",
+        )
+        assert opts_no_tools["effective_profile"] == "arch_audit"
+        assert NO_TOOLS_SYSTEM_NOTICE in str(opts_no_tools["system_prompt"])
+        assert "ANY unfixed Class 1-3 defect" in str(opts_no_tools["system_prompt"])
+
+    for req_type, fname in (
+        ("plan", "prompt_grok_plan_arch.md"),
+        ("discuss", "prompt_grok_discuss_arch.md"),
+        ("review", "prompt_grok_plan_review_arch.md"),
+    ):
+        env_pre = PeerPromptEnvelope(
+            request_id=f"req-arch-pre-{req_type}",
+            from_agent="antigravity",
+            to_agent="grok",
+            request_type=req_type,
+            profile="arch_audit",
+            subject="Pre-impl arch audit",
+            output_path=".md/peer_exchange/grok_arch_pre.md",
+        )
+        opts_pre = _resolve_grok_profile_options(
+            PROFILE_SPECS["arch_audit"],
+            env_pre,
+            None,
+            None,
+            False,
+            None,
+            None,
+            tmp_path / fname,
+            effective_profile="arch_audit",
+        )
+        assert opts_pre["effective_profile"] == "arch_audit"
+        assert opts_pre["system_prompt"] == AUDIT_BASE_SYSTEM_PROMPT

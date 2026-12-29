@@ -583,22 +583,8 @@ def resolve_verdict_model_flags(
     return eff_sf, (not bool(ctx.get("allow_local", True))) and is_local_model(actual)
 
 
-_PROGRESS_LINE_PREFIXES: tuple[str, ...] = (
-    "[PEER-PROGRESS]",
-    "[PEER-AUTO-SYNTHESIS]",
-    "[PEER-FAILOVER]",
-    "[PEER-COOLDOWN]",
-    "[PEER-REFUSAL-COOLDOWN]",
-    "[PEER-STICKY]",
-    "[PEER-DEDUP]",
-    "[PEER-LOCAL-GUARD]",
-    "[PEER-HIGH-RISK-SIGNOFF]",
-    "[PEER-COPILOT-GUARD]",
-    "[PEER-CROSS-PROVIDER-FORK]",
-    "[PREFLIGHT-OVERWRITE-PARENT]",
-    "[PREFLIGHT-ENVELOPE-ERROR]",
-    "[WARN-",
-)
+_PROGRESS_LINE_PREFIXES: tuple[str, ...] = ("[PEER-", "[PREFLIGHT-", "[WARN-")
+_PROGRESS_TAG_RE = re.compile(r"^\[(?:PEER|PREFLIGHT|WARN)-[A-Z0-9-]+\]")
 _FAILOVER_TAIL_RE = re.compile(r"^(\[PEER-FAILOVER\]\s+\S+\s+failed\s*\([^)]*\)):\s*.*$")
 _COOLDOWN_REASON_RE = re.compile(
     r"^(\[PEER-COOLDOWN\]\s+Skipping\s+\S+\s*\(\d+s\s+remaining),\s*reason:.*$"
@@ -611,7 +597,10 @@ _PREFLIGHT_OVERWRITE_RE = re.compile(
 
 def is_progress_line(line: str) -> bool:
     """Return True when a stderr line carries a structured peer progress or warning tag."""
-    return line.lstrip().startswith(_PROGRESS_LINE_PREFIXES)
+    stripped = line.lstrip()
+    if stripped.startswith("[PEER-SUMMARY]"):
+        return False
+    return bool(_PROGRESS_TAG_RE.match(stripped))
 
 
 def sanitize_progress_log_line(line: str) -> str:
@@ -629,6 +618,8 @@ def sanitize_progress_log_line(line: str) -> str:
         cleaned = m_ovr.group(1)
     elif cleaned.startswith("[PREFLIGHT-OVERWRITE-PARENT]"):
         cleaned = "[PREFLIGHT-OVERWRITE-PARENT] parent verdict protected"
+    elif cleaned.startswith("[PREFLIGHT-COST-GUARD]"):
+        cleaned = "[PREFLIGHT-COST-GUARD] heavy follow-up blocked"
     return cleaned[:240]
 
 

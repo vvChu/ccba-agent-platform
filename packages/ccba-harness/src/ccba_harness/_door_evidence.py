@@ -10,12 +10,61 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ._door_snapshot import (  # noqa: F401
+    _AUTH_TEST_FILE_SUFFIXES as _AUTH_TEST_FILE_SUFFIXES,
+)
+from ._door_snapshot import (
+    _NON_PROD_BINARY_SUFFIXES as _NON_PROD_BINARY_SUFFIXES,
+)
+from ._door_snapshot import (
+    _NON_PROD_EXTRA_TEST_SUFFIXES as _NON_PROD_EXTRA_TEST_SUFFIXES,
+)
+from ._door_snapshot import (
+    _POST_IMPL_SNAPSHOT_PROFILES as _POST_IMPL_SNAPSHOT_PROFILES,
+)
+from ._door_snapshot import (
+    BULK_OVERFLOW_SENTINEL_KEY as BULK_OVERFLOW_SENTINEL_KEY,
+)
+from ._door_snapshot import (
+    DELETED_FILE_SENTINEL as DELETED_FILE_SENTINEL,
+)
+from ._door_snapshot import (
+    MAX_HASHED_FILE_BYTES as MAX_HASHED_FILE_BYTES,
+)
+from ._door_snapshot import (
+    MAX_REVIEWED_FILES_SNAPSHOT as MAX_REVIEWED_FILES_SNAPSHOT,
+)
+from ._door_snapshot import (
+    TOCTOU_MODIFIED_SENTINEL as TOCTOU_MODIFIED_SENTINEL,
+)
+from ._door_snapshot import (
+    _apply_no_tools_coverage_guard as _apply_no_tools_coverage_guard,
+)
+from ._door_snapshot import (
+    _is_bulk_doc_or_asset_path as _is_bulk_doc_or_asset_path,
+)
+from ._door_snapshot import (
+    _is_non_production_review_path as _is_non_production_review_path,
+)
+from ._door_snapshot import (
+    _is_test_review_path as _is_test_review_path,
+)
+from ._door_snapshot import (
+    _strip_frontmatter_body as _strip_frontmatter_body,
+)
+from ._door_snapshot import (
+    attach_post_review_sha256 as attach_post_review_sha256,
+)
+from ._door_snapshot import (
+    capture_pre_review_sha256 as capture_pre_review_sha256,
+)
+from ._door_snapshot import (
+    is_post_impl_review_dispatch as is_post_impl_review_dispatch,
+)
+from ._door_snapshot import (
+    snapshot_reviewed_files_sha256 as snapshot_reviewed_files_sha256,
+)
 from ._parameter_cleanliness import _run_git_ro
-
-DELETED_FILE_SENTINEL = "__DELETED__"
-MAX_REVIEWED_FILES_SNAPSHOT = 64
-MAX_HASHED_FILE_BYTES = 16 * 1024 * 1024
-_POST_IMPL_SNAPSHOT_PROFILES: frozenset[str] = frozenset({"code_review", "arch_audit"})
 
 
 def _normalize_safe_rel_path(root_dir: Path, raw: str) -> str | None:
@@ -23,7 +72,12 @@ def _normalize_safe_rel_path(root_dir: Path, raw: str) -> str | None:
     cleaned = str(raw or "").strip().replace("\\", "/")
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
-    if not cleaned or cleaned == "." or cleaned.startswith("/"):
+    if (
+        not cleaned
+        or cleaned == "."
+        or cleaned == BULK_OVERFLOW_SENTINEL_KEY
+        or cleaned.startswith("/")
+    ):
         return None
     if len(cleaned) >= 2 and cleaned[1] == ":" and cleaned[0].isalpha():
         return None
@@ -232,172 +286,6 @@ def resolve_changed_files_freshness(
     return since_epoch, target_hashes, dirty_mtimes, clean_epochs, None
 
 
-def is_post_impl_review_dispatch(
-    eff_profile: str | None,
-    envelope: Any,
-    system_prompt: str | None = None,
-) -> bool:
-    """Return True only when a dispatch represents a Post-Impl code/arch review."""
-    prof = str(eff_profile or "").strip().lower()
-    req_type = str(getattr(envelope, "request_type", None) or "").strip().lower()
-    if prof in _POST_IMPL_SNAPSHOT_PROFILES:
-        return True
-    if prof == "signoff_diff":
-        return req_type in {"review", "verify"} or (
-            system_prompt is not None and "post-implementation code review" in system_prompt
-        )
-    if not prof:
-        return req_type in {"review", "verify"}
-    return False
-
-
-def snapshot_reviewed_files_sha256(
-    root_dir: Path | None,
-    *,
-    extra_rel_paths: Sequence[str] = (),
-    max_files: int = MAX_REVIEWED_FILES_SNAPSHOT,
-) -> dict[str, str] | None:
-    """Capture deterministic SHA-256 map of dirty, upstream-diff, and declared review paths."""
-    if root_dir is None:
-        return None
-    status = _load_dirty_status(root_dir)
-    if status is None or not status[0]:
-        return None
-    _, dirty, dirty_del = status
-    upstream_res = _collect_upstream_diff_paths(root_dir)
-    if upstream_res is None:
-        return None
-    diff_paths, diff_del = upstream_res
-    deleted_set = dirty_del | diff_del
-    candidates: set[str] = set()
-    for p in dirty | diff_paths:
-        if not _is_peer_exchange_artifact(p):
-            candidates.add(p)
-    for raw in extra_rel_paths:
-        if (rel := _normalize_safe_rel_path(root_dir, raw)) and not _is_peer_exchange_artifact(rel):
-            candidates.add(rel)
-    if len(candidates) > max_files:
-        return None
-    hashes: dict[str, str] = {}
-    for rel in sorted(candidates):
-        full = root_dir / rel
-        if full.is_file():
-            digest, too_big = _sha256_file_bounded(full)
-            if too_big or digest is None:
-                return None
-            hashes[rel] = digest
-        elif rel in deleted_set or _git_path_in_history_or_index(root_dir, rel):
-            hashes[rel] = DELETED_FILE_SENTINEL
-    return hashes
-
-
-def capture_pre_review_sha256(
-    cwd: Path | None,
-    eff_profile: str | None,
-    envelope: Any,
-    system_prompt: str | None = None,
-) -> dict[str, str] | None:
-    """Capture pre-dispatch SHA-256 snapshot for Post-Impl review profiles only."""
-    if not is_post_impl_review_dispatch(eff_profile, envelope, system_prompt):
-        return None
-    extra = [
-        *(getattr(envelope, "target_files", None) or ()),
-        *(getattr(envelope, "source_documents", None) or ()),
-    ]
-    return snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
-
-
-_NON_PROD_BINARY_SUFFIXES: tuple[str, ...] = (
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".webp",
-    ".svg",
-    ".ico",
-    ".pdf",
-    ".woff",
-    ".woff2",
-)
-_NON_PROD_EXTRA_TEST_SUFFIXES: tuple[str, ...] = (
-    ".test.mjs",
-    ".test.cjs",
-    ".spec.mjs",
-    ".spec.cjs",
-    "_test.go",
-    "_test.rs",
-)
-
-
-def _is_non_production_review_path(rel: str) -> bool:
-    """Return True for docs, tests, or binary/image assets exempt from no_tools coverage blocking."""
-    norm = rel.strip().replace("\\", "/").lstrip("/").lower()
-    if not norm or norm.endswith(".md") or norm.endswith(_NON_PROD_BINARY_SUFFIXES):
-        return True
-    if "/test/" in f"/{norm}" or "/tests/" in f"/{norm}":
-        return True
-    name = PurePosixPath(norm).name
-    return (
-        name.startswith("test_")
-        or name.endswith(_AUTH_TEST_FILE_SUFFIXES)
-        or name.endswith(_NON_PROD_EXTRA_TEST_SUFFIXES)
-    )
-
-
-def _strip_frontmatter_body(prompt_content: str) -> str:
-    """Strip leading YAML frontmatter so target_files-only listings cannot bypass body checks."""
-    from ._peer_frontmatter import FRONTMATTER_PATTERN  # noqa: PLC0415
-
-    stripped = (prompt_content or "").lstrip()
-    match = FRONTMATTER_PATTERN.match(stripped)
-    return stripped[match.end() :] if match else (prompt_content or "")
-
-
-def _apply_no_tools_coverage_guard(
-    verdict: Any,
-    pre_sha: dict[str, str],
-    intersected: dict[str, str],
-    prompt_content: str,
-    eff_profile: str | None,
-    env: Any,
-) -> dict[str, str]:
-    """Filter no_tools SHA-256 snapshot to body-present paths and block omitted production files."""
-    if str(eff_profile or "").strip().lower() == "signoff_diff":
-        return intersected
-    if not eff_profile and env is not None:
-        rsid = str(getattr(env, "resume_session_id", None) or "").strip().lower()
-        if rsid and rsid not in {"new", "none", "false", "0"}:
-            return intersected
-    norm_body = re.sub(r"\\+", "/", _strip_frontmatter_body(prompt_content))
-    covered = {k: v for k, v in intersected.items() if k in norm_body}
-    omitted_prod = [
-        k for k in sorted(pre_sha) if k not in covered and not _is_non_production_review_path(k)
-    ]
-    if omitted_prod:
-        from ._peer_models import PeerCondition  # noqa: PLC0415
-        from ._peer_telemetry import _PASS_VERDICTS  # noqa: PLC0415
-
-        shown = ", ".join(omitted_prod[:10])
-        if len(omitted_prod) > 10:
-            shown += f" (+{len(omitted_prod) - 10} more)"
-        if "COND-PARTIAL-NO-TOOLS-REVIEW" not in {c.id for c in verdict.conditions}:
-            verdict.conditions.append(
-                PeerCondition(
-                    id="COND-PARTIAL-NO-TOOLS-REVIEW",
-                    description=(
-                        f"no_tools=True Post-Impl review omitted {len(omitted_prod)} changed "
-                        f"production file(s) from prompt body: {shown}."
-                    ),
-                    blocking=True,
-                    source_profile="coverage",
-                    source_profiles=["coverage"],
-                )
-            )
-        if verdict.verdict in _PASS_VERDICTS:
-            verdict.verdict = "APPROVE_WITH_CONDITIONS"
-    return covered
-
-
 def is_local_only_review(verdict: Any) -> bool:
     """Return True when single or combined verdict telemetry executed exclusively on local models."""
     from ._peer_failover import is_local_model  # noqa: PLC0415
@@ -527,44 +415,6 @@ def find_unrecovered_forbidden_retry(
     return None
 
 
-def attach_post_review_sha256(
-    verdict: Any,
-    cwd: Path | None,
-    prompt_path: Path,
-    prompt_content: str | None,
-    verdict_ctx: dict[str, Any] | None,
-) -> None:
-    """Intersect pre- and post-review SHA-256 snapshots and stamp onto verdict (preserving `{}`)."""
-    verdict.reviewed_files_sha256 = None
-    if verdict_ctx is None:
-        return
-    pre_sha = verdict_ctx.get("pre_reviewed_files_sha256")
-    if pre_sha is None:
-        return
-    from ._peer_frontmatter import parse_envelope_from_md  # noqa: PLC0415
-
-    content = prompt_content
-    if content is None:
-        try:
-            content = prompt_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            content = ""
-    env = parse_envelope_from_md(content or "", prompt_path=prompt_path)
-    extra = [
-        *(getattr(env, "target_files", None) or ()),
-        *(getattr(env, "source_documents", None) or ()),
-    ]
-    post_sha = snapshot_reviewed_files_sha256(cwd, extra_rel_paths=extra)
-    if post_sha is None:
-        return
-    intersected = {k: v for k, v in pre_sha.items() if post_sha.get(k) == v}
-    if bool(verdict_ctx.get("no_tools", False)) and pre_sha:
-        intersected = _apply_no_tools_coverage_guard(
-            verdict, pre_sha, intersected, content or "", verdict_ctx.get("effective_profile"), env
-        )
-    verdict.reviewed_files_sha256 = intersected
-
-
 def verify_verdict_file_freshness(
     verdict: Any,
     ts_epoch: float,
@@ -581,13 +431,17 @@ def verify_verdict_file_freshness(
     all_targets = set(t_hashes) | set(d_mtimes) | set(c_epochs)
     if not all_targets:
         return True
+    bulk_overflow = isinstance(reviewed, Mapping) and (
+        reviewed.get(BULK_OVERFLOW_SENTINEL_KEY) == "1"
+    )
     for rel in sorted(all_targets):
         if reviewed is not None and rel in reviewed:
             if rel not in t_hashes or reviewed[rel] != t_hashes[rel]:
                 return False
             continue
         if rel in d_mtimes:
-            if reviewed is not None or ts_epoch < d_mtimes[rel]:
+            allow_mtime = reviewed is None or (bulk_overflow and _is_bulk_doc_or_asset_path(rel))
+            if not allow_mtime or ts_epoch < d_mtimes[rel]:
                 return False
         elif rel in c_epochs and ts_epoch < c_epochs[rel]:
             return False
@@ -595,16 +449,6 @@ def verify_verdict_file_freshness(
 
 
 _AUTH_SECURITY_TOKENS: frozenset[str] = frozenset({"auth", "authn", "oauth", "oauth2"})
-_AUTH_TEST_FILE_SUFFIXES: tuple[str, ...] = (
-    "_test.py",
-    ".tests.ps1",
-    ".test.ts",
-    ".test.tsx",
-    ".test.js",
-    ".spec.ts",
-    ".spec.tsx",
-    ".spec.js",
-)
 
 
 def matches_non_test_auth_security(norm: str) -> bool:

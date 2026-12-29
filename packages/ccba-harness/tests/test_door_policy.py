@@ -1786,3 +1786,242 @@ def test_co_review_worker_sids_enable_signoff_diff_and_reject_collisions(tmp_pat
     assert (
         _auto_discover_resume_session_id(p_code, env_code, effective_profile="signoff_diff") is None
     )
+
+
+def test_door_snapshot_bulk_dirty_tiering_toctou_and_yaml_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify bulk-dirty SHA tiering, fail-closed TOCTOU, null-post, co-review union, and YAML round-trip."""
+    import datetime
+
+    from ccba_harness import _door_evidence as de
+    from ccba_harness._door_snapshot import (
+        BULK_OVERFLOW_SENTINEL_KEY,
+        TOCTOU_MODIFIED_SENTINEL,
+        _is_bulk_doc_or_asset_path,
+        _is_non_production_review_path,
+        _is_test_review_path,
+    )
+    from ccba_harness._peer_co_review import render_consensus_report_markdown, synthesize_verdicts
+    from ccba_harness._peer_models import (
+        PeerPromptEnvelope,
+        PeerVerdictBlock,
+        parse_verdict_from_md,
+        render_verdict_header,
+    )
+
+    # Casefold preservation for _peer_prompt_context compatibility & bulk corpus data scoping
+    assert _is_bulk_doc_or_asset_path("DOCS/GUIDE.MD") is True
+    assert _is_bulk_doc_or_asset_path("legal_docs/01_vbpl/doc/clauses.json") is True
+    assert _is_bulk_doc_or_asset_path("legal_docs/01_vbpl/doc/tables/t1.csv") is True
+    assert _is_bulk_doc_or_asset_path("legal_registry.yaml") is False
+    assert _is_bulk_doc_or_asset_path("docs/schemas/okf_schema.json") is False
+    assert _is_bulk_doc_or_asset_path("Tests/TEST_X.MD") is False
+    assert _is_test_review_path("Tests/Test_Foo.PY") is True
+    assert _is_non_production_review_path("SRC/APP.PY") is False
+    assert _is_non_production_review_path("legal_docs/01_vbpl/doc/clauses.json") is False
+    assert de._normalize_safe_rel_path(tmp_path, BULK_OVERFLOW_SENTINEL_KEY) is None
+
+    _init_git_repo(tmp_path)
+    (tmp_path / "src_mod.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_mod.py").write_text("def test_ok(): pass\n", encoding="utf-8")
+    (tmp_path / "declared_spec.md").write_text("# Spec\n", encoding="utf-8")
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for i in range(70):
+        (corpus / f"doc_{i:03d}.md").write_text(f"doc {i}\n", encoding="utf-8")
+    (corpus / "a_table_001.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (corpus / "data_001.json").write_text('{"k": 1}\n', encoding="utf-8")
+
+    # Tier-4 oversized file is skipped without failing whole snapshot
+    orig_sha = de._sha256_file_bounded
+
+    def fake_sha(p: Path) -> tuple[str | None, bool]:
+        if p.name == "doc_000.md":
+            return None, True
+        return orig_sha(p)
+
+    monkeypatch.setattr(de, "_sha256_file_bounded", fake_sha)
+    env = PeerPromptEnvelope(
+        request_id="req-bulk",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="code_review",
+        subject="Bulk test",
+        target_files=["src_mod.py"],
+        source_documents=["declared_spec.md"],
+        output_path=".md/peer_exchange/grok_bulk.md",
+    )
+    pre = de.capture_pre_review_sha256(tmp_path, "code_review", env)
+    assert pre is not None
+    assert pre[BULK_OVERFLOW_SENTINEL_KEY] == "1"
+    assert {"src_mod.py", "tests/test_mod.py", "declared_spec.md"}.issubset(pre)
+    assert "corpus/doc_000.md" not in pre  # oversized Tier-4 skipped
+    assert "corpus/doc_069.md" not in pre  # overflow Tier-4 omitted
+    assert len(pre) == 65  # 64 files + sentinel
+
+    # Clean post-review attach passes for Tier 1-3 + overflow Tier-4 mtime floor
+    now_ep = datetime.datetime.now(datetime.timezone.utc).timestamp() + 5.0
+    verdict = PeerVerdictBlock(request_id="req-bulk", verdict="APPROVE")
+    prompt_md = tmp_path / "p_bulk.md"
+    prompt_md.write_text(
+        "---\nrequest_id: req-bulk\nfrom_agent: antigravity\nto_agent: grok\nrequest_type: review\n"
+        "profile: code_review\nsubject: B\nsource_documents:\n  - declared_spec.md\n"
+        "output_path: .md/peer_exchange/grok_bulk.md\n---\nsrc_mod.py\n",
+        encoding="utf-8",
+    )
+    de.attach_post_review_sha256(
+        verdict, tmp_path, prompt_md, None, {"pre_reviewed_files_sha256": pre}
+    )
+    assert verdict.reviewed_files_sha256 is not None
+    _, h, dm, ce, err = de.resolve_changed_files_freshness(
+        tmp_path, ["src_mod.py", "tests/test_mod.py", "declared_spec.md", "corpus/doc_069.md"]
+    )
+    assert err is None
+    assert (
+        de.verify_verdict_file_freshness(
+            verdict, now_ep, target_hashes=h, dirty_mtimes=dm, clean_commit_epochs=ce
+        )
+        is True
+    )
+
+    # New code file created after review -> FAIL-CLOSED even with bulk_overflow
+    (tmp_path / "post_new.py").write_text("y = 2\n", encoding="utf-8")
+    _, h_new, dm_new, ce_new, _ = de.resolve_changed_files_freshness(
+        tmp_path, ["src_mod.py", "post_new.py"]
+    )
+    assert (
+        de.verify_verdict_file_freshness(
+            verdict,
+            now_ep + 10.0,
+            target_hashes=h_new,
+            dirty_mtimes=dm_new,
+            clean_commit_epochs=ce_new,
+        )
+        is False
+    )
+    (tmp_path / "post_new.py").unlink()
+
+    # Mid-review TOCTOU on declared Tier-1 .md -> stamped TOCTOU_MODIFIED_SENTINEL -> FAIL-CLOSED
+    (tmp_path / "declared_spec.md").write_text("# Mutated\n", encoding="utf-8")
+    v_toctou = PeerVerdictBlock(request_id="req-bulk", verdict="APPROVE")
+    de.attach_post_review_sha256(
+        v_toctou, tmp_path, prompt_md, None, {"pre_reviewed_files_sha256": pre}
+    )
+    assert v_toctou.reviewed_files_sha256 is not None
+    assert v_toctou.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL
+    _, h_t, dm_t, ce_t, _ = de.resolve_changed_files_freshness(tmp_path, ["declared_spec.md"])
+    assert (
+        de.verify_verdict_file_freshness(
+            v_toctou, now_ep + 10.0, target_hashes=h_t, dirty_mtimes=dm_t, clean_commit_epochs=ce_t
+        )
+        is False
+    )
+
+    # no_tools=True + bulk_overflow preserves sentinel & TOCTOU without false omitted_prod on sentinel
+    # or Tier-4 corpus json/csv fill entries (COND-NO-TOOLS-TIER4-PROD)
+    assert "corpus/data_001.json" in pre and "corpus/a_table_001.csv" in pre
+    v_nt = PeerVerdictBlock(request_id="req-bulk", verdict="APPROVE")
+    de.attach_post_review_sha256(
+        v_nt,
+        tmp_path,
+        prompt_md,
+        None,
+        {"pre_reviewed_files_sha256": pre, "no_tools": True, "effective_profile": "code_review"},
+    )
+    assert v_nt.reviewed_files_sha256 is not None
+    assert v_nt.reviewed_files_sha256[BULK_OVERFLOW_SENTINEL_KEY] == "1"
+    assert v_nt.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL
+    assert all(c.id != "COND-PARTIAL-NO-TOOLS-REVIEW" for c in v_nt.conditions)
+
+    # pre_sha == {} stays {} (never None) and fails closed on dirty target files (COND-MIXED-EMPTY-TESTS)
+    v_empty = PeerVerdictBlock(request_id="req-empty", verdict="APPROVE")
+    de.attach_post_review_sha256(
+        v_empty, tmp_path, prompt_md, None, {"pre_reviewed_files_sha256": {}}
+    )
+    assert v_empty.reviewed_files_sha256 == {}
+    assert (
+        de.verify_verdict_file_freshness(
+            v_empty, now_ep + 10.0, target_hashes=h, dirty_mtimes=dm, clean_commit_epochs=ce
+        )
+        is False
+    )
+
+    # COND-Q1-NULL-POST: post_sha is None after valid pre_sha -> NEVER downgrades to None
+    monkeypatch.setattr(de, "_load_dirty_status", lambda _r: None)
+    v_null_post = PeerVerdictBlock(request_id="req-bulk", verdict="APPROVE")
+    de.attach_post_review_sha256(
+        v_null_post, tmp_path, prompt_md, None, {"pre_reviewed_files_sha256": pre}
+    )
+    assert v_null_post.reviewed_files_sha256 is not None
+    assert BULK_OVERFLOW_SENTINEL_KEY not in v_null_post.reviewed_files_sha256
+    assert v_null_post.reviewed_files_sha256["src_mod.py"] == TOCTOU_MODIFIED_SENTINEL
+    monkeypatch.undo()
+    _, h_np, dm_np, ce_np, _ = de.resolve_changed_files_freshness(tmp_path, ["corpus/doc_069.md"])
+    assert (
+        de.verify_verdict_file_freshness(
+            v_null_post,
+            now_ep + 10.0,
+            target_hashes=h_np,
+            dirty_mtimes=dm_np,
+            clean_commit_epochs=ce_np,
+        )
+        is False
+    )
+
+    # COND-Q1-CO-REVIEW-ABSENT + COND-Q1-YAML-SENTINEL round-trip
+    w1 = PeerVerdictBlock(
+        request_id="req-co",
+        verdict="APPROVE",
+        reviewed_files_sha256={
+            BULK_OVERFLOW_SENTINEL_KEY: "1",
+            "src_mod.py": h["src_mod.py"],
+            "declared_spec.md": "abc123",
+        },
+    )
+    w2 = PeerVerdictBlock(
+        request_id="req-co",
+        verdict="APPROVE",
+        reviewed_files_sha256={
+            BULK_OVERFLOW_SENTINEL_KEY: "1",
+            "src_mod.py": h["src_mod.py"],
+        },
+    )
+    rep = synthesize_verdicts(
+        "req-co", {"code_review": w1, "arch_audit": w2}, ["code_review", "arch_audit"]
+    )
+    assert rep.reviewed_files_sha256 is not None
+    assert rep.reviewed_files_sha256[BULK_OVERFLOW_SENTINEL_KEY] == "1"
+    assert rep.reviewed_files_sha256["src_mod.py"] == h["src_mod.py"]
+    assert rep.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL
+
+    # Mixed co-review (one map has bulk sentinel, the other does not): sentinel dropped, one-sided poisoned
+    w_nobulk = PeerVerdictBlock(
+        request_id="req-co-mix",
+        verdict="APPROVE",
+        reviewed_files_sha256={"src_mod.py": h["src_mod.py"]},
+    )
+    rep_mix = synthesize_verdicts(
+        "req-co-mix", {"code_review": w1, "arch_audit": w_nobulk}, ["code_review", "arch_audit"]
+    )
+    assert rep_mix.reviewed_files_sha256 is not None
+    assert BULK_OVERFLOW_SENTINEL_KEY not in rep_mix.reviewed_files_sha256
+    assert rep_mix.reviewed_files_sha256["src_mod.py"] == h["src_mod.py"]
+    assert rep_mix.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL
+
+    # YAML quoted round-trip via both render_verdict_header and render_consensus_report_markdown
+    single_md = render_verdict_header(v_toctou) + "\nOK\n"
+    assert f"'{BULK_OVERFLOW_SENTINEL_KEY}'" in single_md
+    parsed_single = parse_verdict_from_md(single_md)
+    assert parsed_single is not None and parsed_single.reviewed_files_sha256 is not None
+    assert parsed_single.reviewed_files_sha256[BULK_OVERFLOW_SENTINEL_KEY] == "1"
+    assert parsed_single.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL
+
+    cons_md = render_consensus_report_markdown(rep)
+    assert f"'{BULK_OVERFLOW_SENTINEL_KEY}'" in cons_md
+    parsed_cons = parse_verdict_from_md(cons_md)
+    assert parsed_cons is not None and parsed_cons.reviewed_files_sha256 is not None
+    assert parsed_cons.reviewed_files_sha256[BULK_OVERFLOW_SENTINEL_KEY] == "1"
+    assert parsed_cons.reviewed_files_sha256["declared_spec.md"] == TOCTOU_MODIFIED_SENTINEL

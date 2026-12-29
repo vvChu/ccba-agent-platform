@@ -544,3 +544,77 @@ def test_pbt_summary_header_and_target_priority_never_exceed_budget(
     assert len(block.encode("utf-8")) <= budget
     if om_prod:
         assert "diff --git a/tests/test_x.py " not in block
+
+
+def test_arch_audit_post_impl_diff_vs_pre_impl_anchors_and_dry_run(tmp_path: Path) -> None:
+    """Post-Impl arch_audit gets 24 KB git diff while Pre-Impl arch_audit keeps plan anchors."""
+    from ccba_harness._peer_models import PeerPromptEnvelope
+    from ccba_harness._peer_profiles import PROFILE_SPECS
+
+    repo = _init_repo(tmp_path)
+    _git(repo, "checkout", "-b", "feat/arch-diff")
+    (repo / "src" / "app.py").write_text("def run():\n    return 2\n", encoding="utf-8")
+
+    # 1. Post-Impl arch_audit (request_type: review) via direct enrich (without opts['system_prompt'])
+    pe_dir = repo / ".md" / "peer_exchange"
+    pe_dir.mkdir(parents=True)
+    p_rev = pe_dir / "prompt_grok_review_arch.md"
+    raw_rev = (
+        "---\nrequest_id: req-arch-rev-01\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: review\nprofile: arch_audit\nsubject: Post-Impl Arch Review\n"
+        "output_path: .md/peer_exchange/grok_arch_rev.md\n---\n"
+        "Check `src/app.py:1-2`.\n"
+    )
+    p_rev.write_text(raw_rev, encoding="utf-8")
+    enriched_direct, turns_direct, mode_direct = ctx_mod.enrich_prompt_with_workspace_context(
+        raw_rev,
+        p_rev,
+        {"effective_profile": "arch_audit", "tools": ["read_file"], "workspace_root": repo},
+    )
+    assert mode_direct == "diff_complete"
+    assert turns_direct == 5
+    assert "[AUTO-INJECTED DIFF SUMMARY]" in enriched_direct
+    assert "diff --git a/src/app.py" in enriched_direct
+
+    # 2. Full _resolve_grok_profile_options + preview_dry_run_opts parity
+    env_rev = PeerPromptEnvelope(
+        request_id="req-arch-rev-01",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="arch_audit",
+        subject="Post-Impl Arch Review",
+        output_path=".md/peer_exchange/grok_arch_rev.md",
+    )
+    opts_rev = _resolve_grok_profile_options(
+        PROFILE_SPECS["arch_audit"],
+        env_rev,
+        None,
+        None,
+        False,
+        None,
+        None,
+        p_rev,
+        effective_profile="arch_audit",
+    )
+    prev_rev = ctx_mod.preview_dry_run_opts(opts_rev, p_rev, raw_rev, "grok-4.7", repo)
+    assert prev_rev["inline_context_mode"] == "diff_complete"
+    assert prev_rev["max_turns"] == 5
+
+    # 3. Pre-Impl arch_audit (request_type: plan) stays on anchor excerpts (not git diff)
+    p_plan = pe_dir / "prompt_grok_plan_arch.md"
+    raw_plan = (
+        "---\nrequest_id: req-arch-plan-01\nfrom_agent: antigravity\nto_agent: grok\n"
+        "request_type: plan\nprofile: arch_audit\nsubject: Pre-Impl Arch Plan\n"
+        "output_path: .md/peer_exchange/grok_arch_plan.md\n---\n"
+        "Inspect `src/app.py:1-2`.\n"
+    )
+    p_plan.write_text(raw_plan, encoding="utf-8")
+    enriched_plan, _, mode_plan = ctx_mod.enrich_prompt_with_workspace_context(
+        raw_plan,
+        p_plan,
+        {"effective_profile": "arch_audit", "tools": ["read_file"], "workspace_root": repo},
+    )
+    assert mode_plan == "anchors_partial"
+    assert "[AUTO-INJECTED ANCHOR EXCERPTS]" in enriched_plan
+    assert "[AUTO-INJECTED DIFF SUMMARY]" not in enriched_plan

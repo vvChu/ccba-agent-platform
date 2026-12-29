@@ -1668,8 +1668,8 @@ def test_bounded_tool_budget_and_explore_then_synthesize_recovery(tmp_path, monk
     assert len(calls) == 2
     assert "--tools" in calls[0]
     assert "--tools" in calls[1]
-    assert calls[0][calls[0].index("--system-prompt-override") + 1] == AUDIT_BASE_SYSTEM_PROMPT
-    assert calls[1][calls[1].index("--system-prompt-override") + 1] == AUDIT_BASE_SYSTEM_PROMPT
+    assert calls[0][calls[0].index("--system-prompt-override") + 1] == CODE_REVIEW_SYSTEM_PROMPT
+    assert calls[1][calls[1].index("--system-prompt-override") + 1] == CODE_REVIEW_SYSTEM_PROMPT
     assert "--resume" in calls[1]
     assert "--fork-session" not in calls[1]
     assert calls[1][calls[1].index("--max-turns") + 1] == "2"
