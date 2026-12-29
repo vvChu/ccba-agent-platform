@@ -1,7 +1,7 @@
 # Biên Bản Phỏng Vấn Grilling (`Q1`–`Q3`) — Phân Tầng SHA-256 Bulk-Dirty, Định Tuyến Auto-Diff `arch_audit` Post-Impl & Chuẩn Hóa Họ Tag `peer-mcp`
 
 - **Ngày chốt:** `2026-12-29`
-- **Trạng thái:** `AWAITING_PROCEED` (Đã hoàn tất Pre-Impl Peer Plan Audit 2 Pass: `bb298944` `REVISE_PLAN` $\to$ `b41f0ea2` **`FINAL_ACCEPT`**, Risk `2`, `0` blocking)
+- **Trạng thái:** `COMPLETED` (`PR #1201` @ `1e2fee9a` đã squash-merge; Pre-Impl `bb298944` $\to$ `b41f0ea2` `FINAL_ACCEPT`, Post-Impl `c2f4f0fd` $\to$ `2a89b1c5` `FINAL_ACCEPT` Risk `1` `0` blk / `0` adv, TRIHT `12/12` & Hub CI `8/8` PASS)
 - **Phân loại cửa (`ADR-0067`):** `ONE_WAY_DOOR` (`> 3` tệp nguồn `ccba-harness` & chạm cổng xác thực bằng chứng hậu triển khai `_door_evidence.py`)
 - **Biên lai Reuse-First (`ADR-0061`):** `ccba-platform find-seam --in peer_prompt --out peer_verdict --json` $\to$ `MATCH` (`seam_id: "peer_dispatch.v1"`, `index_sha256: "68cc9aa71541bd82458250361321e96a447daaa1c640335c368e404e65efba12"`)
 - **Nguồn dữ liệu gốc:** Kiểm toán thực tế `6` phiên điều phối Peer Review sản xuất hậu [PR #1199](https://github.com/vvChu/ccba-agent-platform/pull/1199) (`b700f709`) trên Hub và `ccba-legal-knowledge` (`525c1af5`, `90ad187d`, `36b4e05e`, `1e01719e` + `02646ab6`, `04f38c67`, `fc6e5fe7`).
@@ -92,3 +92,5 @@
 2. Post-Impl Code Review Pass 1 (`grok-4.7-build`, `c2f4f0fd-bb8f-4edb-afc5-e9e3654ab3cd`, `APPROVE_WITH_CONDITIONS`, Risk `3`, `1B / 1A`):
    - `COND-NO-TOOLS-TIER4-PROD` (`blocking: true`) — **`[ADOPT_AS_IS]`** (`_door_snapshot.py:251-256`): bỏ qua các khóa `_is_bulk_doc_or_asset_path(k)` khỏi `omitted_prod` trong `_apply_no_tools_coverage_guard` để tệp corpus `.json`/`.csv` lấp slot Tier 4 không gây chặn giả `COND-PARTIAL-NO-TOOLS-REVIEW` khi `no_tools=True`, giữ nguyên `_is_non_production_review_path` cho `_peer_prompt_context.py`.
    - `COND-MIXED-EMPTY-TESTS` (`blocking: false`) — **`[ADOPT_AS_IS]`** (`test_door_policy.py`): bổ sung 3 ca kiểm thử (`no_tools` trên corpus `.json`/`.csv`, `co-review` hỗn hợp 1 bên có/không có `::bulk_overflow::`, và `attach_post_review_sha256` khi `pre_sha == {}`).
+3. Post-Impl Code Review Pass 2 (`signoff_diff`, `grok-4.7-build [FALLBACK]`, `2a89b1c5-d874-4652-b28b-0a66d7d3ecd7`): **`FINAL_ACCEPT`**, Risk `1`, **`0` blocking / `0` advisory**, `door-triage --enforce-tradeoff-card --require-post-impl-review` (`valid: true`).
+4. Phát hành hoàn tất: [PR #1201](https://github.com/vvChu/ccba-agent-platform/pull/1201) đã squash-merge vào `origin/main` @ `1e2fee9a` (TRIHT `12/12` `100% Hermetic`, Hub CI `8/8` PASS, Base-Ancestor `2777d007` PASS, đã dọn worktree và nhánh local/remote).
