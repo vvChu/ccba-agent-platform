@@ -319,8 +319,20 @@ def _select_dispatch_candidates(
     fork_filtered = filter_cross_provider_claude_fork(
         raw_cands, eff_resume, explicit_model=explicit_model, cwd=cwd, emit_log=True
     )
-    sized = _apply_local_size_guard(
+    from ._peer_session_discovery import filter_high_risk_signoff_non_reasoning  # noqa: PLC0415
+
+    peer_dir = prompt_path.parent if prompt_path is not None else None
+    risk_filtered = filter_high_risk_signoff_non_reasoning(
         fork_filtered,
+        eff_resume,
+        profile=profile,
+        explicit_model=explicit_model,
+        peer_dir=peer_dir,
+        cwd=cwd,
+        emit_log=True,
+    )
+    sized = _apply_local_size_guard(
+        risk_filtered,
         prompt_bytes=prompt_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
@@ -330,7 +342,7 @@ def _select_dispatch_candidates(
     )
     _emit_cooldown_logs(sized, explicit_model=explicit_model, profile=profile)
     cands = filter_candidates_for_dispatch(
-        fork_filtered,
+        risk_filtered,
         prompt_bytes=prompt_bytes,
         explicit_model=explicit_model,
         resume_session_id=eff_resume,
@@ -339,7 +351,7 @@ def _select_dispatch_candidates(
         target_files=target_files,
     )
     selected, _ = apply_session_sticky_affinity(
-        cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd
+        cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd, profile=profile
     )
     return selected
 
@@ -499,21 +511,6 @@ def estimate_parent_session_context_tokens(
     return (inp // calls) + outp
 
 
-def _match_sticky_candidate(parent_model: str, candidates: list[str]) -> str | None:
-    """Match parent model to candidate slug using longest prefix with delimiter boundary checks."""
-    pm = parent_model.strip().lower()
-    matches: list[str] = []
-    for cand in candidates:
-        cl = cand.strip().lower()
-        if not cl:
-            continue
-        if pm == cl or (
-            pm.startswith(cl) and len(pm) > len(cl) and pm[len(cl)] in _PREFIX_BOUNDARY_CHARS
-        ):
-            matches.append(cand)
-    return max(matches, key=lambda c: len(c.strip())) if matches else None
-
-
 def apply_session_sticky_affinity(
     candidates: list[str],
     resume_session_id: str | None,
@@ -522,25 +519,33 @@ def apply_session_sticky_affinity(
     session_root: Path | None = None,
     emit_log: bool = False,
     cwd: Path | None = None,
+    profile: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Promote parent model on resume (Tier 1-2 always; Tier 3 only when Tier 1-2 unavailable)."""
     sid = str(resume_session_id or "").strip()
     if explicit_model or not sid or len(candidates) <= 1:
         return list(candidates), None
     parent_model = resolve_parent_session_model(sid, session_root=session_root, cwd=cwd)
-    if not parent_model or is_local_model(parent_model):
+    if not parent_model:
         return list(candidates), None
-    allow_same_family = is_same_family_model(candidates[0])
-    if is_same_family_model(parent_model) and not allow_same_family:
-        return list(candidates), None
-    matched = _match_sticky_candidate(parent_model, candidates)
+    from ._peer_session_discovery import (  # noqa: PLC0415
+        match_sticky_candidate,
+        should_allow_sticky_candidate,
+    )
+
+    matched = match_sticky_candidate(parent_model, candidates)
     if (
         not matched
-        or is_local_model(matched)
-        or (is_same_family_model(matched) and not allow_same_family)
+        or matched == candidates[0]
+        or not should_allow_sticky_candidate(
+            parent_model,
+            matched,
+            candidates,
+            profile=profile,
+            is_local_fn=is_local_model,
+            is_same_family_fn=is_same_family_model,
+        )
     ):
-        return list(candidates), None
-    if matched == candidates[0]:
         return list(candidates), None
     reordered = [matched, *(c for c in candidates if c != matched)]
     if emit_log:

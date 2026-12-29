@@ -23,6 +23,7 @@ from ccba_harness._peer_failover import (
     is_same_family_model,
     record_quota_cooldown,
 )
+from ccba_harness._peer_profiles import is_non_reasoning_model
 
 pytestmark = pytest.mark.fast
 
@@ -145,7 +146,9 @@ def test_session_sticky_affinity_safety(
         assert set(reordered) == set(candidates)
         if not is_local_model(candidates[0]):
             assert not is_local_model(reordered[0])
-        if is_local_model(parent_choice):
+        if not is_non_reasoning_model(candidates[0]):
+            assert not is_non_reasoning_model(reordered[0])
+        if is_local_model(parent_choice) or is_non_reasoning_model(parent_choice):
             assert promoted is None
             assert reordered == candidates
         elif (

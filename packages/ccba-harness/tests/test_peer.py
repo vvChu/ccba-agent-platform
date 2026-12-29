@@ -1283,6 +1283,7 @@ def test_3stage_protocol_profiles_and_session_resume(tmp_path):
         "apikeyfun-claude-opus-5-5",
         "gemini-4-carbon-high",
         "gemini-4-hydrogen-xhigh",
+        "grok-4.7",
     ]
     assert sd["max_turns"] == 4
     assert sd["reasoning_effort"] == "high"

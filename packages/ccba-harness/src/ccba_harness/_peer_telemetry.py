@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
-import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -26,38 +23,91 @@ from ._peer_models import (
     resolve_spoke_slug_from_path,
 )
 from ._peer_profiles import GUARDRAIL_DEFS, CostMode, is_non_reasoning_model
-
-_STAGE_PREFIX_RE = re.compile(
-    r"^(?:final[-_])?(?:signoff|acceptance|review[-_]plan|review[-_]walkthrough|review|discuss|plan|arch[-_]audit|arch|audit)[-_]+",
-    re.IGNORECASE,
+from ._peer_session_discovery import (  # noqa: F401
+    _CODE_AUDIT_PROFILES as _CODE_AUDIT_PROFILES,
 )
-_ROUND_SUFFIX_RE = re.compile(
-    r"(?:[-_](?:v\d+|r\d+|round\d*|pass\d+|turn\d+|supplemental|followup|follow[-_]up|recheck|reverify|re[-_]verify|signoff|final[-_]?signoff|final[-_]?acceptance|retry|stage\d+|audit|plan|\d{3}))+$",
-    re.IGNORECASE,
+from ._peer_session_discovery import (
+    _MAX_RESUME_AGE_SECONDS as _MAX_RESUME_AGE_SECONDS,
 )
-_FOLLOWUP_HINT_RE = re.compile(
-    r"(?:^|[-_])(?:v[2-9]\d*|r[2-9]\d*|round[2-9]\d*|pass[2-9]\d*|turn[2-9]\d*|supplemental|followup|follow[-_]up|recheck|reverify|re[-_]verify|signoff|final[-_]?signoff|final[-_]?acceptance|retry|stage[23]|00[2-9])(?:[-_]|$)",
-    re.IGNORECASE,
+from ._peer_session_discovery import (
+    _NON_PHASE_PLAN_RE as _NON_PHASE_PLAN_RE,
 )
-_PREFIX_ROLE_RE = re.compile(
-    r"^(?:prompt_grok_review_|prompt_grok_|prompt_|grok_response_|grok_review_|grok_implementation_|grok_implement_|grok_|response_|verdict_|req[-_])+",
-    re.IGNORECASE,
+from ._peer_session_discovery import (
+    _OPT_OUT_RESUME_TOKENS as _OPT_OUT_RESUME_TOKENS,
 )
-_OPT_OUT_RESUME_TOKENS: frozenset[str] = frozenset({"new", "none", "false", "0"})
-_RESUMED_BLOAT_MAX_LINES = 400
-_RESUMED_BLOAT_MAX_BYTES = 20_480
-_MAX_RESUME_AGE_SECONDS = 43_200.0
-_VERDICT_FILE_PREFIXES: tuple[str, ...] = ("grok_", "verdict_", "response_grok_", "response_")
+from ._peer_session_discovery import (
+    _PLAN_AUDIT_PROFILES as _PLAN_AUDIT_PROFILES,
+)
+from ._peer_session_discovery import (
+    _PLAN_PHASE_RE as _PLAN_PHASE_RE,
+)
+from ._peer_session_discovery import (
+    _PREFIX_ROLE_RE as _PREFIX_ROLE_RE,
+)
+from ._peer_session_discovery import (
+    _RESUMED_BLOAT_MAX_BYTES as _RESUMED_BLOAT_MAX_BYTES,
+)
+from ._peer_session_discovery import (
+    _RESUMED_BLOAT_MAX_LINES as _RESUMED_BLOAT_MAX_LINES,
+)
+from ._peer_session_discovery import (
+    _ROUND_SUFFIX_RE as _ROUND_SUFFIX_RE,
+)
+from ._peer_session_discovery import (
+    _STAGE_PREFIX_RE as _STAGE_PREFIX_RE,
+)
+from ._peer_session_discovery import (
+    _VERDICT_FILE_PREFIXES as _VERDICT_FILE_PREFIXES,
+)
+from ._peer_session_discovery import (
+    _auto_discover_resume_session_id as _auto_discover_resume_session_id,
+)
+from ._peer_session_discovery import (
+    _check_resumed_payload_bloat as _check_resumed_payload_bloat,
+)
+from ._peer_session_discovery import (
+    _collect_prior_verdict_sessions as _collect_prior_verdict_sessions,
+)
+from ._peer_session_discovery import (
+    _extract_clean_doc_set as _extract_clean_doc_set,
+)
+from ._peer_session_discovery import (
+    _has_plan_phase_token as _has_plan_phase_token,
+)
+from ._peer_session_discovery import (
+    _has_round_suffix as _has_round_suffix,
+)
+from ._peer_session_discovery import (
+    _is_code_phase_target as _is_code_phase_target,
+)
+from ._peer_session_discovery import (
+    _is_plan_phase_target as _is_plan_phase_target,
+)
+from ._peer_session_discovery import (
+    _is_prior_plan_session as _is_prior_plan_session,
+)
+from ._peer_session_discovery import (
+    _is_stale_prompt as _is_stale_prompt,
+)
+from ._peer_session_discovery import (
+    _match_tier1_stem_session as _match_tier1_stem_session,
+)
+from ._peer_session_discovery import (
+    _match_tier2_doc_session as _match_tier2_doc_session,
+)
+from ._peer_session_discovery import (
+    _normalize_thread_stem as _normalize_thread_stem,
+)
+from ._peer_session_discovery import (
+    _parse_iso_ts as _parse_iso_ts,
+)
+from ._peer_session_discovery import (
+    _resolve_effective_resume_session as _resolve_effective_resume_session,
+)
 
 _PASS_VERDICTS: frozenset[str] = frozenset(
     {"APPROVE", "APPROVE_PLAN", "FINAL_ACCEPT", "GATE_PASS", "APPROVE_WITH_RESERVATIONS"}
 )
-_CODE_AUDIT_PROFILES: frozenset[str] = frozenset(
-    {"arch_audit", "code_review", "audit_direct", "agentic_code", "patch_fast"}
-)
-_PLAN_AUDIT_PROFILES: frozenset[str] = frozenset({"audit_plan", "deep_spec_audit"})
-_PLAN_PHASE_RE = re.compile(r"(?:^|[-_.])plan(?:[-_.]|$)", re.IGNORECASE)
-_NON_PHASE_PLAN_RE = re.compile(r"(?:floor|site|master|key|roof)[-_]plan", re.IGNORECASE)
 
 
 def _is_degraded_reasoning(
@@ -420,292 +470,6 @@ def _accumulate_verdict_telemetry(
         return tot, cost
 
     return 0, 0.0
-
-
-def _normalize_thread_stem(value: str) -> str:
-    """Normalizes a request_id or filename stem by stripping prefixes, date tokens, and round suffixes."""
-    cleaned = Path(value).stem.strip().lower()
-    cleaned = _PREFIX_ROLE_RE.sub("", cleaned)
-    cleaned = re.sub(r"^\d{8}[-_]+", "", cleaned)
-    cleaned = _STAGE_PREFIX_RE.sub("", cleaned)
-    cleaned = _ROUND_SUFFIX_RE.sub("", cleaned)
-    return re.sub(r"[-_]+", "_", cleaned).strip("_")
-
-
-def _has_round_suffix(value: str) -> bool:
-    """Checks whether a request_id or filename stem carries a follow-up round/version marker."""
-    return bool(_FOLLOWUP_HINT_RE.search(Path(value).stem.strip()))
-
-
-def _parse_iso_ts(raw_ts: str | None) -> float | None:
-    """Parses ISO-8601 timestamp string into epoch seconds, or None if invalid/missing."""
-    if raw_ts:
-        try:
-            dt = datetime.datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=datetime.timezone.utc)
-            return dt.timestamp()
-        except Exception:
-            pass
-    return None
-
-
-def _is_stale_prompt(item: dict[str, Any], env: Any, ref_ts: float, max_age_seconds: float) -> bool:
-    """Returns True if prompt age exceeds max_age_seconds using min(mtime, envelope timestamp)."""
-    if max_age_seconds <= 0 or ref_ts <= 0:
-        return False
-    mtime = float(item.get("mtime", 0.0))
-    env_ts = _parse_iso_ts(getattr(env, "timestamp", None))
-    birth_ts = (
-        min(mtime, env_ts)
-        if (env_ts is not None and mtime > 0)
-        else (env_ts if env_ts is not None else mtime)
-    )
-    return (ref_ts - birth_ts) > max_age_seconds
-
-
-def _collect_prior_verdict_sessions(
-    peer_dir: Path, cur_req_id: str, cur_out_name: str, p_iso: float | None, p_mtime: float
-) -> tuple[dict[str, Any], list[tuple[float, float, str, Any, str]]]:
-    """Scans peer_dir deterministically for prior prompt envelopes and verdicts with valid session_id."""
-    prompts_by_req: dict[str, Any] = {}
-    raw_verdicts: list[tuple[float, str, Any, str]] = []
-    if not peer_dir.is_dir():
-        return prompts_by_req, []
-    for entry in sorted(os.scandir(peer_dir), key=lambda e: e.name):
-        if not entry.is_file() or not entry.name.endswith(".md") or entry.name.startswith("."):
-            continue
-        try:
-            p = Path(entry.path)
-            text, mtime = p.read_text(encoding="utf-8"), entry.stat().st_mtime
-        except (OSError, UnicodeDecodeError):
-            continue
-        if entry.name.startswith("prompt_"):
-            env = parse_envelope_from_md(text, prompt_path=p)
-            if env and env.request_id:
-                prompts_by_req[env.request_id] = env
-        elif entry.name.startswith(_VERDICT_FILE_PREFIXES) and entry.name != cur_out_name:
-            from ._door_evidence import extract_verdict_indexable_sids  # noqa: PLC0415
-
-            v = parse_verdict_from_md(text)
-            sids = extract_verdict_indexable_sids(v) if v else []
-            if v and v.request_id != cur_req_id and sids:
-                raw_verdicts.append((mtime, entry.name, v, sids[0]))
-    verdicts: list[tuple[float, float, str, Any, str]] = []
-    for mt, v_name, v, sid in raw_verdicts:
-        p_env = prompts_by_req.get(v.request_id)
-        if not hasattr(v.telemetry, "session_id") and (
-            p_env is None
-            or getattr(p_env, "request_type", None) == "plan"
-            or _is_prior_plan_session(p_env, v, v_name)
-        ):
-            continue
-        v_iso = _parse_iso_ts(v.timestamp or (p_env.timestamp if p_env else None))
-        delta_sec = (p_iso - v_iso) if (p_iso is not None and v_iso is not None) else (p_mtime - mt)
-        if -60.0 <= delta_sec <= _MAX_RESUME_AGE_SECONDS:
-            verdicts.append((delta_sec, mt, v_name, v, sid))
-    verdicts.sort(key=lambda item: (round(item[0], 4), -round(item[1], 4), item[2]))
-    return prompts_by_req, verdicts
-
-
-def _extract_clean_doc_set(envelope: Any) -> set[str]:
-    """Returns normalized document/target path set excluding internal .md/peer_exchange paths."""
-    if envelope is None:
-        return set()
-    raw = (getattr(envelope, "source_documents", None) or []) + (
-        getattr(envelope, "target_files", None) or []
-    )
-    return {
-        str(d).strip()
-        for d in raw
-        if str(d).strip() and not str(d).strip().startswith(".md/peer_exchange/")
-    }
-
-
-def _has_plan_phase_token(*texts: str) -> bool:
-    """Returns True if any identifier contains a phase-level `plan` segment (excluding AEC nouns)."""
-    for raw in texts:
-        cleaned = _NON_PHASE_PLAN_RE.sub("", str(raw or ""))
-        if _PLAN_PHASE_RE.search(cleaned):
-            return True
-    return False
-
-
-def _is_prior_plan_session(prior_env: Any, verdict: Any, verdict_name: str) -> bool:
-    """Returns True when a prior prompt/verdict pair belongs to the Plan Audit phase."""
-    p_prof = getattr(prior_env, "profile", None) if prior_env is not None else None
-    p_req = getattr(prior_env, "request_type", None) if prior_env is not None else None
-    v_type = getattr(verdict, "verdict", None)
-    if v_type in ("APPROVE_PLAN", "REVISE_PLAN", "REJECT_PLAN") or p_prof in _PLAN_AUDIT_PROFILES:
-        return True
-    if p_prof in _CODE_AUDIT_PROFILES:
-        return False
-    if p_req == "plan":
-        return True
-    has_tok = _has_plan_phase_token(verdict_name, str(getattr(verdict, "request_id", "") or ""))
-    if p_req == "discuss" or v_type in ("FINAL_ACCEPT", "APPROVE_WITH_CONDITIONS", "APPROVE"):
-        return has_tok
-    return False
-
-
-def _is_code_phase_target(envelope: Any, effective_profile: str | None = None) -> bool:
-    """Returns True when the current dispatch targets post-implementation code review/audit."""
-    if envelope is None and not effective_profile:
-        return False
-    prof = effective_profile or (
-        getattr(envelope, "profile", None) if envelope is not None else None
-    )
-    if prof in _CODE_AUDIT_PROFILES:
-        return True
-    if prof in _PLAN_AUDIT_PROFILES or prof == "signoff_diff":
-        return False
-    req_type = getattr(envelope, "request_type", None) if envelope is not None else None
-    if req_type in ("review", "audit", "implement"):
-        return not _has_plan_phase_token(
-            str(getattr(envelope, "request_id", "") or ""),
-            str(getattr(envelope, "output_path", "") or ""),
-        )
-    return False
-
-
-def _match_tier1_stem_session(
-    cur_req: str,
-    prompt_name: str,
-    verdicts: list[tuple[float, float, str, Any, str]],
-    prompts_by_req: dict[str, Any] | None = None,
-    block_plan_sessions: bool = False,
-) -> str | None:
-    """Matches follow-up prompt stem against prior verdict request_id or filename stems."""
-    req_stem, file_stem = _normalize_thread_stem(cur_req), _normalize_thread_stem(prompt_name)
-    for _, _, v_name, v, sid in verdicts:
-        if block_plan_sessions and _is_prior_plan_session(
-            (prompts_by_req or {}).get(v.request_id), v, v_name
-        ):
-            continue
-        vr_stem, vf_stem = _normalize_thread_stem(v.request_id), _normalize_thread_stem(v_name)
-        if (req_stem and vr_stem == req_stem) or (file_stem and vf_stem == file_stem):
-            return sid
-        if (
-            req_stem
-            and vr_stem
-            and (req_stem in vr_stem or vr_stem in req_stem)
-            and min(len(req_stem), len(vr_stem)) >= 8
-        ):
-            return sid
-    return None
-
-
-def _match_tier2_doc_session(
-    envelope: Any,
-    is_fu: bool,
-    block_plan: bool,
-    prompts_by_req: dict[str, Any],
-    verdicts: list[tuple[float, float, str, Any, str]],
-) -> str | None:
-    """Matches prior session via document/target_files Jaccard >= 0.5 or active discuss thread."""
-    cur_docs, req_type = _extract_clean_doc_set(envelope), getattr(envelope, "request_type", None)
-    if not cur_docs:
-        return None
-    for delta_sec, _, v_name, v, sid in verdicts:
-        if block_plan and _is_prior_plan_session(prompts_by_req.get(v.request_id), v, v_name):
-            continue
-        if (
-            not is_fu
-            and req_type not in ("verify", "patch", "discuss", "architecture")
-            and _has_round_suffix(v_name)
-        ):
-            continue
-        if req_type in ("discuss", "architecture") and not is_fu and delta_sec <= 7200:
-            return sid
-        p_docs = _extract_clean_doc_set(prompts_by_req.get(v.request_id))
-        if p_docs and (
-            cur_docs == p_docs or len(cur_docs & p_docs) / len(cur_docs | p_docs) >= 0.5
-        ):
-            return sid
-    return None
-
-
-def _auto_discover_resume_session_id(
-    prompt_path: Path | None, envelope: Any, *, effective_profile: str | None = None
-) -> str | None:
-    """Discovers prior session_id across 3 tiers while blocking Plan->Code phase leaks."""
-    if prompt_path is None or envelope is None or not prompt_path.parent.is_dir():
-        return None
-    cur_req = str(getattr(envelope, "request_id", "") or "")
-    cur_out = Path(str(getattr(envelope, "output_path", "") or "")).name
-    p_mtime = prompt_path.stat().st_mtime if prompt_path.exists() else time.time()
-    prompts_by_req, verdicts = _collect_prior_verdict_sessions(
-        prompt_path.parent,
-        cur_req,
-        cur_out,
-        _parse_iso_ts(getattr(envelope, "timestamp", None)),
-        p_mtime,
-    )
-    if not verdicts:
-        return None
-    eff_prof = effective_profile or getattr(envelope, "profile", None)
-    block_plan = _is_code_phase_target(envelope, eff_prof)
-    is_fu = (
-        _has_round_suffix(cur_req)
-        or _has_round_suffix(prompt_path.name)
-        or eff_prof == "signoff_diff"
-    )
-    if is_fu:
-        hit = _match_tier1_stem_session(
-            cur_req, prompt_path.name, verdicts, prompts_by_req, block_plan
-        )
-        if hit:
-            return hit
-    hit_t2 = _match_tier2_doc_session(envelope, is_fu, block_plan, prompts_by_req, verdicts)
-    if hit_t2:
-        return hit_t2
-    if getattr(envelope, "request_type", None) in ("discuss", "architecture") and not block_plan:
-        for delta_sec, _, _, _, sid in verdicts:
-            if delta_sec <= 14400:
-                return sid
-    return None
-
-
-def _check_resumed_payload_bloat(prompt_path: Path | None, eff_resume: str | None) -> bool:
-    """Emits stderr warning when a resumed prompt re-injects full-document payload (>400 lines or >20KB)."""
-    if not eff_resume or prompt_path is None or not prompt_path.is_file():
-        return False
-    try:
-        raw_bytes = prompt_path.read_bytes()
-        line_count = len(raw_bytes.decode("utf-8", errors="replace").splitlines())
-    except OSError:
-        return False
-    if line_count > _RESUMED_BLOAT_MAX_LINES or len(raw_bytes) > _RESUMED_BLOAT_MAX_BYTES:
-        print(
-            f"[WARN-RESUMED-PAYLOAD-BLOAT] Prompt '{prompt_path.name}' ({line_count} lines, "
-            f"{len(raw_bytes)}B) resumes session {eff_resume} with full-text payload; "
-            "prefer sending only conditions resolution + diff.",
-            file=sys.stderr,
-        )
-        return True
-    return False
-
-
-def _resolve_effective_resume_session(
-    resume_session_id: str | None,
-    envelope: Any,
-    prompt_path: Path | None = None,
-    *,
-    effective_profile: str | None = None,
-) -> str | None:
-    """Resolves explicit or auto-discovered resume_session_id and checks payload bloat."""
-    raw = resume_session_id or (envelope.resume_session_id if envelope is not None else None)
-    if raw is not None and str(raw).strip().lower() in _OPT_OUT_RESUME_TOKENS:
-        return None
-    eff_resume = (
-        str(raw).strip()
-        if raw
-        else _auto_discover_resume_session_id(
-            prompt_path, envelope, effective_profile=effective_profile
-        )
-    )
-    _check_resumed_payload_bloat(prompt_path, eff_resume)
-    return eff_resume
 
 
 def _build_latest_verdict(registry: dict[str, dict[str, Any]]) -> dict[str, Any] | None:

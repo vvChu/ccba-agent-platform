@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
 import sys
+import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -637,13 +639,25 @@ _CANONICAL_VERDICT_PREFIXES: tuple[str, ...] = (
     "peer_review_",
     "response_",
 )
+_NON_CANONICAL_WARN_TLS = threading.local()
+
+
+@contextlib.contextmanager
+def suppress_non_canonical_path_warnings() -> Iterator[None]:
+    """Suppress non-canonical exchange path warnings on the current thread (for co-review workers)."""
+    prev = getattr(_NON_CANONICAL_WARN_TLS, "suppress", False)
+    _NON_CANONICAL_WARN_TLS.suppress = True
+    try:
+        yield
+    finally:
+        _NON_CANONICAL_WARN_TLS.suppress = prev
 
 
 def warn_non_canonical_exchange_path(
     prompt_path: Path, target_out: Path, workspace_root: Path | None
 ) -> bool:
     """Emit a non-blocking warning when prompt/output bypasses .md/peer_exchange/ conventions."""
-    if workspace_root is None:
+    if workspace_root is None or getattr(_NON_CANONICAL_WARN_TLS, "suppress", False):
         return False
     try:
         ws_res = workspace_root.resolve()

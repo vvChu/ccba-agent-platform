@@ -181,19 +181,10 @@ def inspect_session_liveness(
 
 
 def _is_preamble_only_chat_tail(chat_file: Path) -> bool:
-    """Checks if chat_history.jsonl exists and the latest assistant turn lacks a verdict block."""
-    if not chat_file.is_file():
-        return False
-    try:
-        lines = chat_file.read_text(encoding="utf-8", errors="replace").splitlines()[-20:]
-    except OSError:
-        return False
-    for raw in reversed(lines):
-        if '"assistant"' in raw:
-            return "verdict:" not in raw.lower()
-        if '"user"' in raw:
-            break
-    return False
+    """Checks if chat_history.jsonl exists and the latest assistant turn lacks a valid verdict."""
+    from ._peer_session_discovery import has_missing_verdict_chat_tail  # noqa: PLC0415
+
+    return has_missing_verdict_chat_tail(chat_file)
 
 
 def is_max_turns_exhausted(
