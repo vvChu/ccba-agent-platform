@@ -93,7 +93,7 @@ Xem bản web trực quan tại [docs/index.html](../index.html) hoặc tóm t�
 | [ccba-copywriting](ccba-copywriting.md) | `/ccba-copywriting` | `kernel` | `User` | Soạn thảo văn bản hành chính, thầu và hợp đồng từ template chuẩn hóa và áp dụ... |
 | [ccba-legal-advisor](ccba-legal-advisor.md) | `/ccba-legal-advisor` | `kernel` | `Model` | Tư vấn giải đáp tình huống pháp lý xây dựng: Phỏng vấn làm rõ ngữ cảnh và xuấ... |
 | [ccba-legal-document-tracker](ccba-legal-document-tracker.md) | `/ccba-legal-document-tracker` | `kernel` | `Both` | Quản lý vòng đời legal_registry.yaml, so sánh AST diff cũ-mới và hợp nhất VBH... |
-| [ccba-legal-ingest](ccba-legal-ingest.md) | `/ccba-legal-ingest` | `kernel` | `Model` | Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.4 và kiểm địn... |
+| [ccba-legal-ingest](ccba-legal-ingest.md) | `/ccba-legal-ingest` | `kernel` | `Model` | Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.5 và kiểm địn... |
 | [ccba-legal-intel](ccba-legal-intel.md) | `/ccba-legal-intel` | `kernel` | `Model` | Phân tích đồ thị quan hệ pháp luật, tra cứu điều khoản/bảng biểu (query, get-... |
 | [ccba-markdown-document-processing](ccba-markdown-document-processing.md) | `/ccba-markdown-document-processing` | `kernel` | `Both` | Chuyển đổi và chuẩn hóa tài liệu thông thường từ Word/PDF sang Markdown qua C... |
 | [ccba-pptx](ccba-pptx.md) | `/ccba-pptx` | `kernel` | `User` | Công cụ tạo và chỉnh sửa file trình chiếu PowerPoint (.pptx) nâng cao bằng HT... |

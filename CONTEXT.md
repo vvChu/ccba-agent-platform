@@ -34,7 +34,7 @@ The CCBA Agent Services Platform is a framework to develop and coordinate AI age
 2. **Enterprise Governance Spoke (`enterprise_governance`)**:
    Hệ điều hành doanh nghiệp & Quản trị nội bộ ("The CCBA Way"): Quy chế QCTK 2815, Phân bổ dòng tiền 3 tầng, Phiếu giao việc PGV, 15 Vai trò chuẩn hóa, 62 SharePoint Lists / 710 Columns (`IDOP-CCBA-WAY`).
 3. **Knowledge Corpus Spoke (`knowledge_corpus`)**:
-   Kho lưu trữ chuẩn quốc gia về Văn bản quy phạm pháp luật, Quy chuẩn PCCC, Tiêu chuẩn Xây dựng theo định dạng OKF v2.4 Bundle (`ccba-legal-knowledge`).
+   Kho lưu trữ chuẩn quốc gia về Văn bản quy phạm pháp luật, Quy chuẩn PCCC, Tiêu chuẩn Xây dựng theo định dạng OKF v2.5 Bundle (`ccba-legal-knowledge`).
 4. **Project Delivery Spoke (`project_delivery`)**:
    Hiện trường triển khai công trình thực tế: Hồ sơ thiết kế, Bản vẽ BIM, Báo cáo Thẩm tra PCCC, Danh mục hồ sơ hoàn công (`2026-04 DH Viet Nhat`).
 5. **Specialized Extension Spokes (Khung Mở Rộng Tương Lai)**:
@@ -364,7 +364,7 @@ The image filtering logic that rejects frames consisting only of the speaker's f
 Mô hình cấu trúc dữ liệu (`cross_references.yaml`) ánh xạ 2 chiều chính xác 100% giữa từng Đặc tả Kỹ thuật (Spec/User Story/AC) với từng Điều/Khoản/Phụ lục trong các văn bản quy chế pháp lý và tài liệu thiết kế hệ thống, đảm bảo tính giải trình và khả năng kiểm toán toàn diện.
 
 **Hybrid Two-Tier Legal Sync (Cơ Chế Phân Phối Dữ Liệu Pháp Lý 2 Tầng — ADR 0050)**:
-Cơ chế 1-lệnh (`python -m ccba_legal sync --pull-latest`) cho phép Spoke Dự án tự động kéo các gói tri thức OKF v2.4 chuẩn: Ưu tiên quét thư mục `ccba-legal-knowledge/legal_docs` cục bộ lân cận trên máy (Tier 1 - Offline tốc độ cao) và fallback tự động sang Cloud Legal Vault (Tier 2).
+Cơ chế 1-lệnh (`python -m ccba_legal sync --pull-latest`) cho phép Spoke Dự án tự động kéo các gói tri thức OKF v2.5 chuẩn: Ưu tiên quét thư mục `ccba-legal-knowledge/legal_docs` cục bộ lân cận trên máy (Tier 1 - Offline tốc độ cao) và fallback tự động sang Cloud Legal Vault (Tier 2).
 
 **LegalDocStatus Lifecycle Enum (Hệ Thống Enum Vòng Đời Văn Bản Pháp Lý — ADR 0050)**:
 Chuẩn phân loại trạng thái hiệu lực động (`LegalDocStatus.ACTIVE`, `LegalDocStatus.SUPERSEDED`, `LegalDocStatus.PARTIALLY_AMENDED`, `LegalDocStatus.PENDING_EFFECTIVE`, `LegalDocStatus.DRAFT`) trong `ccba_legal.models` tích hợp cơ chế tự động gắn banner cảnh báo pháp lý và gợi ý văn bản thay thế khi Agent tra cứu văn bản cũ.

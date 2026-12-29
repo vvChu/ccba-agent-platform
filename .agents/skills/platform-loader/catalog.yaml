@@ -455,6 +455,7 @@ skills:
   posture: compose-existing
   seam_ids:
   - ooxml_processor.v1
+  - legal_rag.v1
 - name: ccba-contribute-to-hub
   bundle: _core
   description: Đóng gói mã nguồn, tests, proposal từ Spoke và mở PR lên Hub kèm Vòng
@@ -814,7 +815,7 @@ skills:
 - name: ccba-legal-advisor
   bundle: _consulting
   description: 'Tư vấn giải đáp tình huống pháp lý xây dựng: Phỏng vấn làm rõ ngữ
-    cảnh và xuất Phiếu Ý kiến Pháp lý trích dẫn OKF v2.4. Không dùng để cào/nạp văn
+    cảnh và xuất Phiếu Ý kiến Pháp lý trích dẫn OKF v2.5. Không dùng để cào/nạp văn
     bản mới.'
   triggers:
   - tu van phap ly
@@ -835,6 +836,7 @@ skills:
   posture: skill-bound
   seam_ids:
   - legal_advisor.v1
+  - legal_rag.v1
 - name: ccba-legal-document-tracker
   bundle: _consulting
   description: Quản lý vòng đời legal_registry.yaml, so sánh AST diff cũ-mới và hợp
@@ -857,7 +859,7 @@ skills:
   posture: compose-existing
 - name: ccba-legal-ingest
   bundle: _consulting
-  description: Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.4 và
+  description: Thu thập văn bản pháp luật gốc từ TVPL, chuyển đổi chuẩn OKF v2.5 và
     kiểm định 15-Gate CI. Không dùng để tư vấn tình huống hoặc tra cứu điều khoản
     lẻ.
   triggers:
@@ -1523,14 +1525,17 @@ seams:
   public_seams:
   - 'Core Seams: `from ccba_legal import LegalKnowledgeEngine, LegalIntelPipeline,
     LegalProcessor, LegalSyncEngine, LegalRegistryManager, LegalGroundingGate, OKFBundlePackager,
-    DocxCanonicalSanitizer, DynamicStatutoryResolver, CurrencyCard`.'
+    DocxCanonicalSanitizer, DynamicStatutoryResolver, CurrencyCard` (`LegalKnowledgeEngine`
+    atomic methods: `search`, `get_document`, `get_clause`, `get_table`, `get_template`,
+    `list_bundle_assets`).'
   - 'Cloud Ingestion Seam: `from ccba_legal.sync import GoogleDriveIngestor`.'
   - 'Canonical Lexicon Seam: `from ccba_legal.lexicon import CanonicalTerm, DataDictionarySpec,
     LexiconHarvester, ImmutableSpanMasker, CanonicalTermNormalizer, FacetedDisambiguationEngine,
     NationalConstructionIdInfo, parse_national_construction_id`.'
-  - 'Legal RAG MCP Seam: `from ccba_legal.mcp_server import run_legal_mcp_cli, serve_legal_mcp,
-    search_legal_corpus_tool, validate_legal_citation_tool, inspect_vector_stats_tool,
-    inspect_document_preview_tool`.'
+  - 'Legal RAG MCP Seam (`ccba-legal-rag`, 8 tools): `from ccba_legal.mcp_server import
+    run_legal_mcp_cli, serve_legal_mcp, search_legal_corpus_tool, validate_legal_citation_tool,
+    inspect_vector_stats_tool, inspect_document_preview_tool, get_legal_clause_tool,
+    get_legal_table_tool, get_legal_template_tool, list_bundle_assets_tool`.'
   contracts: '- Chrome CDP crawlers MUST use `TVPLSessionMutex` and `CookieVault`
     to prevent session conflict and rate limits.   - Google Drive operations MUST
     initialize API credentials through `ccba_legal.sync.drive_client.get_drive_service`
@@ -1668,8 +1673,8 @@ knowledge:
   constitution_root: '[idop_path]/.md/governance_constitution/'
   blueprint_root: '[idop_path]/.md/system_blueprint/'
 - name: legal_knowledge_kb
-  description: Kho Tri thức Pháp luật Xây dựng & PCCC Việt Nam (OKF v2.4 Universal
-    Agent-Centric & NotebookLM, ADR 0036 - ADR 0042) — Luật 55/2024, Luật 135/2025,
+  description: Kho Tri thức Pháp luật Xây dựng & PCCC Việt Nam (OKF v2.5 Universal
+    Agent-Centric & Hybrid RAG :8005, ADR 0036 - ADR 0042) — Luật 55/2024, Luật 135/2025,
     NĐ 193-217/2026, QCVN, TCVN
   knowledge_path: '[legal_knowledge_path]/legal_registry.yaml'
   registry_file: '[legal_knowledge_path]/legal_registry.yaml'

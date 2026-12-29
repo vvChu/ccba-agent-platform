@@ -43,10 +43,10 @@ Tài liệu tham chiếu Level 3 cho `ccba-legal-advisor`, lưu trữ đầy đ�
 ## 3. 🔍 Căn Cứ Pháp Lý & Ma Trận Đối Chiếu Chi Tiết
 | STT | Phân Hệ / Tiêu Chí | Quy Định Pháp Luật Bắt Buộc | Điều Khoản / Bảng Trích Dẫn | Vết Xác Thực Nguồn Gốc (Provenance) | Đánh Giá Áp Dụng |
 | :---: | :--- | :--- | :--- | :--- | :---: |
-| 1 | ... | ... | [Điều ... Luật Xây dựng 2025](...) | `pdf_sha256: [hash]` (nguon: `legal_docs/.../metadata.yaml`) | 🟢 Đạt / 🔴 Chưa đạt |
-| 2 | ... | ... | [Bảng ... QCVN 06:2022](...) | `pdf_sha256: [hash]` (nguon: `legal_docs/.../clauses.json`) | ... |
+| 1 | ... | ... | [Điều ... Luật Xây dựng 2025](...) | `pdf_sha256: [hash]`, `tr. [start–end]` (`pdf_origin`) — `legal_docs/.../metadata.yaml` | 🟢 Đạt / 🔴 Chưa đạt |
+| 2 | ... | ... | [Bảng ... QCVN 06:2022](...) | `pdf_sha256: [hash]`, `tr. [start–end]` (`pdf_origin`) — `legal_docs/.../clauses.json` | ... |
 
 ## 4. ⚠️ Khuyến Nghị Kỹ Thuật & Cảnh Báo Rủi Ro (Actionable Advice)
-- **Hồ sơ / Biểu mẫu cần chuẩn bị:** [Đính kèm biểu mẫu từ templates/]
+- **Hồ sơ / Biểu mẫu cần chuẩn bị:** [Lấy nguyên văn `templates/<ascii_slug>.md` qua `get_legal_template(doc_id, template_id)` kèm `referenced_by_clauses`]
 - **Rủi ro cần phòng tránh:** [Lưu ý về PCCC, điều khoản chuyển tiếp, chế tài phạt...]
 ```

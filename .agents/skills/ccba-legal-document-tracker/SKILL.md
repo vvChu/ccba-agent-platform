@@ -52,7 +52,7 @@ Skill hỗ trợ theo dõi, phân tích và so sánh các Văn bản Pháp luậ
 
 | File | Mô tả |
 |------|--------|
-| `legal_registry.yaml` | **Root SSOT**: Danh mục 34+ VBPL/QCVN/TCVN đang theo dõi kèm metadata chuẩn OKF v2.4 |
+| `legal_registry.yaml` | **Root SSOT**: Danh mục 34+ VBPL/QCVN/TCVN tại `ccba-legal-knowledge/legal_registry.yaml` (OKF v2.5). *Bản `resources/legal_registry.yaml` tại Hub chỉ là shim tương thích CI/legacy chờ thu hồi sau khi các Spoke vệ tinh ngừng đọc đường dẫn cũ.* |
 | `resources/comparison_table.md` | Template bảng so sánh VBPL cũ ↔ mới |
 | `resources/impact_report.md` | Template báo cáo tác động thay đổi lên CCBA |
 | `resources/notebooklm_prompts.md` | Prompt mẫu cho NotebookLM theo use case |

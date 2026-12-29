@@ -10,10 +10,11 @@ scope: universal
 posture: compose-existing
 seam_ids:
   - ooxml_processor.v1
+  - legal_rag.v1
 tier: kernel
 command: /ccba-completion-checklist
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "CCBA Hub"
 gpi:
   s: 3.0
@@ -63,9 +64,17 @@ Skill hỗ trợ tạo và duy trì **Danh Mục Hồ Sơ Hoàn Thành Công Tr�
    - Loại công trình (`loaiCongTrinh`: `1- Công trình dân dụng`, `2- Công trình công nghiệp`, `3- Công trình hạ tầng kỹ thuật`, `4- Công trình giao thông`, `5- Công trình nông nghiệp phát triển nông thôn`)
    - Cấp công trình (`capCongTrinh`: `DACBIET - Cấp đặc biệt`, `I - Cấp I`, `II - Cấp II`, `III - Cấp III`, `IV - Cấp IV`) và Địa điểm 2 cấp (`maTinh` Tỉnh/TP 2 số - `maXa` Phường/Xã/Đặc khu 5 số theo QĐ 19/2025/QĐ-TTg)
    - Chủ đầu tư (`tenChuDauTu`) và Phân tầng chức danh chủ trì (`vaiTroChuTri` mã `1..9` theo Mục II.C.11 Quyết định 1812/QĐ-BXD: `1- Chủ nhiệm lập quy hoạch`, `3- Chủ nhiệm khảo sát xây dựng`, `4- Chủ nhiệm thiết kế`, `6- Chủ nhiệm thẩm tra thiết kế`, `8- Giám sát trưởng của đơn vị giám sát`, `9- Chỉ huy trưởng của nhà thầu thi công xây dựng công trình`; đối chiếu với 3 tầng PGV QCTK 2815: `CHU_TRI_HOP_DONG_PM`, Chủ nhiệm theo hoạt động XD, và `CHU_TRI_BO_MON`)
-3. Đọc template `resources/checklist_by_project.md`
-4. Tạo checklist phù hợp, bỏ các mục không áp dụng (đánh dấu N/A)
-5. Xuất ra Markdown (và Docx khi phát hành qua `ccba_ooxml:DocxDocument`)
+3. Tra cứu biểu mẫu nghiệm thu / báo cáo hoàn thành / danh mục HSHT nguyên tử chuẩn **OKF v2.5** qua MCP `ccba-legal-rag` (ưu tiên trong IDE, tránh đọc tràn toàn văn Nghị định):
+   - Gọi `validate_legal_citation("207/2026/NĐ-CP")` / `validate_legal_citation("217/2026/NĐ-CP")` xác nhận `ACTIVE` (`RULE-3.1`).
+   - Gọi `list_bundle_assets(doc_id="nghi_dinh_207_2026_nd_cp")` (hoặc `"nghi_dinh_217_2026_nd_cp"`) duyệt nhanh danh mục `templates` kèm số trang PDF.
+   - Gọi `get_legal_template(doc_id, template_id)` lấy nguyên văn biểu mẫu ASCII sạch kèm `referenced_by_clauses`, ví dụ:
+     - `get_legal_template("nghi_dinh_207_2026_nd_cp", "phu_luc_vii_danh_muc_ho_so_hoan_thanh_cong_trinh")` (Phụ lục VII, tr. 80–83, dẫn chiếu `dieu-11-khoan-1`, `dieu-28-khoan-1`).
+     - `get_legal_template("nghi_dinh_207_2026_nd_cp", "phu_luc_vi_bao_cao_hoan_thanh_thi_cong_xay_dung_hang")` (Phụ lục VI, tr. 79–80, dẫn chiếu `dieu-27-khoan-4`).
+     - `get_legal_template("nghi_dinh_217_2026_nd_cp", "phu_luc_i_mau_02_bao_cao_ket_qua_tham_tra_thiet_ke_xay_dung")` (Phụ lục I Mẫu số 02, tr. 74–75).
+   - *Fallback headless / Python:* Tra cứu biểu mẫu và bản đồ gói qua Python `LegalKnowledgeEngine().list_bundle_assets(doc_id)` / `.get_template(doc_id, template_id)`. CLI `python -m ccba_legal` chỉ hỗ trợ `query` và `get-clause` (không có lệnh CLI `get-template`).
+4. Đọc template `resources/checklist_by_project.md`
+5. Tạo checklist phù hợp, bỏ các mục không áp dụng (đánh dấu N/A)
+6. Xuất ra Markdown (và Docx khi phát hành qua `ccba_ooxml:DocxDocument`)
    - **Tiêu chí hoàn thành:** Đã tạo tệp checklist Markdown đầy đủ theo thông tin dự án và vượt qua cổng kiểm định máy tính:
      ```bash
      python -m ccba_harness verify-patch --preset doc --target <tệp_markdown_checklist> --min-bytes 500
@@ -105,6 +114,7 @@ Mọi căn cứ pháp lý của checklist bắt buộc phải được đối so
 ## Dependencies
 
 - Seam `ooxml_processor.v1` (`packages/ccba-ooxml`)
+- Seam `legal_rag.v1` (`ccba-legal-rag` MCP / `LegalKnowledgeEngine`)
 - `pyyaml` (cho đọc YAML)
 - Skill `ccba-legal-document-tracker` / CLI `ccba_legal query` (cho cập nhật theo VBPL)
 

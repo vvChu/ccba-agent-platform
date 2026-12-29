@@ -38,7 +38,7 @@ Tài liệu tham chiếu chi tiết (Level 3) cho [SKILL.md](../SKILL.md) của 
 | **Bối cảnh 5 & Hub** | `/ccba-release-feature` | Chạy slow integration tests, merge PR & đóng issue | `$CCBA_HUB_PATH/.agents/skills/ccba-release-feature/SKILL.md` |
 | **Thẩm Tra (`_qc`)** | `/ccba-ai-qc` | Thẩm tra thiết kế đa bộ môn (Quad-View, Heat Map) | `$CCBA_HUB_PATH/.agents/skills/ccba-ai-qc/SKILL.md` |
 | **Thẩm Tra (`_qc`)** | `/ccba-ai-qc-pccc-audit` | Thẩm tra an toàn PCCC, MEP theo QCVN 06:2022 | `$CCBA_HUB_PATH/.agents/skills/ccba-ai-qc-pccc-audit/SKILL.md` |
-| **Pháp Lý (`_consulting`)** | `/ccba-legal-advisor` | Xuất Phiếu Ý kiến Pháp lý chuẩn OKF v2.4 | `$CCBA_HUB_PATH/.agents/skills/ccba-legal-advisor/SKILL.md` |
+| **Pháp Lý (`_consulting`)** | `/ccba-legal-advisor` | Xuất Phiếu Ý kiến Pháp lý chuẩn OKF v2.5 | `$CCBA_HUB_PATH/.agents/skills/ccba-legal-advisor/SKILL.md` |
 | **Pháp Lý (`_consulting`)** | `/ccba-legal-ingest` | Thu nạp VBPL từ TVPL vào Spoke tri thức | `$CCBA_HUB_PATH/.agents/skills/ccba-legal-ingest/SKILL.md` |
 | **Pháp Lý (`_consulting`)** | `/ccba-legal-document-tracker` | Tra cứu hiệu lực, AST diff & VBHN | `$CCBA_HUB_PATH/.agents/skills/ccba-legal-document-tracker/SKILL.md` |
 | **BIGBIM (`_bim`)** | `/bigbim-classification` | Bảng thực thể Uniclass 200 & ISO 12006-2 | `$CCBA_HUB_PATH/.agents/skills/bigbim-classification/SKILL.md` |

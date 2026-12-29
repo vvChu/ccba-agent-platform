@@ -51,7 +51,7 @@ Kỹ năng này điều phối quy trình thu thập, đăng nhập tài khoản
      ```
    - **Tiêu chí hoàn thành:** Tải trọn vẹn bản Word gốc `.docx` (Gold Source) và PDF Công báo số hóa `.pdf` vào `legal_docs/<category>/<doc_slug>/sources/`.
 
-3. **Cấu trúc Bundle Chuẩn OKF v2.4 Universal Agent-Centric (ADR 0036)**:
+3. **Cấu trúc Bundle Chuẩn OKF v2.5 Universal Clean-Slate (ADR 0036, `LEGAL_ADR_0046`)**:
    - File tải về và bóc tách được lưu vào cấu trúc chuẩn:
      ```text
      legal_docs/<category>/<doc_slug>/

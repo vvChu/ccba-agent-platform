@@ -245,7 +245,7 @@ STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
         "ccba-legal-advisor",
         "legal",
         [
-            "Tư vấn giải đáp tình huống và xuất Phiếu Ý kiến Pháp lý trích dẫn OKF v2.4 (tu van phap ly)",
+            "Tư vấn giải đáp tình huống và xuất Phiếu Ý kiến Pháp lý trích dẫn OKF v2.5 (tu van phap ly)",
             "Phỏng vấn làm rõ ngữ cảnh dự án để lập legal opinion và phiếu ý kiến pháp lý",
             "Giải đáp tình huống thẩm định dự án và xuất phiếu ý kiến pháp lý (giai dap phap luat)",
         ],
@@ -263,8 +263,8 @@ STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
             "Theo dõi vòng đời văn bản trong legal_registry.yaml bằng VBHNEngine",
         ],
         [
-            "Phỏng vấn tình huống để lập Phiếu Ý kiến Pháp lý trích dẫn OKF v2.4 (legal opinion)",
-            "Thu thập văn bản gốc từ TVPL và chuyển đổi chuẩn OKF v2.4 (ingest law)",
+            "Phỏng vấn tình huống để lập Phiếu Ý kiến Pháp lý trích dẫn OKF v2.5 (legal opinion)",
+            "Thu thập văn bản gốc từ TVPL và chuyển đổi chuẩn OKF v2.5 (ingest law)",
         ],
     ),
     (
@@ -284,9 +284,9 @@ STAY_OFF_ROUTING_MATRIX: list[tuple[str, str, list[str], list[str]]] = [
         "ccba-legal-ingest",
         "legal",
         [
-            "Thu thập văn bản gốc từ TVPL, chuyển đổi OKF v2.4 và kiểm định 15-Gate CI (thu thap van ban)",
+            "Thu thập văn bản gốc từ TVPL, chuyển đổi OKF v2.5 và kiểm định 15-Gate CI (thu thap van ban)",
             "Chạy ingest law để nạp văn bản gốc từ TVPL và kiểm định 15-Gate CI",
-            "Nạp văn bản mới từ TVPL (nap van ban) và đóng gói chuẩn OKF v2.4 qua 15-Gate CI",
+            "Nạp văn bản mới từ TVPL (nap van ban) và đóng gói chuẩn OKF v2.5 qua 15-Gate CI",
         ],
         [
             "Tư vấn tình huống dự án và xuất Phiếu Ý kiến Pháp lý (tu van phap ly)",
