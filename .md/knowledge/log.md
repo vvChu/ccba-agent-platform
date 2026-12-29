@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-29] [synthesize] | Phát Hành Phân Tầng SHA-256 Bulk-Dirty, Auto-Diff `arch_audit` Post-Impl & Regex Họ Tag `peer-mcp` (`PR #1201 @ 1e2fee9a`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
+- **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md](decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hợp nhất `PR #1201` (`1e2fee9a`, `--squash` từ `de303001`, `15` files, `+1,012/-261`, xóa worktree & branch local/remote): tách leaf `_door_snapshot.py` (`340` LOC, giảm `_door_evidence.py` `793 → 637 / 800`) phân tầng SHA-256 `Tier 1..4` cho kho bulk-dirty (`> 64` tệp) kèm khóa chống TOCTOU `'::bulk_overflow::'` / `'__TOCTOU_MODIFIED__'` (đóng kín cả `post_sha is None`, `no_tools=True` trên corpus `.json`/`.csv`, và `co-review` hỗn hợp); định tuyến động `arch_audit` pha Post-Impl sang `24 KB` auto-diff + `CODE_REVIEW_SYSTEM_PROMPT` (giữ nguyên `max_turns=8/9` & Pre-Impl `AUDIT_BASE_SYSTEM_PROMPT`); chuẩn hóa `_PROGRESS_TAG_RE` cho họ `[PEER-*] / [PREFLIGHT-*] / [WARN-*]` và sanitize `[PREFLIGHT-COST-GUARD]` về chuỗi tĩnh (`_peer_failover_signals.py` `637/650`). Pre-Impl `bb298944` $\to$ `b41f0ea2`, Post-Impl `c2f4f0fd` $\to$ `2a89b1c5` (`grok-4.7-build [FALLBACK]`, **`FINAL_ACCEPT`**, Risk `1`, `0` blk / `0` adv), `3/3` Live Outside Checks PASS (`OC-1` trên `ccba-legal-knowledge` `2,073` tệp dirty), TRIHT `12/12` (`100% Hermetic`), Hub CI `8/8` PASS, Base-Ancestor `2777d007` PASS.
+
 ## [2026-12-29] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `FINAL_ACCEPT` — Phân Tầng SHA-256 Bulk-Dirty, Định Tuyến Auto-Diff `arch_audit` Post-Impl & Chuẩn Hóa Họ Tag `peer-mcp` (`fix/peer-bulk-sha-and-arch-diff`, `AWAITING_PROCEED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md](decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
