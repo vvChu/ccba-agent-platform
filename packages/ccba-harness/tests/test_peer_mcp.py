@@ -887,3 +887,256 @@ def test_mcp_stderr_callback_error_does_not_deadlock_64kb_pipe() -> None:
     assert rc == 0
     assert out_t.strip() == "stdout ok"
     assert len(err_t) > 70000
+
+
+def _git_run(args: list[str], cwd: Path) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _make_git_hub_fixture(tmp_path: Path) -> tuple[Path, Path, str]:
+    bare = tmp_path / "origin.git"
+    hub = tmp_path / "hub"
+    bare.mkdir()
+    hub.mkdir()
+    _git_run(["init", "--bare", "-b", "main"], bare)
+    _git_run(["init", "-b", "main"], hub)
+    _git_run(["config", "user.email", "test@ccba.local"], hub)
+    _git_run(["config", "user.name", "CCBA Test"], hub)
+    _git_run(["remote", "add", "origin", str(bare)], hub)
+    pkg_init = hub / "packages" / "ccba-harness" / "src" / "ccba_harness" / "__init__.py"
+    pkg_init.parent.mkdir(parents=True, exist_ok=True)
+    pkg_init.write_text('VERSION = "v1"\n', encoding="utf-8")
+    other = hub / "other_pkg" / "README.md"
+    other.parent.mkdir(parents=True, exist_ok=True)
+    other.write_text("excluded by sparse checkout\n", encoding="utf-8")
+    _git_run(["add", "."], hub)
+    _git_run(["commit", "-m", "init v1"], hub)
+    _git_run(["push", "-u", "origin", "main"], hub)
+    sha_v1 = _git_run(["rev-parse", "HEAD"], hub)
+    return bare, hub, sha_v1
+
+
+@pytest.mark.fast
+def test_peer_runtime_src_precedence_and_fail_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify workspace bypass, explicit src, XDG runtime auto-detect, and fail-open."""
+    from ccba_harness._peer_runtime import resolve_peer_runtime_src
+    from ccba_harness.cli.commands import peer_mcp
+
+    ws_src = tmp_path / "ws_src"
+    (ws_src / "ccba_harness").mkdir(parents=True)
+    (ws_src / "ccba_harness" / "__init__.py").write_text("", encoding="utf-8")
+
+    rt_dir = tmp_path / "xdg_state" / "ccba-peer" / "runtime"
+    rt_src = rt_dir / "packages" / "ccba-harness" / "src"
+    exp_src = tmp_path / "explicit_src"
+    (exp_src / "ccba_harness").mkdir(parents=True)
+    (exp_src / "ccba_harness" / "__init__.py").write_text("", encoding="utf-8")
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg_state"))
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_SRC", raising=False)
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_MODE", raising=False)
+
+    # 1. Fail-open when runtime worktree has not been initialized yet
+    assert resolve_peer_runtime_src(ws_src) == ws_src
+
+    # 2. Auto-detect initialized XDG runtime worktree
+    (rt_src / "ccba_harness").mkdir(parents=True)
+    (rt_src / "ccba_harness" / "__init__.py").write_text("", encoding="utf-8")
+    assert resolve_peer_runtime_src(ws_src) == rt_src.resolve()
+
+    # 3. _build_subprocess_env prepends resolved runtime src ahead of existing PYTHONPATH
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "other"))
+    monkeypatch.setattr(peer_mcp, "_PACKAGE_SRC_DIR", ws_src)
+    env = peer_mcp._build_subprocess_env()
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(rt_src.resolve())
+
+    # 4. Explicit CCBA_PEER_RUNTIME_SRC overrides XDG runtime
+    monkeypatch.setenv("CCBA_PEER_RUNTIME_SRC", str(exp_src))
+    assert resolve_peer_runtime_src(ws_src) == exp_src.resolve()
+
+    # 5. CCBA_PEER_RUNTIME_MODE=workspace bypasses both explicit src and runtime worktree
+    monkeypatch.setenv("CCBA_PEER_RUNTIME_MODE", "workspace")
+    assert resolve_peer_runtime_src(ws_src) == ws_src
+
+
+def test_sync_peer_runtime_detached_sparse_worktree_lifecycle_and_guards(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify --sync-runtime sparse detached worktree, prune recovery, and COND-02/03 guards."""
+    from ccba_harness._peer_runtime import resolve_hub_repo_root, sync_peer_runtime
+    from ccba_harness.cli.commands.peer_mcp import run_peer_mcp_cli
+
+    _bare, hub, sha_v1 = _make_git_hub_fixture(tmp_path)
+    rt_dir = tmp_path / "state" / "runtime"
+
+    # 1. Initialize via CLI --sync-runtime
+    rc = run_peer_mcp_cli(["--sync-runtime", "--runtime-dir", str(rt_dir), "--hub-root", str(hub)])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "initialized"
+    assert payload["updated"] is True
+    assert payload["resolved_ref"] == "origin/main"
+    assert payload["sha"] == sha_v1
+    assert (rt_dir / "packages" / "ccba-harness" / "src" / "ccba_harness" / "__init__.py").is_file()
+    assert not (rt_dir / "other_pkg" / "README.md").exists()  # sparse-checkout isolation
+    # COND-05: resolving Hub root from inside the detached runtime worktree finds primary hub
+    assert resolve_hub_repo_root(Path(payload["runtime_src"])) == hub.resolve()
+
+    # 2. Idempotent re-run is up_to_date
+    res2 = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+    assert res2["status"] == "up_to_date" and res2["updated"] is False
+
+    # 3. Detached worktree does NOT lock main: advance main & push to origin/main, then sync
+    pkg_init = hub / "packages" / "ccba-harness" / "src" / "ccba_harness" / "__init__.py"
+    pkg_init.write_text('VERSION = "v2"\n', encoding="utf-8")
+    _git_run(["add", str(pkg_init)], hub)
+    _git_run(["commit", "-m", "bump v2"], hub)
+    _git_run(["push", "origin", "main"], hub)
+    sha_v2 = _git_run(["rev-parse", "HEAD"], hub)
+    # Switch Hub to an older feature branch while syncing runtime to origin/main
+    _git_run(["checkout", "-b", "feat/old-branch", sha_v1], hub)
+    res3 = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+    assert res3["status"] == "updated" and res3["sha"] == sha_v2
+    assert (
+        'VERSION = "v2"' in (Path(res3["runtime_src"]) / "ccba_harness" / "__init__.py").read_text()
+    )
+
+    # 4. COND-03: manual deletion of runtime_dir recovers via git worktree prune
+    import shutil
+
+    shutil.rmtree(rt_dir)
+    res4 = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+    assert res4["status"] == "initialized" and res4["sha"] == sha_v2
+
+    # 5. COND-03: non-worktree directory fails closed with actionable guidance
+    bogus = tmp_path / "bogus_dir"
+    bogus.mkdir()
+    (bogus / "keep.txt").write_text("user data", encoding="utf-8")
+    rc_bad = run_peer_mcp_cli(
+        ["--sync-runtime", "--runtime-dir", str(bogus), "--hub-root", str(hub)]
+    )
+    assert rc_bad == 1
+    assert "non-worktree" in capsys.readouterr().err
+    assert (bogus / "keep.txt").exists()
+
+    # 6. COND-02: fail-closed when origin exists without origin/main, fallback only without origin
+    _git_run(["update-ref", "-d", "refs/remotes/origin/main"], hub)
+    with pytest.raises(RuntimeError, match="git fetch origin"):
+        sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+    _git_run(["remote", "remove", "origin"], hub)
+    res_local = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+    assert res_local["resolved_ref"] == "main" and res_local["sha"] == sha_v2
+    with pytest.raises(RuntimeError, match="Unable to resolve git ref"):
+        sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub, ref="nonexistent-ref")
+
+
+def test_peer_runtime_idle_guard_and_cross_process_flock_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify COND-01: in-process active counter and cross-process LOCK_SH skip auto-sync."""
+    from ccba_harness._peer_runtime import sync_peer_runtime
+    from ccba_harness.cli.commands import peer_mcp
+
+    _bare, hub, sha_v1 = _make_git_hub_fixture(tmp_path)
+    rt_dir = tmp_path / "state" / "runtime"
+    sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub)
+
+    # Advance origin/main to v2
+    pkg_init = hub / "packages" / "ccba-harness" / "src" / "ccba_harness" / "__init__.py"
+    pkg_init.write_text('VERSION = "v2"\n', encoding="utf-8")
+    _git_run(["add", str(pkg_init)], hub)
+    _git_run(["commit", "-m", "v2"], hub)
+    _git_run(["push", "origin", "main"], hub)
+    sha_v2 = _git_run(["rev-parse", "HEAD"], hub)
+
+    # Cross-process LOCK_SH holder blocks skip_if_busy sync (POSIX)
+    if sys.platform != "win32":
+        ready = tmp_path / "lease_ready.txt"
+        src_root = str(Path(__file__).resolve().parents[1] / "src")
+        holder_code = (
+            "import pathlib, sys, time\n"
+            "from ccba_harness._peer_runtime import acquire_runtime_active_lease\n"
+            "rt, rd = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\n"
+            "with acquire_runtime_active_lease(rt):\n"
+            "    rd.write_text('locked', encoding='utf-8')\n"
+            "    time.sleep(15)\n"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-c", holder_code, str(rt_dir), str(ready)],
+            env={**os.environ, "PYTHONPATH": src_root},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.monotonic() + 3.0
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready.exists()
+            busy_res = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub, skip_if_busy=True)
+            assert busy_res["status"] == "skipped_busy"
+            assert busy_res["updated"] is False
+        finally:
+            holder.terminate()
+            holder.wait(timeout=3.0)
+
+    # Once sibling reader exits, skip_if_busy sync advances cleanly to v2
+    ok_res = sync_peer_runtime(runtime_dir=rt_dir, hub_root=hub, skip_if_busy=True)
+    assert ok_res["status"] == "updated" and ok_res["sha"] == sha_v2
+
+    # In-process _ACTIVE_DISPATCHES > 0 skips maybe_auto_sync_runtime
+    sync_calls = 0
+
+    def counting_sync(_src: Path) -> bool:
+        nonlocal sync_calls
+        sync_calls += 1
+        return False
+
+    monkeypatch.setattr(peer_mcp, "maybe_auto_sync_runtime", counting_sync)
+    monkeypatch.setattr(peer_mcp, "_ACTIVE_DISPATCHES", 0)
+    monkeypatch.setenv("CCBA_PEER_RUNTIME_DIR", str(rt_dir))
+    real_popen = subprocess.Popen
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_popen(_cmd: list[str], _env: dict[str, str]) -> subprocess.Popen[str]:
+        started.set()
+        release.wait(timeout=3.0)
+        return real_popen(
+            [sys.executable, "-c", "print('ok')"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    with patch("ccba_harness.cli.commands.peer_mcp._popen", side_effect=fake_popen):
+        t1 = threading.Thread(
+            target=peer_mcp._run_cli_subprocess, args=("peer-dispatch", ["--help"])
+        )
+        t1.start()
+        assert started.wait(timeout=2.0)
+        assert sync_calls == 1
+        # Second concurrent call sees _ACTIVE_DISPATCHES == 1 -> skips auto-sync
+        t2 = threading.Thread(
+            target=peer_mcp._run_cli_subprocess, args=("peer-dispatch", ["--help"])
+        )
+        t2.start()
+        release.set()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+        assert sync_calls == 1
+        # Third call after idle sees _ACTIVE_DISPATCHES == 0 -> runs auto-sync again
+        rc3, _, _ = peer_mcp._run_cli_subprocess("peer-dispatch", ["--help"])
+        assert rc3 == 0 and sync_calls == 2
+        assert sha_v1 != sha_v2

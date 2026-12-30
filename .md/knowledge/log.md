@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `FINAL_ACCEPT` — Cô Lập Runtime `ccba-peer` MCP Qua Detached Sparse Worktree (`feat/peer-mcp-runtime-isolation`, `AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-30_peer_mcp_runtime_isolation_grilling_resolution.md](decisions/2026-12-30_peer_mcp_runtime_isolation_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` và Pre-Impl Peer Plan Audit 2 Pass (`local-coder` `11c6a693` `1B/4A` $\to$ `signoff_diff` `e9422ce6` **`FINAL_ACCEPT`**, Risk `2`, `0` blocking, `$0.00`; `ADR-0061` receipt `68cc9aa7` → `peer_dispatch.v1`): (`Q1`) detached sparse worktree (`packages/ccba-harness` bám `origin/main`) dùng chung `.venv`, tách leaf `_peer_runtime.py` và ưu tiên `PYTHONPATH` trong `peer_mcp.py`; (`Q2`) đồng bộ 2 lớp — khóa liên tiến trình `FileMutexLock` (`<runtime_dir>.sync.lock`) + POSIX `fcntl.flock` reader/writer (`<runtime_dir>.active.lock`) tự đồng bộ local 0-network khi rảnh trong `peer_mcp.py` + cờ `--sync-runtime` tích hợp vào `/ccba-release-feature`, chính sách `--ref` fail-closed & `git worktree prune`, giới hạn phạm vi ở `ccba-peer`; (`Q3`) đường dẫn XDG mặc định `${XDG_STATE_HOME:-~/.local/state}/ccba-peer/runtime` (`RULE-1.13`), tự kích hoạt/fail-open đa máy và bypass `CCBA_PEER_RUNTIME_MODE=workspace` / `CCBA_PEER_RUNTIME_SRC`. Dừng chờ `proceed`.
+
 ## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `APPROVE_PLAN` — Khôi Phục `local-coder` Cross-Model Resume, `[SIGNOFF RUBRIC LOCK]`, Lineage `co-review` & `--no-memory` (`fix/peer-cross-model-signoff-hardening`, `AWAITING_PROCEED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-30_peer_cross_model_signoff_hardening_grilling_resolution.md](decisions/2026-12-30_peer_cross_model_signoff_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
