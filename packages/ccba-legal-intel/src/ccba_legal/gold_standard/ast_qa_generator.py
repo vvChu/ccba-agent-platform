@@ -288,10 +288,14 @@ def generate_bundle_ast_and_qa(
             if not clean_title:
                 clean_title = anc_id
 
-            jurisdiction = "CQXD"
-            if any(
+            issued_by_low = str(meta_dict.get("issued_by") or "").lower()
+            doc_id_low = self_doc_id.lower()
+            is_bca_doc = "bca" in doc_id_low or "công an" in issued_by_low
+            is_fire_qcvn = "qcvn_06" in doc_id_low or "pccc" in doc_id_low
+            jurisdiction = "CONG_AN" if is_bca_doc else "CQXD"
+            if is_fire_qcvn and any(
                 k in anc_id.lower()
-                for k in ["chua-chay", "cuu-nan", "cap-nuoc", "muc-5", "muc-6", "phu-luc-i"]
+                for k in ("chua-chay", "cuu-nan", "cap-nuoc", "muc-5", "muc-6", "phu-luc-i")
             ):
                 jurisdiction = "CONG_AN"
 
@@ -319,6 +323,7 @@ def generate_bundle_ast_and_qa(
                 "adjacency": {
                     "tables": [],
                     "templates": [],
+                    "annexes": [],
                     "internal_refs": [],
                     "external_refs": [],
                 },
@@ -359,6 +364,18 @@ def generate_bundle_ast_and_qa(
     template_rev_refs: dict[str, set[str]] = {}
     reg_map = registry_lookup or {}
 
+    annex_lookup: dict[str, list[str]] = {}
+    annexes_dir_scan = (
+        out_dir / "annexes" if (out_dir / "annexes").is_dir() else (target_bundle / "annexes")
+    )
+    if annexes_dir_scan.is_dir():
+        for af in sorted(annexes_dir_scan.glob("*.md"), key=lambda p: p.name):
+            astem = af.stem
+            m_pl = re.match(r"^phu_luc_([ivxlcdm0-9a-z]+)(?:_|$)", astem, re.IGNORECASE)
+            if m_pl:
+                annex_lookup.setdefault(f"pl:{m_pl.group(1).lower()}", []).append(astem)
+            annex_lookup.setdefault(astem.lower(), []).append(astem)
+
     for c_item, raw_slice in zip(clauses, clause_slices, strict=True):
         cid = str(c_item["clause_id"])
         adj_tables: set[str] = set()
@@ -372,6 +389,7 @@ def generate_bundle_ast_and_qa(
                 table_rev_refs.setdefault(resolved_tid, set()).add(cid)
 
         adj_templates: set[str] = set()
+        adj_annexes: set[str] = set()
         for m_tpl in _TEMPLATE_REF_RE.finditer(raw_slice):
             if m_tpl.group(1):
                 key = f"mau:{m_tpl.group(1).lower()}"
@@ -383,6 +401,8 @@ def generate_bundle_ast_and_qa(
                 for tpid in template_lookup.get(key, []):
                     adj_templates.add(tpid)
                     template_rev_refs.setdefault(tpid, set()).add(cid)
+                for anx_id in annex_lookup.get(key, []):
+                    adj_annexes.add(anx_id)
 
         internal_refs: set[str] = set()
         for m_int in _INTERNAL_ART_REF_RE.finditer(raw_slice):
@@ -407,6 +427,7 @@ def generate_bundle_ast_and_qa(
         c_item["adjacency"] = {
             "tables": sorted(adj_tables),
             "templates": sorted(adj_templates),
+            "annexes": sorted(adj_annexes),
             "internal_refs": sorted(internal_refs),
             "external_refs": sorted(external_refs),
         }

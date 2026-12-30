@@ -661,13 +661,31 @@ def process_vbpl_bundle(
     cleaned_md = _convert_docx_to_clean_markdown(input_src)
     extracted_tables = classify_and_extract_tables(input_src, bundle_dir)
 
+    from ccba_legal.converters._vbpl_appendix_renderer import extract_vbpl_appendices_from_docx
+
+    annexes_dir = bundle_dir / "annexes"
+    staging_annex_dir = bundle_dir / ".annexes_staging"
+    if staging_annex_dir.exists():
+        shutil.rmtree(staging_annex_dir, ignore_errors=True)
+
     staging_tpl_dir.mkdir(parents=True, exist_ok=True)
+    doc_num_label = str(effective_meta.get("document_number", bundle_dir.name))
     try:
-        pure_body_raw, staged_templates = _extract_and_export_templates(
-            cleaned_md,
-            staging_tpl_dir,
-            str(effective_meta.get("document_number", bundle_dir.name)),
+        app_res = extract_vbpl_appendices_from_docx(
+            input_src,
+            bundle_dir,
+            doc_num_label,
+            templates_dir=staging_tpl_dir,
+            annexes_dir=staging_annex_dir,
         )
+        # Keep normative body before first PHỤ LỤC heading (zero Mammoth table bleed)
+        first_app = re.search(
+            r"(?:^|\n)#*\s*__?\s*PHỤ LỤC\s+[IVXLCDM0-9]+__?",
+            cleaned_md,
+            re.IGNORECASE,
+        )
+        pure_body_raw = cleaned_md[: first_app.start()].strip() if first_app else cleaned_md
+        staged_templates = sorted(staging_tpl_dir.rglob("*.md"))
         rel_tpl_paths = [p.relative_to(staging_tpl_dir) for p in staged_templates]
         backup_tpl_dir = bundle_dir / ".templates_prev"
         if backup_tpl_dir.exists():
@@ -687,13 +705,36 @@ def process_vbpl_bundle(
             if backup_tpl_dir.exists():
                 shutil.rmtree(backup_tpl_dir, ignore_errors=True)
         created_templates = [templates_dir / rp for rp in rel_tpl_paths]
+
+        # Atomic swap for annexes/ compartment when 5-Zone TECHNICAL_ANNEX files exist
+        if app_res.get("annexes") and staging_annex_dir.is_dir():
+            backup_annex_dir = bundle_dir / ".annexes_prev"
+            if backup_annex_dir.exists():
+                shutil.rmtree(backup_annex_dir, ignore_errors=True)
+            if annexes_dir.exists():
+                annexes_dir.rename(backup_annex_dir)
+            try:
+                staging_annex_dir.rename(annexes_dir)
+            except Exception:
+                if backup_annex_dir.exists() and not annexes_dir.exists():
+                    backup_annex_dir.rename(annexes_dir)
+                raise
+            else:
+                if backup_annex_dir.exists():
+                    shutil.rmtree(backup_annex_dir, ignore_errors=True)
+        elif staging_annex_dir.exists():
+            shutil.rmtree(staging_annex_dir, ignore_errors=True)
     except Exception:
         if staging_tpl_dir.exists():
             shutil.rmtree(staging_tpl_dir, ignore_errors=True)
+        if staging_annex_dir.exists():
+            shutil.rmtree(staging_annex_dir, ignore_errors=True)
         raise
 
     body_anchored = _build_pure_normative_body(pure_body_raw)
     body_anchored = clean_markdown_tables_and_notes(body_anchored)
+    if app_res.get("appendix_links_md"):
+        body_anchored = body_anchored.rstrip() + app_res["appendix_links_md"]
 
     target_md_filename = output_filename or f"{bundle_dir.name}.md"
     frontmatter = _generate_vbpl_frontmatter(effective_meta, bundle_dir, target_md_filename)

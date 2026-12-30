@@ -11,10 +11,29 @@ from typing import Any
 import yaml
 from docx import Document
 
+from ccba_legal._figure_zone_helpers import (
+    assert_safe_bundle_target,
+    collect_contiguous_figure_zone,
+    parse_table_figures,
+    render_figure_zone_png,
+)
 from ccba_legal.constants import (
     CURRENT_OKF_SPEC,
     FIGURES_CATALOG_SCHEMA_VERSION,
 )
+
+__all__ = [
+    "assert_safe_bundle_target",
+    "collect_contiguous_figure_zone",
+    "extract_docx_figures",
+    "extract_technical_figures",
+    "load_bundle_figures_overrides",
+    "parse_table_figures",
+    "prune_orphaned_figures",
+    "render_figure_zone_png",
+    "render_markdown_figure_card",
+    "scan_and_prune_orphan_figures",
+]
 
 
 def load_bundle_figures_overrides(bundle_dir: Path) -> dict[str, dict[str, Any]]:
@@ -27,45 +46,6 @@ def load_bundle_figures_overrides(bundle_dir: Path) -> dict[str, dict[str, Any]]
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
-
-
-def parse_table_figures(tbl_el: Any) -> list[tuple[str, str]]:
-    """Extract (rId, sub_caption) pairs from a table layout element."""
-    rows = tbl_el.xpath(".//w:tr")
-    grid_cells: list[list[dict[str, Any]]] = []
-    for r in rows:
-        row_cells = []
-        for c in r.xpath(".//w:tc"):
-            rids = c.xpath(".//@r:embed | .//@r:id")
-            txt = " ".join("".join(c.itertext()).split())
-            row_cells.append({"rids": rids, "txt": txt})
-        grid_cells.append(row_cells)
-
-    extracted: list[tuple[str, str]] = []
-    num_rows = len(grid_cells)
-    for r_idx, row in enumerate(grid_cells):
-        for c_idx, cell in enumerate(row):
-            for rid in cell["rids"]:
-                cap = ""
-                m_cap = re.search(r"([a-z0-9đĐ]\s*[-–—\)]\s*[^;\n\r]+)", cell["txt"], re.IGNORECASE)
-                if m_cap:
-                    cap = m_cap.group(1).strip()
-                elif r_idx + 1 < num_rows and c_idx < len(grid_cells[r_idx + 1]):
-                    next_txt = grid_cells[r_idx + 1][c_idx]["txt"]
-                    m_next = re.search(
-                        r"([a-z0-9đĐ]\s*[-–—\)]\s*[^;\n\r]+)", next_txt, re.IGNORECASE
-                    )
-                    if m_next:
-                        cap = m_next.group(1).strip()
-                if cap:
-                    for k in (4, 3, 2):
-                        if len(cap) % k == 0:
-                            chunk = cap[: len(cap) // k]
-                            if chunk * k == cap:
-                                cap = chunk
-                                break
-                extracted.append((rid, cap))
-    return extracted
 
 
 def extract_docx_figures(
@@ -160,13 +140,16 @@ def extract_docx_figures(
 
         if fig_items:
             consumed_media: set[str] = set()
-            for i, item in enumerate(fig_items):
+            consumed_rids: set[str] = set()
+            for _i, item in enumerate(fig_items):
                 f_idx = item["p_idx"]
                 f_tag = item["tag"]
                 f_title = item["title"]
                 f_slug = item["slug"]
                 out_filename = f"hinh_{f_slug}.png"
                 out_img_path = images_dir / out_filename
+                entry_source_media: list[str] = []
+                entry_source_rids: list[str] = []
 
                 if item.get("media"):
                     media_path = item["media"]
@@ -175,177 +158,36 @@ def extract_docx_figures(
                     if media_path in z.namelist():
                         data = z.read(media_path)
                         out_img_path.write_bytes(data)
-                        consumed_media.add(media_path.replace("word/", ""))
+                        rel_m = media_path.replace("word/", "")
+                        consumed_media.add(rel_m)
+                        entry_source_media.append(f"word/{rel_m}")
+                        for r_k, r_obj in rels.items():
+                            if str(r_obj.target_ref).lstrip("/") == rel_m:
+                                consumed_rids.add(r_k)
+                                entry_source_rids.append(r_k)
                 elif f_idx >= 0:
                     b_f_idx = p_to_b.get(f_idx, f_idx)
-                    prev_b_idx = (
-                        fig_items[i - 1].get(
-                            "search_end_b", p_to_b.get(fig_items[i - 1]["p_idx"], -1)
-                        )
-                        if i > 0 and fig_items[i - 1]["p_idx"] >= 0
-                        else max(0, b_f_idx - 35)
+                    zone_items, _lead = collect_contiguous_figure_zone(
+                        body_elems, b_f_idx, rels, z, fig_tag=f_tag
                     )
-                    search_start_b = min(b_f_idx, max(prev_b_idx, b_f_idx - 30))
-
-                    # Check if there is a (kết thúc) continuation paragraph after f_idx
-                    search_end_b = b_f_idx + 1
-                    for next_idx in range(f_idx + 1, min(f_idx + 6, len(doc.paragraphs))):
-                        nxt_p = doc.paragraphs[next_idx].text.strip()
-                        if re.match(
-                            rf"^(?:Hình|HÌNH)\s+{re.escape(f_tag)}\s*\((?:kết\s+thúc|tiếp\s+theo)\)",
-                            nxt_p,
-                            re.IGNORECASE,
-                        ):
-                            search_end_b = p_to_b.get(next_idx, b_f_idx) + 1
-                            break
-
-                    item["search_end_b"] = search_end_b
-
-                    # Search bounded range for figure diagrams (both paragraphs and layout tables)
-                    found_media: list[str] = []
-                    sub_items: list[tuple[Any, str, str]] = []
-                    import io
-
-                    from PIL import Image, ImageDraw, ImageFont
-
-                    for b_k in range(search_start_b, search_end_b):
-                        el = body_elems[b_k]
-                        if el.tag.endswith("tbl"):
-                            tbl_figs = parse_table_figures(el)
-                            for rid, sub_cap in tbl_figs:
-                                if rid in rels:
-                                    target = rels[rid].target_ref
-                                    if (
-                                        target.startswith("media/image")
-                                        and target not in consumed_media
-                                        and Path(target).suffix.lower() in allowed_raster_exts
-                                    ):
-                                        full_m_p = f"word/{target}"
-                                        if full_m_p in z.namelist():
-                                            try:
-                                                sub_img = Image.open(io.BytesIO(z.read(full_m_p)))
-                                                if sub_img.width >= 100 and sub_img.height >= 50:
-                                                    sub_items.append((sub_img, sub_cap, target))
-                                                    found_media.append(target)
-                                            except Exception:
-                                                pass
-                        elif el.tag.endswith("p"):
-                            m_rids = re.findall(r'r:(?:id|embed)="([^"]+)"', el.xml)
-                            for rid in m_rids:
-                                if rid in rels:
-                                    target = rels[rid].target_ref
-                                    if (
-                                        target.startswith("media/image")
-                                        and target not in consumed_media
-                                        and Path(target).suffix.lower() in allowed_raster_exts
-                                    ):
-                                        full_m_p = f"word/{target}"
-                                        if full_m_p in z.namelist():
-                                            try:
-                                                sub_img = Image.open(io.BytesIO(z.read(full_m_p)))
-                                                if sub_img.width >= 100 and sub_img.height >= 50:
-                                                    sub_cap = ""
-                                                    for next_b in range(
-                                                        b_k + 1, min(b_k + 3, search_end_b)
-                                                    ):
-                                                        nxt_el = body_elems[next_b]
-                                                        if nxt_el.tag.endswith("p"):
-                                                            nxt_txt = "".join(
-                                                                nxt_el.itertext()
-                                                            ).strip()
-                                                            if (
-                                                                re.match(
-                                                                    r"^(?:[a-zđĐ]\s*[\)\.\-–—]|[0-9]+\))\s*",
-                                                                    nxt_txt,
-                                                                    re.IGNORECASE,
-                                                                )
-                                                                and len(nxt_txt) < 200
-                                                                and not re.match(
-                                                                    r"^[0-9]+\.", nxt_txt
-                                                                )
-                                                            ):
-                                                                sub_cap = nxt_txt
-                                                                break
-                                                    sub_items.append((sub_img, sub_cap, target))
-                                                    found_media.append(target)
-                                            except Exception:
-                                                pass
-
-                    # Only stitch sub_items if they are true sub-figures (have a/b sub-captions)
-                    # or if this is a multi-part figure with (kết thúc) where all images are large diagrams
-                    should_stitch = False
-                    if len(sub_items) > 1:
-                        has_sub_caps = any(cap for _, cap, _ in sub_items if cap)
-                        is_multi_page = (search_end_b > b_f_idx) and all(
-                            img.height >= 120 for img, _, _ in sub_items
-                        )
-                        if has_sub_caps or is_multi_page:
-                            should_stitch = True
-
-                    if should_stitch:
-                        for _, _, m_t in sub_items:
-                            consumed_media.add(m_t)
-                        font_bold: Any = None
-                        for font_candidate in (
-                            "arialbd.ttf",
-                            "DejaVuSans-Bold.ttf",
-                            "LiberationSans-Bold.ttf",
-                            "FreeSansBold.ttf",
-                            "arial.ttf",
-                        ):
-                            try:
-                                font_bold = ImageFont.truetype(font_candidate, 13)
-                                break
-                            except Exception:
-                                continue
-                        if font_bold is None:
-                            font_bold = ImageFont.load_default()
-
-                        dummy_img = Image.new("RGB", (1, 1))
-                        dummy_draw = ImageDraw.Draw(dummy_img)
-                        text_widths = [
-                            dummy_draw.textbbox((0, 0), cap, font=font_bold)[2]
-                            - dummy_draw.textbbox((0, 0), cap, font=font_bold)[0]
-                            for _, cap, _ in sub_items
-                            if cap
-                        ]
-                        max_img_w = max(img.width for img, _, _ in sub_items)
-                        max_txt_w = max(text_widths) if text_widths else 0
-                        canvas_w = int(max(max_img_w, max_txt_w, 660)) + 80
-
-                        total_h = 20
-                        for img, cap, _ in sub_items:
-                            total_h += img.height + (40 if cap else 20)
-
-                        comp = Image.new("RGB", (canvas_w, total_h), color=(255, 255, 255))
-                        draw = ImageDraw.Draw(comp)
-                        curr_y = 20
-                        for img, cap, _ in sub_items:
-                            offset_x = (canvas_w - img.width) // 2
-                            comp.paste(img, (offset_x, curr_y))
-                            curr_y += img.height + 8
-                            if cap:
-                                bbox = draw.textbbox((0, 0), cap, font=font_bold)
-                                cap_w = bbox[2] - bbox[0]
-                                tx = max(15, (canvas_w - cap_w) // 2)
-                                draw.text((tx, curr_y), cap, fill=(0, 0, 0), font=font_bold)
-                                curr_y += 32
-                        comp.save(out_img_path, "PNG")
-                    elif sub_items:
-                        # Pick the diagram image (highest area)
-                        best_tgt = sub_items[-1][2]
-                        best_area = 0
-                        best_img = sub_items[-1][0]
-                        for img, _, tgt in sub_items:
-                            area = img.width * img.height
-                            if area > best_area:
-                                best_area = area
-                                best_tgt = tgt
-                                best_img = img
-                        if best_img.mode not in ("RGB", "RGBA"):
-                            best_img = best_img.convert("RGB")
-                        best_img.save(out_img_path, "PNG")
-                        consumed_media.add(best_tgt)
+                    unconsumed_zone = [
+                        (rid, full_m, sub_cap)
+                        for rid, full_m, sub_cap in zone_items
+                        if full_m.removeprefix("word/") not in consumed_media
+                    ]
+                    if unconsumed_zone and render_figure_zone_png(unconsumed_zone, z, out_img_path):
+                        for rid, full_m, _sub_cap in unconsumed_zone:
+                            rel_m = full_m.removeprefix("word/")
+                            consumed_media.add(rel_m)
+                            entry_source_media.append(full_m)
+                            consumed_rids.add(rid)
+                            if rid not in entry_source_rids:
+                                entry_source_rids.append(rid)
+                            for r_k, r_obj in rels.items():
+                                if str(r_obj.target_ref).lstrip("/") == rel_m:
+                                    consumed_rids.add(r_k)
+                                    if r_k not in entry_source_rids:
+                                        entry_source_rids.append(r_k)
 
                 # Build metadata
                 annex = (
@@ -369,9 +211,13 @@ def extract_docx_figures(
                 }
                 if geom:
                     entry["geometry_rules"] = geom
+                if entry_source_media:
+                    entry["source_media"] = sorted(set(entry_source_media))
+                if entry_source_rids:
+                    entry["source_rids"] = sorted(set(entry_source_rids))
 
                 catalog_entries.append(entry)
-                card_content = render_markdown_figure_card(entry)
+                card_content = render_markdown_figure_card(entry, for_card_file=True)
                 (cards_dir / f"hinh_{f_slug}.md").write_text(card_content, encoding="utf-8")
         else:
             # Document has no captioned figures. Do not fabricate uncaptioned media as numbered figure cards.
@@ -387,20 +233,35 @@ def extract_docx_figures(
     }
     catalog_path = figures_dir / "figures_catalog.yaml"
     with open(catalog_path, "w", encoding="utf-8") as f:
-        yaml.dump(manifest, f, allow_unicode=True, sort_keys=False, indent=2)
+        yaml.safe_dump(manifest, f, allow_unicode=True, sort_keys=False, indent=2)
 
     # 4. Auto-prune orphaned extraction artifacts (Zero-Orphan Policy - ADR 0036)
     scan_and_prune_orphan_figures(bundle_dir, prune=True)
 
+    if fig_items:
+        manifest["excluded_media_paths"] = sorted(f"word/{m}" for m in consumed_media)
+        manifest["excluded_rids"] = sorted(consumed_rids)
+    else:
+        manifest["excluded_media_paths"] = []
+        manifest["excluded_rids"] = []
     return manifest
 
 
-def render_markdown_figure_card(fig_entry: dict[str, Any]) -> str:
+def render_markdown_figure_card(
+    fig_entry: dict[str, Any],
+    *,
+    for_card_file: bool = False,
+    rel_prefix: str = "",
+) -> str:
     """Render standardized Markdown Figure Card with anchor and geometric callouts."""
     tag = fig_entry["tag"]
     title = fig_entry["title"]
     anchor = fig_entry["anchor"]
-    img_path = fig_entry["image_relpath"]
+    img_path = str(fig_entry["image_relpath"]).replace("\\", "/")
+    if for_card_file and img_path.startswith("figures/images/"):
+        img_path = "../images/" + img_path.removeprefix("figures/images/")
+    elif rel_prefix and not img_path.startswith(("../", "/")):
+        img_path = rel_prefix + img_path
     geom = fig_entry.get("geometry_rules", {})
 
     lines: list[str] = [
@@ -434,7 +295,12 @@ def scan_and_prune_orphan_figures(bundle_dir: Path, prune: bool = False) -> dict
     """Scan figures/images in bundle and identify/prune unreferenced orphan images (ADR 0036)."""
     figures_dir = bundle_dir / "figures"
     images_dir = figures_dir / "images"
-    if not images_dir.exists():
+    if (
+        bundle_dir.is_symlink()
+        or figures_dir.is_symlink()
+        or images_dir.is_symlink()
+        or not images_dir.exists()
+    ):
         return {
             "active": [],
             "orphaned": [],
@@ -443,7 +309,12 @@ def scan_and_prune_orphan_figures(bundle_dir: Path, prune: bool = False) -> dict
             "total_files": 0,
         }
 
-    all_images = sorted(images_dir.glob("*.*"))
+    bundle_resolved = bundle_dir.resolve()
+    all_images = sorted(
+        p
+        for p in images_dir.glob("*.*")
+        if not p.is_symlink() and p.resolve().is_relative_to(bundle_resolved)
+    )
     disk_names = {img.name: img for img in all_images}
 
     referenced: set[str] = set()
@@ -487,6 +358,22 @@ def scan_and_prune_orphan_figures(bundle_dir: Path, prune: bool = False) -> dict
             except Exception:
                 pass
 
+    # 4. In tables/ (CSV/JSON `[Sơ đồ: figures/images/tbl_*.png]` & tables_catalog.json)
+    tables_dir = bundle_dir / "tables"
+    if tables_dir.is_dir() and not tables_dir.is_symlink():
+        for tbl_f in sorted(tables_dir.rglob("*")):
+            if tbl_f.is_file() and not tbl_f.is_symlink() and tbl_f.suffix in (".csv", ".json"):
+                try:
+                    txt = tbl_f.read_text(encoding="utf-8", errors="ignore")
+                    for m in re.findall(
+                        r"images/([A-Za-z0-9_.\-]+\.(?:png|svg|jpg|jpeg|webp))",
+                        txt,
+                        re.IGNORECASE,
+                    ):
+                        referenced.add(Path(m).name)
+                except OSError:
+                    pass
+
     active = sorted(referenced.intersection(disk_names.keys()))
     orphaned = sorted(disk_names.keys() - referenced)
     pruned_count = 0
@@ -495,6 +382,8 @@ def scan_and_prune_orphan_figures(bundle_dir: Path, prune: bool = False) -> dict
     if prune and orphaned:
         for name in orphaned:
             p = disk_names[name]
+            if p.is_symlink() or not p.resolve().is_relative_to(bundle_resolved):
+                continue
             pruned_bytes += p.stat().st_size
             try:
                 p.unlink()

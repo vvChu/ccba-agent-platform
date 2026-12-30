@@ -64,8 +64,8 @@ def _extract_statechart_lines(skill_md: Path) -> list[str]:
 
 
 def test_feat_leg_001_lazy_exports_and_dir_parity() -> None:
-    """Verify FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (153 symbols), __all__ & __dir__ parity."""
-    assert len(ccba_legal.__all__) == 153
+    """Verify FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (166 symbols), __all__ & __dir__ parity."""
+    assert len(ccba_legal.__all__) == 166
     assert set(ccba_legal.__all__) == set(ccba_legal._LAZY_EXPORTS.keys())
     assert set(ccba_legal.__all__).issubset(set(dir(ccba_legal)))
 

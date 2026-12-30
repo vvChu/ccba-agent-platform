@@ -19,6 +19,77 @@ def slugify_vietnamese(text: str) -> str:
     return text[:45].rstrip("_")
 
 
+_BOUNDARY_HDR_RE = re.compile(
+    r"^(?:Bảng|BẢNG|Phụ\s+lục|PHỤ\s+LỤC|Chương|CHƯƠNG|Điều|ĐIỀU|PHẦN|Phần)\b"
+)
+_FIG_CAP_HEAD_RE = re.compile(
+    r"^(?:Hình|HÌNH)\s+[0-9A-Za-zĐđ]+(?:\.[0-9A-Za-zĐđ]+)*\s*(?:[\-–—:]|\.\s+[A-ZÀ-ỸĐ]|\((?:tiếp|kết))"
+)
+_MULTICOL_CALLOUT_RE = re.compile(r"(?:\t+|\s{3,})(?=[0-9]{1,2}\s{1,3}[A-ZÀ-ỸĐ“‟\"\(])")
+FIGURE_LEGEND_SCAN_WINDOW = 32
+
+
+def is_formula_frame_table_obj(tbl: Any) -> bool:
+    """Return True when every row of `tbl` carries a parenthesized formula tag `(X.Y)`."""
+    rows = list(getattr(tbl, "rows", []))
+    return bool(rows) and all(
+        any(re.match(r"^\([0-9A-Za-zĐđ\.]+\)$", c.text.strip()) for c in r.cells) for r in rows
+    )
+
+
+def block_has_figure_image(blk: tuple[str, Any]) -> bool:
+    """Return True if a DOCX paragraph/table block carries a non-formula drawing/image."""
+    el_obj = getattr(blk[1], "_element", getattr(blk[1], "_p", None))
+    xml_s = getattr(el_obj, "xml", "") if el_obj is not None else ""
+    if "blip" not in xml_s and "imagedata" not in xml_s:
+        return False
+    if blk[0] == "tbl":
+        for r in blk[1].rows:
+            if any(re.match(r"^\([0-9A-Za-zĐđ\.]+\)$", c.text.strip()) for c in r.cells):
+                return False
+    return True
+
+
+_block_has_figure_image = block_has_figure_image
+
+
+def has_upcoming_figure_caption(
+    blocks: list[tuple[str, Any]], idx: int, window: int = FIGURE_LEGEND_SCAN_WINDOW
+) -> bool:
+    """Return True when a `Hình <tag>` caption follows `blocks[idx]` before any section/table boundary."""
+    for f in range(idx + 1, min(len(blocks), idx + window)):
+        if blocks[f][0] == "p":
+            ft = blocks[f][1].text.strip()
+            if _FIG_CAP_HEAD_RE.match(ft):
+                return True
+            if _BOUNDARY_HDR_RE.match(ft):
+                return False
+    return False
+
+
+def is_between_figure_image_and_caption(blocks: list[tuple[str, Any]], idx: int) -> bool:
+    """Return True when `blocks[idx]` is sandwiched between a figure's image and its `Hình` caption."""
+    if not has_upcoming_figure_caption(blocks, idx):
+        return False
+    for b in range(idx - 1, max(-1, idx - FIGURE_LEGEND_SCAN_WINDOW), -1):
+        if block_has_figure_image(blocks[b]):
+            return True
+        if blocks[b][0] == "p":
+            bt = blocks[b][1].text.strip()
+            if _FIG_CAP_HEAD_RE.match(bt) or _BOUNDARY_HDR_RE.match(bt):
+                return False
+    return False
+
+
+def format_callout_columns(line_s: str) -> str:
+    """Format single- or multi-column tab/space-aligned legend callout paragraph as clean bullet."""
+    cols = [" ".join(c.split()) for c in _MULTICOL_CALLOUT_RE.split(line_s.strip()) if c.strip()]
+    if len(cols) >= 2:
+        return "- " + "; ".join(cols)
+    s = cols[0] if cols else " ".join(line_s.split())
+    return s if s.startswith(("-", "•", "\\-")) else f"- {s}"
+
+
 def handle_structural_heading(
     ctx: Any,
     blocks: list[tuple[str, Any]],
@@ -164,12 +235,32 @@ def handle_structural_heading(
         ctx.state_mgr.reset()
         return i + 1
 
+    in_fig_sandwich = is_between_figure_image_and_caption(blocks, i)
+    if in_fig_sandwich and re.match(r"^(?:[1-9][0-9]?|[A-Z])(?:\.[0-9]+)*\.?\s+\S", text):
+        raw_p = (
+            obj.text
+            if hasattr(obj, "text") and _MULTICOL_CALLOUT_RE.search(obj.text)
+            else rendered_p
+        )
+        ctx.emit(f"{format_callout_columns(raw_p)}\n\n")
+        ctx.state_mgr.reset()
+        return i + 1
+
     # 4. Section Heading (1 to 99)
-    m_sec = re.match(r"^([1-9][0-9]?)\.?\s+([A-ZÀ-ỸĐ][^\n]*)", text)
+    m_sec = re.match(r"^([1-9][0-9]?)\.?\s+([^\s][^\n]*)", text)
     if (
         m_sec
+        and m_sec.group(2)[0].isupper()
+        and not text.rstrip().endswith(";")
+        and "…" not in text
+        and "..." not in text
+        and not _MULTICOL_CALLOUT_RE.search(getattr(obj, "text", text))
         and not m_sec.group(2).startswith(("-", "–", "—", ":", "$^", "^"))
-        and not re.match(r"^(?:TCVN|QCVN|ISO)\b", m_sec.group(2).strip())
+        and not re.match(
+            r"^(?:TCVN|QCVN|ISO|mm|cm|dm|km|m|kg|kn|mpa|gpa|kpa|pa|và)\b",
+            m_sec.group(2).strip(),
+            re.IGNORECASE,
+        )
         and len(m_sec.group(2).split()) < 20
         and not m_sec.group(2)
         .lower()
@@ -246,10 +337,15 @@ def handle_structural_heading(
         return i + 1
 
     # 6. Diagram Guides (CHÚ DẪN)
-    if re.match(r"^(?:CHÚ\s+DẪN|Chú\s+dẫn)", text, re.IGNORECASE):
+    if re.match(r"^(?:\*\*)?(?:CHÚ\s+DẪN|Chú\s+dẫn)\b", text, re.IGNORECASE):
         ctx.state_mgr.reset()
-        clean_cd = text.strip()
-        ctx.emit(f"**{clean_cd}**\n\n")
+        rest_cd = re.sub(
+            r"^(?:\*\*)?(?:CHÚ\s+DẪN|Chú\s+dẫn)\s*[:–-]?\s*(?:\*\*)?\s*",
+            "",
+            rendered_p,
+            flags=re.IGNORECASE,
+        ).strip()
+        ctx.emit(f"**CHÚ DẪN:** {rest_cd}\n\n" if rest_cd else "**CHÚ DẪN:**\n\n")
         return i + 1
 
     # 7. Numbered guide list (e.g. 1 - Cốt thép dọc; 2 - Dầm phụ)
@@ -258,12 +354,50 @@ def handle_structural_heading(
         ctx.emit(f"{rendered_p}\n\n")
         return i + 1
 
-    # 8. Unit Note right before/after table
+    # 8. Unit Note right before table (Single-Emit with transparent empty <w:p> lookahead)
     if re.match(r"^(?:\t|\s)*(?:Đơn vị tính(?:\s+bằng)?|ĐƠN VỊ TÍNH)\s*(.+)$", text, re.IGNORECASE):
         unit_txt = re.sub(
             r"^(?:Đơn vị tính(?:\s+bằng)?|ĐƠN VỊ TÍNH)\s*", "", text.strip(), flags=re.IGNORECASE
         ).strip()
-        ctx.last_table_unit = f"Đơn vị tính bằng {unit_txt}"
+        unit_txt = re.sub(r"^[:–—\-]\s*", "", unit_txt).strip()
+        unit_line = f"Đơn vị tính bằng {unit_txt}"
+
+        def _is_transparent_empty_p(blk: tuple[str, Any]) -> bool:
+            if blk[0] != "p":
+                return False
+            p_obj = blk[1]
+            if p_obj.text.strip():
+                return False
+            xml_s = p_obj._p.xml
+            return not any(tok in xml_s for tok in ("imagedata", "blip", "oMath", "OLEObject"))
+
+        def _is_data_table_idx(idx_t: int) -> bool:
+            return (
+                idx_t < len(blocks)
+                and blocks[idx_t][0] == "tbl"
+                and not is_formula_frame_table_obj(blocks[idx_t][1])
+                and not is_between_figure_image_and_caption(blocks, idx_t)
+            )
+
+        j = i + 1
+        while j < len(blocks) and _is_transparent_empty_p(blocks[j]):
+            j += 1
+        attaches_to_table = False
+        if j < len(blocks):
+            if _is_data_table_idx(j):
+                attaches_to_table = True
+            elif blocks[j][0] == "p" and re.match(
+                r"^(?:Bảng|BẢNG)\s+[0-9A-Za-zĐđ]+", blocks[j][1].text.strip()
+            ):
+                k = j + 1
+                while k < len(blocks) and _is_transparent_empty_p(blocks[k]):
+                    k += 1
+                attaches_to_table = _is_data_table_idx(k)
+
+        if attaches_to_table:
+            ctx.last_table_unit = unit_line
+        else:
+            ctx.emit(f"{rendered_p}\n\n")
         ctx.state_mgr.reset()
         return i + 1
 

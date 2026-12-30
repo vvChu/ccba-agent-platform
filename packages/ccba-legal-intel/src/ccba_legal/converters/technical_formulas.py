@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -89,8 +90,8 @@ def _load_bundle_formula_overrides_cached(bundle_dir_str: str) -> dict[str, tupl
         for tag, val in data.items():
             str_tag = str(tag)
             if isinstance(val, dict):
-                fid = val.get("formula_id", f"F_OVERRIDE_{str_tag.upper()}")
-                latex = val.get("latex", "")
+                fid = str(val.get("formula_id") or f"F_OVERRIDE_{str_tag.upper()}")
+                latex = str(val.get("latex") or "")
                 res[str_tag] = (fid, latex)
             elif isinstance(val, tuple) and len(val) == 2:
                 res[str_tag] = (str(val[0]), str(val[1]))
@@ -109,3 +110,61 @@ def load_bundle_formula_overrides(bundle_dir: Path | str) -> dict[str, tuple[str
     """Load bundle-level formula overrides from `formulas_override.yaml` with LRU caching."""
     resolved_path = str(Path(bundle_dir).resolve())
     return _load_bundle_formula_overrides_cached(resolved_path)
+
+
+def _replace_eq_frac(m: re.Match[str]) -> str:
+    """Convert Word EQ \\f(num,den) field into LaTeX \\frac{num}{den}."""
+    num, den = m.group(1).strip(), m.group(2).strip()
+    if re.match(r"^[A-Z][a-z0-9]$", num):
+        num = f"{num[0]}_{num[1]}"
+    if re.match(r"^[A-Z][a-z0-9]$", den):
+        den = f"{den[0]}_{den[1]}"
+    for g_char, g_latex in GREEK_MAP.items():
+        num = re.sub(rf"{re.escape(g_char)}(?=[a-zA-Z0-9])", lambda _m, gl=g_latex: f"{gl} ", num)
+        num = num.replace(g_char, g_latex)
+        den = re.sub(rf"{re.escape(g_char)}(?=[a-zA-Z0-9])", lambda _m, gl=g_latex: f"{gl} ", den)
+        den = den.replace(g_char, g_latex)
+    return f"\\frac{{{num}}}{{{den}}}"
+
+
+def _replace_eq_root(m: re.Match[str]) -> str:
+    """Convert Word EQ \\r(n,x) field into LaTeX \\sqrt[n]{x}."""
+    content = m.group(1).strip()
+    if "," in content:
+        parts = [p.strip() for p in content.split(",", 1)]
+        return f"\\sqrt{{{parts[1]}}}" if not parts[0] else f"\\sqrt[{parts[0]}]{{{parts[1]}}}"
+    return f"\\sqrt{{{content}}}"
+
+
+def clean_formula_latex(raw_f: str) -> str:
+    """Sanitize formula expressions by stripping unescaped inner dollars and standardizing operators."""
+    f = raw_f.replace("$$", "").replace("$", " ").strip()
+    for _ in range(5):
+        prev = f
+        f = re.sub(r"\\r\(([^()]+)\)", _replace_eq_root, f, flags=re.IGNORECASE)
+        f = re.sub(r"(?:eq|EQ)?\s*\\f\(([^(),]+),([^(),]+)\)", _replace_eq_frac, f)
+        if f == prev:
+            break
+    f = re.sub(r"^(?:eq|EQ)\s+", "", f).strip()
+    ops = {
+        "≤": r" \le ",
+        "≥": r" \ge ",
+        "<=": r" \le ",
+        ">=": r" \ge ",
+        "≠": r" \ne ",
+        "≈": r" \approx ",
+        "±": r" \pm ",
+        "∓": r" \mp ",
+        "×": r" \times ",
+        "·": r" \cdot ",
+        "÷": r" \div ",
+        "…": r" \dots ",
+    }
+    for op, repl in ops.items():
+        f = f.replace(op, repl)
+    greek_cmds = r"\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|varphi|psi|omega|Delta|Sigma|Omega)"
+    f = re.sub(rf"({greek_cmds})([0-9])", r"\1 \2", f)
+    f = re.sub(r"\\le\s+ft\b", r"\\left", f)
+    f = re.sub(r"\\le\s+q\b", r"\\le", f)
+    f = re.sub(r"\\ge\s+[qt]\b", r"\\ge", f)
+    return re.sub(r"\s+", " ", f).strip()

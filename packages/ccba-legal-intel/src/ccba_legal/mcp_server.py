@@ -413,6 +413,23 @@ def get_legal_template_tool(doc_id: str, template_id: str) -> tuple[dict[str, An
     return safe_tpl, False
 
 
+def get_legal_annex_tool(doc_id: str, annex_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve a normative technical annex Markdown from `annexes/`."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        anx = k_engine.get_annex(doc_id.strip(), annex_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if anx is None:
+        return {"error": f"Annex '{annex_id}' not found in bundle '{doc_id}'."}, True
+    safe_anx = {k: v for k, v in anx.items() if k != "bundle_path"}
+    safe_anx["rule_3_1_warnings"] = _check_currency_warnings(
+        doc_id, registry_mgr=k_engine.registry_mgr
+    )
+    safe_anx["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_anx, False
+
+
 def list_bundle_assets_tool(doc_id: str) -> tuple[dict[str, Any], bool]:
     """Deterministically inspect OKF v2.5 Agent Navigation Map (`index.md`), tables, and templates."""
     try:
@@ -524,6 +541,22 @@ _TOOL_SPECS: dict[
             "additionalProperties": False,
         },
         lambda a: get_legal_template_tool(str(a["doc_id"]), str(a["template_id"])),
+    ),
+    "get_legal_annex": (
+        "Retrieve a normative/technical annex Markdown from annexes/ (OKF v2.5 5-Zone).",
+        {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
+                "annex_id": {
+                    "type": "string",
+                    "description": "Annex ID or prefix (e.g. phu_luc_i).",
+                },
+            },
+            "required": ["doc_id", "annex_id"],
+            "additionalProperties": False,
+        },
+        lambda a: get_legal_annex_tool(str(a["doc_id"]), str(a["annex_id"])),
     ),
     "list_bundle_assets": (
         "Inspect OKF v2.5 Agent Navigation Map (index.md), tables, templates, and clauses count for a bundle.",

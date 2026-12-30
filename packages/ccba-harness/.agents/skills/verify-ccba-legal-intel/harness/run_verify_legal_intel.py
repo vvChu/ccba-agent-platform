@@ -72,7 +72,7 @@ def verify_seam_import_barrier(env: Mapping[str, str]) -> None:
     """Block 3: Deterministically verify ccba_legal PEP 562 seam loading in clean interpreter."""
     probe_code = (
         "import ccba_legal as l; "
-        "assert len(l.__all__) == 153; "
+        "assert len(l.__all__) == 166; "
         "assert set(l.__all__) == set(l._LAZY_EXPORTS.keys()); "
         "assert all(hasattr(l, s) for s in ('LegalGroundingGate', 'DynamicStatutoryResolver', "
         "'resolve_statutory_doc', 'ASTParser', 'DeltaPatch', 'VBHNEngine', 'MergedLegalDocument'))"

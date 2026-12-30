@@ -19,7 +19,7 @@ metadata:
   version: 1.0.0
 sync_commit: "d32f843414ae272fd823a67a4c2e308929fef898"
 covered_sha256:
-  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "a8c2845d53bbc8fc035f1a0d169d35028cad5742a7bc4d0a921c582e42e68ed8"
+  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "8b5a1b0d7d541a62286c2f045d2db76c79eaed8472ca1f2f36d4e7e013d953db"
   packages/ccba-legal-intel/src/ccba_legal/ast_parser.py: "86fcd0a7631f8592e996e0d6661e5c7a7f42dd16f672cf159808afd3da67c2aa"
   packages/ccba-legal-intel/src/ccba_legal/currency_resolver.py: "5a6d4c1def2cc62c3da43948b094b27199a485ffacebfd92a47fbded16b15e3e"
   packages/ccba-legal-intel/src/ccba_legal/grounding.py: "0891436babc5d48f3334e85aff59cdd577d9ab0d7bea0ad803727d2686e5f5ce"
@@ -46,7 +46,7 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-leg
 
 ## 🏛️ Platform-Aware Architecture Posture
 
-- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `153` lazy-loaded Public Deep Seams trong `ccba_legal.__all__` / `_LAZY_EXPORTS` cùng `5` module logic pháp lý lõi In-Process tương ứng với kỹ năng `ccba-legal-intel`.
+- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `166` lazy-loaded Public Deep Seams trong `ccba_legal.__all__` / `_LAZY_EXPORTS` cùng `5` module logic pháp lý lõi In-Process tương ứng với kỹ năng `ccba-legal-intel`.
 - **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `d32f843414ae272fd823a67a4c2e308929fef898` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
   - Khóa `5` tệp lõi In-Process (`__init__.py`, `ast_parser.py`, `currency_resolver.py`, `grounding.py`, `vbhn_engine.py`) chạy `< 0.3s` hoàn toàn trong bộ nhớ, tách biệt khỏi các module phụ thuộc trình duyệt Chrome CDP (`cdp.py`, `crawler/`) hoặc Google Drive (`gdrive_vault.py`, `sync/`).

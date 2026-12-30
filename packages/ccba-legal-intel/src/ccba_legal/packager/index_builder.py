@@ -36,6 +36,104 @@ _TOC_HEADING_RE = re.compile(
 )
 
 
+def _find_inline_atomic_spans(text: str) -> list[tuple[int, int]]:
+    """Locate closed `[start, end)` spans of `$$...$$`, `$...$`, `` `...` ``, and `[...](...)`."""
+    spans: list[tuple[int, int]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n and text[i + 1] in ("$", "\\", "`", "[", "]"):
+            i += 2
+            continue
+        if ch == "`":
+            end_t = i
+            while end_t < n and text[end_t] == "`":
+                end_t += 1
+            ticks = text[i:end_t]
+            close_i = text.find(ticks, end_t)
+            if close_i != -1:
+                spans.append((i, close_i + len(ticks)))
+                i = close_i + len(ticks)
+                continue
+            i = end_t
+            continue
+        if text[i : i + 2] == "$$":
+            k = i + 2
+            close_i = -1
+            while k < n:
+                if text[k] == "\\" and k + 1 < n and text[k + 1] in ("$", "\\"):
+                    k += 2
+                    continue
+                if text[k : k + 2] == "$$":
+                    close_i = k
+                    break
+                k += 1
+            if close_i != -1:
+                spans.append((i, close_i + 2))
+                i = close_i + 2
+                continue
+            i += 2
+            continue
+        if ch == "$":
+            k = i + 1
+            close_i = -1
+            while k < n:
+                if text[k] == "\\" and k + 1 < n and text[k + 1] in ("$", "\\"):
+                    k += 2
+                    continue
+                if text[k : k + 2] == "$$":
+                    break
+                if text[k] == "$":
+                    close_i = k
+                    break
+                k += 1
+            if close_i != -1:
+                spans.append((i, close_i + 1))
+                i = close_i + 1
+                continue
+            i += 1
+            continue
+        if ch == "[":
+            m_lnk = re.match(r"\[[^\]]+\]\([^)]+\)", text[i:])
+            if m_lnk:
+                spans.append((i, i + m_lnk.end()))
+                i += m_lnk.end()
+                continue
+        i += 1
+    return spans
+
+
+def _sanitize_unclosed_inline_delimiters(snippet: str) -> str:
+    """Escape stray unclosed `$` or backticks left in a raw truncated snippet."""
+    from ccba_legal.converters._vision_tiny_preprocessor import iter_raw_math_spans
+
+    out = snippet
+    if any(inner == "__UNCLOSED__" for _, _, inner in iter_raw_math_spans(out)):
+        out = re.sub(r"(?<!\\)\$", r"\\$", out)
+    return out
+
+
+def _safe_truncate_markdown_inline(text: str, limit: int) -> str:
+    """Truncate single-line Markdown title without slicing inside `$`, `$$`, `` ` ``, or links."""
+    clean = " ".join((text or "").splitlines()).strip()
+    if len(clean) <= limit:
+        return _sanitize_unclosed_inline_delimiters(clean)
+    for s_idx, e_idx in _find_inline_atomic_spans(clean):
+        if s_idx < limit < e_idx:
+            if e_idx <= limit + 32 and e_idx < len(clean):
+                return _sanitize_unclosed_inline_delimiters(clean[:e_idx].rstrip()) + "…"
+            if e_idx <= limit + 32 and e_idx == len(clean):
+                return _sanitize_unclosed_inline_delimiters(clean)
+            prefix = clean[:s_idx].rstrip()
+            if prefix:
+                return _sanitize_unclosed_inline_delimiters(prefix) + "…"
+            if clean[s_idx] == "$":
+                return "[công thức]…"
+            return clean[:limit].replace("`", "").replace("$", "").rstrip() + "…"
+    return _sanitize_unclosed_inline_delimiters(clean[:limit].rstrip()) + "…"
+
+
 def _resolve_primary_md_name(bundle_dir: Path, target_md_name: str | None = None) -> str:
     """Locate the primary normative Markdown filename inside `bundle_dir`."""
     if target_md_name and (bundle_dir / target_md_name).is_file():
@@ -90,7 +188,7 @@ def _extract_structural_toc_rows(
             for h_i, (l_start, h_title) in enumerate(headings[:max_rows]):
                 l_end = headings[h_i + 1][0] - 1 if h_i + 1 < len(headings) else total_lines
                 rows.append(
-                    f"- `{primary_md_name}` `[L{l_start}–L{max(l_start, l_end)}]`: **{h_title[:110]}**"
+                    f"- `{primary_md_name}` `[L{l_start}–L{max(l_start, l_end)}]`: **{_safe_truncate_markdown_inline(h_title, 110)}**"
                 )
             if len(headings) > max_rows:
                 rows.append(
@@ -109,7 +207,7 @@ def _extract_structural_toc_rows(
         top_clauses = clauses
     for c in top_clauses[: min(16, max_rows)]:
         cid = c.get("clause_id", "")
-        title = str(c.get("title", cid))[:105]
+        title = _safe_truncate_markdown_inline(str(c.get("title", cid)), 105)
         ls = c.get("line_start", 1)
         le = c.get("line_end", ls)
         p_page = c.get("pdf_page_start")
@@ -310,7 +408,7 @@ def build_agent_index_md(
         lines.extend(["", f"## 3. Bảng Tra Cứu Trọng Tâm (`{len(tables_list)}` bảng)", ""])
         for tbl in tables_list[:10]:
             tid = tbl.get("table_id", "")
-            ttitle = str(tbl.get("title") or tid)[:95]
+            ttitle = _safe_truncate_markdown_inline(str(tbl.get("title") or tid), 95)
             csv_p = str(tbl.get("csv_path") or f"tables/csv/{tid}.csv")
             lines.append(f"- [`{tid}`](./{csv_p}): {ttitle}")
         if len(tables_list) > 10:
@@ -322,7 +420,7 @@ def build_agent_index_md(
         lines.extend(["", f"## 4. Biểu Mẫu Hành Chính (`{len(templates_list)}` mẫu)", ""])
         for tpl in templates_list[:10]:
             tcode = str(tpl.get("code") or tpl.get("template_id") or "").strip()
-            ttitle = str(tpl.get("title") or tcode)[:95]
+            ttitle = _safe_truncate_markdown_inline(str(tpl.get("title") or tcode), 95)
             rel_p = str(tpl.get("rel_path") or "")
             lines.append(f"- [{tcode}](./{rel_p}): {ttitle}")
         if len(templates_list) > 10:

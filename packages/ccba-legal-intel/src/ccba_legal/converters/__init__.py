@@ -2,6 +2,22 @@
 
 from __future__ import annotations
 
+from ._standard_visual_rehydrator import rehydrate_standard_visual_fidelity
+from ._table_cell_media_router import (
+    classify_table_cell_media,
+    extract_docx_table_cell_diagrams,
+    rehydrate_table_cell_media_and_grids,
+)
+from ._vbpl_appendix_renderer import extract_vbpl_appendices_from_docx
+from ._vbpl_primary_body_rehydrator import rehydrate_vbpl_primary_markdown
+from ._vision_tiny_preprocessor import (
+    audit_formula_symbol_consistency,
+    can_safely_expand_stacked_table,
+    extract_symbol_vocabulary_from_texts,
+    iter_raw_math_spans,
+    normalize_latex_nfc,
+    unfold_two_up_parallel_table,
+)
 from .archetype_scanner import DocumentArchetype, FullDocStructuralScanner, detect_document_pipeline
 from .docx_sanitizer import DocxCanonicalSanitizer
 from .omml import omml_to_latex
@@ -41,6 +57,18 @@ __all__ = [
     "normalize_clause_numbers",
     "normalize_docx_markdown",
     "normalize_units_and_math",
+    "extract_vbpl_appendices_from_docx",
+    "rehydrate_standard_visual_fidelity",
+    "rehydrate_vbpl_primary_markdown",
+    "audit_formula_symbol_consistency",
+    "can_safely_expand_stacked_table",
+    "classify_table_cell_media",
+    "extract_docx_table_cell_diagrams",
+    "extract_symbol_vocabulary_from_texts",
+    "iter_raw_math_spans",
+    "normalize_latex_nfc",
+    "rehydrate_table_cell_media_and_grids",
+    "unfold_two_up_parallel_table",
     "extract_legal_basis_graph",
     "omml_to_latex",
     "GREEK_MAP",

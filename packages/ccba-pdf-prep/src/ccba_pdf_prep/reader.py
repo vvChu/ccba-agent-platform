@@ -226,6 +226,13 @@ class PDFDocumentReader:
         """Return True if the underlying PDF document handle has been closed."""
         return self._doc is None
 
+    @property
+    def metadata(self) -> dict[str, str]:
+        """Return normalized string-valued PDF info dictionary (`creator`, `producer`, etc.)."""
+        doc = self._require_open_doc()
+        raw = doc.metadata or {}
+        return {str(k): str(v or "") for k, v in raw.items() if isinstance(k, str)}
+
     def _error_scope(self) -> Any:
         return _suppress_mupdf_errors(self._fitz, self._suppress_errors)
 

@@ -170,17 +170,36 @@ def _is_formula_frame_table(cell_texts: list[str], rows: int, cols: int) -> bool
     return False
 
 
+def _dedupe_repeated_footnote(text: str) -> str:
+    """Collapse verbatim repeated footnote strings produced by colSpan-merged footnote rows."""
+    cleaned = " ".join(text.split()).strip()
+    if len(cleaned) < 40:
+        return cleaned
+    for prefix_len in (40, 32, 24):
+        if len(cleaned) < prefix_len * 2:
+            continue
+        prefix = cleaned[:prefix_len]
+        second = cleaned.find(prefix, prefix_len)
+        if second != -1:
+            unit = cleaned[:second].strip()
+            if unit and cleaned.replace(unit, "").strip() == "":
+                return unit
+    return cleaned
+
+
 def _find_preceding_caption(
     blocks: list[tuple[str, Any]], block_idx: int
 ) -> tuple[str | None, str | None]:
-    """Look backwards 1-4 paragraphs to find a table caption and optional subtitle line."""
+    """Look backwards 1-5 paragraphs to find a table caption or `Phụ lục X` title."""
     trailing_subtitle: str | None = None
-    for prev_idx in range(block_idx - 1, max(-1, block_idx - 5), -1):
+    for prev_idx in range(block_idx - 1, max(-1, block_idx - 6), -1):
         b_type, b_obj = blocks[prev_idx]
         if b_type != "p":
             break
         p_txt = " ".join(b_obj.text.replace("\xa0", " ").split()).strip()
         if not p_txt:
+            continue
+        if p_txt.lower().startswith("(kèm theo "):
             continue
         m_cap = _CAPTION_HEAD_RE.match(p_txt)
         if m_cap:
@@ -191,6 +210,18 @@ def _find_preceding_caption(
             if trailing_subtitle:
                 return cap_num, f"{p_txt.rstrip('.:')} — {trailing_subtitle}"
             return cap_num, p_txt
+        m_app = re.match(r"^PHỤ\s+LỤC\s+([IVXLCDM0-9]+)\b[\s:\-–—\.]*(.*)$", p_txt, re.IGNORECASE)
+        if m_app:
+            app_num = m_app.group(1).upper()
+            inline_desc = m_app.group(2).strip()
+            desc = re.sub(
+                r"\s*\(Kèm\s+theo\s+[^)]+\)\s*$",
+                "",
+                inline_desc or trailing_subtitle or "",
+                flags=re.I,
+            ).strip()
+            full = f"Phụ lục {app_num} — {desc}" if desc else f"Phụ lục {app_num}"
+            return f"pl_{app_num.lower()}", full[:160]
         if trailing_subtitle is None and len(p_txt) <= 200 and not p_txt.endswith((";", ":")):
             trailing_subtitle = p_txt
             continue
@@ -287,10 +318,13 @@ def normalize_table_catalog_entry_v25(entry: dict[str, Any]) -> dict[str, Any]:
         or f"tables/json/{file_stem}.json"
     ).replace("\\", "/")
     footnotes_raw = entry.get("footnotes")
-    footnotes_list = (
+    raw_fn_list = (
         [str(fn) for fn in footnotes_raw]
         if isinstance(footnotes_raw, list)
         else (list(footnotes_raw.values()) if isinstance(footnotes_raw, dict) else [])
+    )
+    footnotes_list = list(
+        dict.fromkeys(_dedupe_repeated_footnote(fn) for fn in raw_fn_list if fn.strip())
     )
     headers_raw = entry.get("headers")
     headers_list = [str(h) for h in headers_raw] if isinstance(headers_raw, list) else []
@@ -551,6 +585,11 @@ def classify_and_extract_tables(
             ) or _is_formula_frame_table(direct_cell_texts, rows_cnt, num_grid_cols):
                 continue
 
+            # Skip 2-column Form Directory TOC tables (e.g. `Mẫu số 01 | Đơn đề nghị...`)
+            if num_grid_cols == 2 and rows_cnt >= 2 and direct_cell_texts:
+                if re.match(r"^(?:Mẫu|Biểu)\s+số\s+0?1\b", direct_cell_texts[0], re.IGNORECASE):
+                    continue
+
             caption_num, caption_title = _find_preceding_caption(blocks, block_idx)
             if _is_glossary_table(blocks, block_idx, num_grid_cols, caption_num):
                 continue
@@ -590,10 +629,11 @@ def classify_and_extract_tables(
                 if row_cells and any(row_cells):
                     non_empty = [c.strip() for c in row_cells if c.strip()]
                     first_text = non_empty[0] if non_empty else ""
-                    if len(set(non_empty)) == 1 and first_text.lower().startswith(
-                        ("ghi chú:", "chú thích:", "chú dẫn:")
+                    first_clean = re.sub(r"^[\s\*_]+", "", first_text).lower()
+                    if len(set(non_empty)) == 1 and first_clean.startswith(
+                        ("ghi chú:", "chú thích:", "chú dẫn:", "ghi chú", "chú thích")
                     ):
-                        internal_footnotes.append(first_text)
+                        internal_footnotes.append(_dedupe_repeated_footnote(first_text))
                         continue
                     grid.append(row_cells)
 

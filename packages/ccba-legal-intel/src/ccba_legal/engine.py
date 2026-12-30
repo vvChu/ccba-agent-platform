@@ -20,6 +20,7 @@ import yaml
 from ccba_legal._bundle_assets import (
     assert_safe_contained_path,
     enrich_clause_with_v25_context,
+    get_annex_asset,
     get_table_asset,
     get_template_asset,
     list_bundle_assets_summary,
@@ -724,6 +725,10 @@ class LegalKnowledgeEngine:
     def get_template(self, doc_id: str, template_id: str) -> dict[str, Any] | None:
         """Retrieve an atomic form template Markdown + catalog metadata from OKF bundle."""
         return get_template_asset(self, doc_id, template_id)
+
+    def get_annex(self, doc_id: str, annex_id: str) -> dict[str, Any] | None:
+        """Retrieve a normative technical annex Markdown from `annexes/` in OKF bundle."""
+        return get_annex_asset(self, doc_id, annex_id)
 
     def list_bundle_assets(self, doc_id: str) -> dict[str, Any] | None:
         """List bundle navigation map (`index.md`), tables, templates, annexes, and clauses count."""

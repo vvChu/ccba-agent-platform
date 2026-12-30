@@ -91,15 +91,29 @@ def enrich_clause_with_v25_context(
         clause_payload["pdf_page_end"] = matched_node.get("pdf_page_end")
         clause_payload["adjacency"] = matched_node.get(
             "adjacency",
-            {"tables": [], "templates": [], "internal_refs": [], "external_refs": []},
+            {
+                "tables": [],
+                "templates": [],
+                "annexes": [],
+                "internal_refs": [],
+                "external_refs": [],
+            },
         )
+        if isinstance(clause_payload["adjacency"], dict):
+            clause_payload["adjacency"].setdefault("annexes", [])
     else:
         clause_payload.setdefault("breadcrumb", "")
         clause_payload.setdefault("pdf_page_start", None)
         clause_payload.setdefault("pdf_page_end", None)
         clause_payload.setdefault(
             "adjacency",
-            {"tables": [], "templates": [], "internal_refs": [], "external_refs": []},
+            {
+                "tables": [],
+                "templates": [],
+                "annexes": [],
+                "internal_refs": [],
+                "external_refs": [],
+            },
         )
 
     meta = bundle_data.get("metadata") or {}
@@ -249,6 +263,57 @@ def get_template_asset(
         "pdf_page_end": (matched_entry or {}).get("pdf_page_end"),
         "referenced_by_clauses": (matched_entry or {}).get("referenced_by_clauses", []),
         "content": target_md.read_text(encoding="utf-8"),
+    }
+
+
+def get_annex_asset(
+    engine: LegalKnowledgeEngine,
+    doc_id: str,
+    annex_id: str,
+) -> dict[str, Any] | None:
+    """Retrieve a normative/technical annex Markdown from `annexes/` with strict symlink containment."""
+    validate_safe_asset_id(doc_id, "doc_id")
+    clean_anx_id = annex_id[:-3] if annex_id.lower().endswith(".md") else annex_id
+    validate_safe_asset_id(clean_anx_id, "annex_id")
+
+    bundle_dir = engine.find_bundle_dir(doc_id)
+    if not bundle_dir:
+        return None
+    if bundle_dir.is_symlink():
+        raise ValueError(f"Symlink bundle directory rejected: '{doc_id}'")
+
+    annexes_dir = bundle_dir / "annexes"
+    if annexes_dir.is_symlink():
+        raise ValueError("Symlink annexes compartment rejected")
+    if not annexes_dir.is_dir():
+        return None
+
+    norm_probe = clean_anx_id.lower().replace("-", "_")
+    target_md: Path | None = None
+    for md_cand in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
+        safe_md = assert_safe_contained_path(md_cand, bundle_dir)
+        stem_low = safe_md.stem.lower()
+        if stem_low == norm_probe or stem_low.startswith(f"{norm_probe}_"):
+            target_md = safe_md
+            break
+
+    if target_md is None:
+        return None
+
+    rel_out = str(target_md.relative_to(bundle_dir.resolve())).replace("\\", "/")
+    content = target_md.read_text(encoding="utf-8")
+    title = target_md.stem
+    for line in content.splitlines()[:20]:
+        if line.lstrip().startswith("# "):
+            title = line.lstrip("# ").strip()
+            break
+
+    return {
+        "doc_id": bundle_dir.name,
+        "annex_id": target_md.stem,
+        "title": title,
+        "rel_path": rel_out,
+        "content": content,
     }
 
 

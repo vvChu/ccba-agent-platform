@@ -28,7 +28,7 @@ from ccba_legal.constants import (
     PDF_ORIGIN_GAZETTE_SCAN,
     VALID_PDF_ORIGINS,
 )
-from ccba_pdf_prep import extract_pdf_page_texts
+from ccba_pdf_prep import PDFDocumentReader, extract_pdf_page_texts
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -94,6 +94,26 @@ def has_pkcs7_digital_signature(pdf_path: Path) -> bool:
     return bool(_PKCS7_SIG_MARKER_RE.search(raw) and _PKCS7_SUBFILTER_RE.search(raw))
 
 
+_WORD_OR_LO_PRODUCER_RE = re.compile(
+    r"(?:Microsoft[^\n]*Word|LibreOffice|OpenOffice|\bWriter\b|WPS\s+Office|WPS\s+Writer)",
+    re.IGNORECASE,
+)
+_OCR_SCAN_PRODUCER_RE = re.compile(r"(?:ABBYY|FineReader|Tesseract)", re.IGNORECASE)
+
+
+def _is_office_rendered_pdf(pdf_path: Path) -> bool:
+    """Inspect PDF `/Creator` & `/Producer` metadata via `ccba_pdf_prep` for Word/LibreOffice export."""
+    try:
+        with PDFDocumentReader(pdf_path, suppress_errors=True) as reader:
+            meta = reader.metadata
+            stamp = f"{meta.get('creator') or ''} | {meta.get('producer') or ''}"
+    except Exception:
+        return False
+    if _OCR_SCAN_PRODUCER_RE.search(stamp):
+        return False
+    return bool(_WORD_OR_LO_PRODUCER_RE.search(stamp))
+
+
 def classify_pdf_origin(
     pdf_path: Path | None,
     raw_scan_path: Path | None = None,
@@ -113,6 +133,12 @@ def classify_pdf_origin(
             return str(declared_origin)
         return PDF_ORIGIN_GAZETTE_SCAN
 
+    # Cryptographic PKCS#7 signature and Dual-PDF raw_scan win unconditionally over short text layers
+    if has_pkcs7_digital_signature(pdf_path):
+        return PDF_ORIGIN_BORN_DIGITAL_SIGNED
+    if has_raw_scan:
+        return PDF_ORIGIN_DOCX_VECTOR_RENDERED
+
     if preloaded_pdf_text is None:
         _, pdf_full_text = extract_pdf_data(pdf_path)
     else:
@@ -122,10 +148,13 @@ def classify_pdf_origin(
     if len(clean_pdf) < 200:
         return PDF_ORIGIN_GAZETTE_SCAN
 
-    if has_raw_scan or declared_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED:
+    has_docx_sibling = (
+        any(pdf_path.parent.glob("*.doc*")) if pdf_path.parent.name == "sources" else True
+    )
+    if has_docx_sibling and _is_office_rendered_pdf(pdf_path):
         return PDF_ORIGIN_DOCX_VECTOR_RENDERED
-    if has_pkcs7_digital_signature(pdf_path):
-        return PDF_ORIGIN_BORN_DIGITAL_SIGNED
+    if declared_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED and has_docx_sibling:
+        return PDF_ORIGIN_DOCX_VECTOR_RENDERED
     return PDF_ORIGIN_BORN_DIGITAL_VECTOR
 
 
