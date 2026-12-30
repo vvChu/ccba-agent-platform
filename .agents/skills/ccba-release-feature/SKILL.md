@@ -76,7 +76,7 @@ Lấy `git log origin/<default_branch>..HEAD --oneline`, ghi tóm tắt thay đ�
    ```bash
    python -c "from scripts.eval.process_safety import ensure_single_instance; ensure_single_instance('pytest')"
    ```
-   *(Spoke: gọi `scripts/eval/process_safety.py` qua `$CCBA_HUB_PATH` — xem Mục 7 L3.)* Đồng bộ `<default_branch>` (`git pull` nếu sạch, hoặc `git fetch --prune origin <default_branch>:<default_branch>`), `git branch -D [feature_branch_name] && git fetch --prune`.
+   *(Spoke: gọi `scripts/eval/process_safety.py` qua `$CCBA_HUB_PATH` — xem Mục 7 L3.)* Đồng bộ `<default_branch>` (`git pull` nếu sạch, hoặc `git fetch --prune origin <default_branch>:<default_branch>`), `git branch -D [feature_branch_name] && git fetch --prune`. Nếu phát hành tại Hub, chạy thêm `ccba-harness peer-mcp --sync-runtime` để đồng bộ detached runtime worktree cho MCP `ccba-peer` lên `origin/main`.
 2. Dọn nhánh remote đã merge 100% và chạy `sync_spoke.py --spoke [spoke_path] --sync-item ccba-release-feature --apply` (nếu tại Hub).
 3. Đóng `.md/knowledge/issues/issue-XXX.md` (`status: closed`), cập nhật `.agents/proposals/`, và chạy `python scripts/governance/compile_catalog.py`.
 4. Tạo PR `docs/walkthrough-pr-[PR_NUMBER]` (nếu tracked) kèm `door-triage --enforce-tradeoff-card` + `validate_docs.py`, khôi phục stash (`references/release_scripts_and_recovery.md`).
