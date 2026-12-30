@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai Nén `execution_coordination_guardrails.md` + Vá `Escaped-From-PR` False Zero (`fix/guardrails-diet-and-escaped-pr-audit`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-30_post_upgrade_guardrails_diet_and_escaped_pr_grilling_resolution.md](decisions/2026-12-30_post_upgrade_guardrails_diet_and_escaped_pr_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q4` từ kiểm toán thực nghiệm 9 ngày hậu nâng cấp và vượt Pre-Impl `audit_plan` (`local-coder [FALLBACK]`, `6a0f37ff`, `APPROVE_WITH_CONDITIONS`, Risk `2`, `0` blocking / `3` advisory `[ADOPT_AS_IS]`; `ADR-0061` receipt `68cc9aa7`): (`Q1` & `Q3`) nén `§20.1–20.2` của `docs/rules/execution_coordination_guardrails.md` xuống `<= 20.5 KB` giữ trọn 100% quy tắc hành vi Agent và token test (`14400s`, `§20.3`); (`Q2`) phòng thủ 2 lớp chống mất trailer `Escaped-From-PR` khi squash-merge (`ccba-release-feature` `v1.3.17` + cờ opt-in `--fetch-pr-bodies` batch `gh pr list` trong `audit_peer_effectiveness.py`); (`Q4`) đóng gói 1 PR nguyên tử trên worktree cô lập từ `origin/main`.
+
 ## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `FINAL_ACCEPT` — Cô Lập Runtime `ccba-peer` MCP Qua Detached Sparse Worktree (`feat/peer-mcp-runtime-isolation`, `AWAITING_PROCEED`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-30_peer_mcp_runtime_isolation_grilling_resolution.md](decisions/2026-12-30_peer_mcp_runtime_isolation_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
