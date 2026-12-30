@@ -490,29 +490,46 @@ def _extract_user_text(content: Any) -> str:
     return ""
 
 
-def _read_current_turn_tool_targets(chat_file: Path) -> list[str]:
-    """Read bounded tail of chat_history.jsonl and collect current-turn RO tool target paths."""
-    with chat_file.open("rb") as fh:
-        if (sz := chat_file.stat().st_size) > _CHAT_HISTORY_TAIL_BYTES:
-            fh.seek(sz - _CHAT_HISTORY_TAIL_BYTES)
-            fh.readline()
-        lines = fh.read().decode("utf-8", errors="replace").splitlines()
+def _load_chat_tail_records(
+    session_id: str | None, *, session_root: Path | None = None
+) -> list[dict[str, Any]]:
+    """Locate session chat_history.jsonl and read bounded tail JSON records."""
+    sid, root = str(session_id or "").strip(), _resolve_session_root_isolated(session_root)
+    if not sid or root is None or not root.is_dir():
+        return []
+    try:
+        chat_file = next(
+            (p for p in sorted(root.rglob(f"{sid}/chat_history.jsonl")) if p.is_file()), None
+        )
+        if chat_file is None:
+            return []
+        with chat_file.open("rb") as fh:
+            if (sz := chat_file.stat().st_size) > _CHAT_HISTORY_TAIL_BYTES:
+                fh.seek(sz - _CHAT_HISTORY_TAIL_BYTES)
+                fh.readline()
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
     records: list[dict[str, Any]] = []
     for raw in lines:
         if cleaned := raw.strip(" \t\r\n\x00"):
             with contextlib.suppress(ValueError):
                 if isinstance(obj := json.loads(cleaned), dict):
                     records.append(obj)
+    return records
+
+
+def _extract_escaped_targets(records: list[dict[str, Any]], eff_ws: Path) -> list[str]:
+    """Collect deduplicated current-turn RO tool paths escaping eff_ws from chat records."""
     user_indices = [i for i, r in enumerate(records) if r.get("type") == "user"]
     if not user_indices:
         return []
     last_user = user_indices[-1]
-    if len(user_indices) >= 2:
-        if _extract_user_text(records[last_user].get("content")).startswith(
-            "You are synthesizing the final peer audit verdict"
-        ):
-            last_user = user_indices[-2]
-    targets: list[str] = []
+    if len(user_indices) >= 2 and _extract_user_text(records[last_user].get("content")).startswith(
+        "You are synthesizing the final peer audit verdict"
+    ):
+        last_user = user_indices[-2]
+    seen: list[str] = []
     for rec in records[last_user + 1 :]:
         if rec.get("type") != "assistant":
             continue
@@ -520,12 +537,11 @@ def _read_current_turn_tool_targets(chat_file: Path) -> list[str]:
             if not isinstance(tc, dict) or tc.get("name") not in _ESCAPE_INSPECTED_TOOLS:
                 continue
             args = _parse_tool_args(tc.get("arguments"))
-            targets.extend(
-                val.strip()
-                for key in _ESCAPE_ARG_KEYS
-                if isinstance(val := args.get(key), str) and val.strip()
-            )
-    return targets
+            for key in _ESCAPE_ARG_KEYS:
+                if isinstance(val := args.get(key), str) and (t := val.strip()):
+                    if _is_escaped_target(t, eff_ws) and t not in seen:
+                        seen.append(t)
+    return seen
 
 
 def detect_workspace_escape_paths(
@@ -535,29 +551,16 @@ def detect_workspace_escape_paths(
     session_root: Path | None = None,
 ) -> list[str]:
     """Detect structured tool-call paths escaping workspace root or hitting venv/site-packages."""
-    sid = str(session_id or "").strip()
-    root = _resolve_session_root_isolated(session_root)
-    if not sid or root is None or not root.is_dir():
-        return []
-    eff_ws = (cwd or Path.cwd()).resolve()
-    try:
-        chat_file = next(
-            (p for p in sorted(root.rglob(f"{sid}/chat_history.jsonl")) if p.is_file()),
-            None,
-        )
-    except OSError:
-        return []
-    if chat_file is None:
-        return []
-    try:
-        targets = _read_current_turn_tool_targets(chat_file)
-    except OSError:
-        return []
-    seen: list[str] = []
-    for target in targets:
-        if _is_escaped_target(target, eff_ws) and target not in seen:
-            seen.append(target)
-    return seen
+    records = _load_chat_tail_records(session_id, session_root=session_root)
+    return _extract_escaped_targets(records, (cwd or Path.cwd()).resolve()) if records else []
+
+
+def detect_session_compaction(session_id: str | None, *, session_root: Path | None = None) -> bool:
+    """Return True when chat_history.jsonl contains a Grok CLI compaction_meta record."""
+    return any(
+        r.get("synthetic_reason") == "compaction_meta"
+        for r in _load_chat_tail_records(session_id, session_root=session_root)
+    )
 
 
 def warn_if_workspace_escaped(
@@ -566,16 +569,26 @@ def warn_if_workspace_escaped(
     *,
     session_root: Path | None = None,
 ) -> list[str]:
-    """Emit non-blocking [WARN-WORKSPACE-ESCAPE] stderr warning if session accessed outside paths."""
-    hits = detect_workspace_escape_paths(session_id, cwd, session_root=session_root)
+    """Emit non-blocking [WARN-WORKSPACE-ESCAPE] and [WARN-SESSION-COMPACTED] diagnostics."""
+    records = _load_chat_tail_records(session_id, session_root=session_root)
+    if not records:
+        return []
+    sid8 = str(session_id or "")[:8] or "unknown"
+    hits = _extract_escaped_targets(records, (cwd or Path.cwd()).resolve())
     if hits:
-        sid8 = str(session_id or "")[:8] or "unknown"
         msg = (
             f"[WARN-WORKSPACE-ESCAPE] Session {sid8} accessed {len(hits)} "
             f"out-of-workspace/dependency path(s): {', '.join(hits[:3])}"
         )
         _safe_write_stderr(f"{msg}\n")
         append_live_progress_line(msg)
+    if any(r.get("synthetic_reason") == "compaction_meta" for r in records):
+        c_msg = (
+            f"[WARN-SESSION-COMPACTED] Session {sid8} triggered auto-compaction "
+            "(compaction_meta); verify parent context was not truncated."
+        )
+        _safe_write_stderr(f"{c_msg}\n")
+        append_live_progress_line(c_msg)
     return hits
 
 

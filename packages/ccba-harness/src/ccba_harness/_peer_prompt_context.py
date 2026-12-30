@@ -646,6 +646,12 @@ def enrich_prompt_with_workspace_context(
         return raw_prompt, None, None
 
 
+def _is_code_review_system_prompt(opts: Mapping[str, Any]) -> bool:
+    """Return True when resolved options carry the Post-Impl code-review rubric."""
+    sys_prompt = str(opts.get("system_prompt") or "")
+    return "ANY unfixed Class 1-3 defect" in sys_prompt
+
+
 def _render_enriched_pass(
     raw: str,
     prompt_path: Path,
@@ -670,6 +676,7 @@ def _render_enriched_pass(
         profile=opts.get("effective_profile"),
         is_local=is_local,
         inline_context_mode=mode,
+        is_code_review=_is_code_review_system_prompt(opts),
     )
     return enriched, eff_turns, mode, rendered
 
@@ -699,12 +706,16 @@ def render_prompt_with_context_and_budget(
             eff_turns, mode, rendered = eff_turns2, mode2, rendered2
         else:
             eff_turns, mode = orig_turns, None
-            rendered = inject_turn_budget_guidance(
+            fallback = inject_turn_budget_guidance(
                 raw,
                 orig_turns,
                 tools_enabled=True,
                 profile=opts.get("effective_profile"),
                 is_local=is_local,
+                is_code_review=_is_code_review_system_prompt(opts),
+            )
+            rendered = (
+                fallback if len(fallback.encode("utf-8")) <= DEFAULT_LOCAL_PROMPT_MAX_BYTES else raw
             )
     opts["max_turns"] = eff_turns
     opts["inline_context_mode"] = mode

@@ -8,7 +8,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -227,7 +227,7 @@ def _collect_prior_verdict_sessions(
 ) -> tuple[dict[str, Any], list[tuple[float, float, str, Any, str]]]:
     """Scans peer_dir deterministically for prior prompt envelopes and verdicts with valid session_id."""
     prompts_by_req: dict[str, Any] = {}
-    raw_verdicts: list[tuple[float, str, Any, str]] = []
+    raw_verdicts: list[tuple[float, str, int, Any, str]] = []
     if not peer_dir.is_dir():
         return prompts_by_req, []
     for entry in sorted(os.scandir(peer_dir), key=lambda e: e.name):
@@ -248,9 +248,10 @@ def _collect_prior_verdict_sessions(
             v = parse_verdict_from_md(text)
             sids = extract_verdict_indexable_sids(v) if v else []
             if v and v.request_id != cur_req_id and sids:
-                raw_verdicts.append((mtime, entry.name, v, sids[0]))
-    verdicts: list[tuple[float, float, str, Any, str]] = []
-    for mt, v_name, v, sid in raw_verdicts:
+                for sid_idx, sid in enumerate(sids):
+                    raw_verdicts.append((mtime, entry.name, sid_idx, v, sid))
+    ranked: list[tuple[float, float, str, int, Any, str]] = []
+    for mt, v_name, sid_idx, v, sid in raw_verdicts:
         p_env = prompts_by_req.get(v.request_id)
         if not hasattr(v.telemetry, "session_id") and (
             p_env is None
@@ -261,8 +262,9 @@ def _collect_prior_verdict_sessions(
         v_iso = _parse_iso_ts(v.timestamp or (p_env.timestamp if p_env else None))
         delta_sec = (p_iso - v_iso) if (p_iso is not None and v_iso is not None) else (p_mtime - mt)
         if -60.0 <= delta_sec <= _MAX_RESUME_AGE_SECONDS:
-            verdicts.append((delta_sec, mt, v_name, v, sid))
-    verdicts.sort(key=lambda item: (round(item[0], 4), -round(item[1], 4), item[2]))
+            ranked.append((delta_sec, mt, v_name, sid_idx, v, sid))
+    ranked.sort(key=lambda item: (round(item[0], 4), -round(item[1], 4), item[2], item[3]))
+    verdicts = [(d, mt, vn, v, sid) for d, mt, vn, _, v, sid in ranked]
     return prompts_by_req, verdicts
 
 
@@ -707,3 +709,70 @@ def collect_superseded_prompt_names(registry: dict[str, dict[str, Any]]) -> set[
                 superseded.add(name)
                 break
     return superseded
+
+
+def _safe_usage_int(val: Any) -> int:
+    """Coerce a non-boolean numeric usage field into a non-negative integer."""
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _resolve_turn_model_id(
+    last_turn: Mapping[str, Any] | None, sess: Mapping[str, Any] | None
+) -> str:
+    """Identify the dominant model ID executed on the latest turn of usage.json."""
+    if isinstance(last_turn, Mapping):
+        if pm := str(last_turn.get("primaryModelId") or "").strip():
+            return pm
+        mu = last_turn.get("modelUsage")
+        if isinstance(mu, Mapping) and mu:
+            ranked = sorted(
+                ((str(k).strip(), v) for k, v in mu.items() if str(k).strip()),
+                key=lambda item: (
+                    -_safe_usage_int(
+                        item[1].get("inputTokens") if isinstance(item[1], Mapping) else 0
+                    ),
+                    item[0],
+                ),
+            )
+            if ranked:
+                return ranked[0][0]
+    if isinstance(sess, Mapping):
+        return str(sess.get("primaryModelId") or "").strip()
+    return ""
+
+
+def compute_usage_context_tokens(
+    data: Mapping[str, Any], *, for_local_cross_model: bool = False
+) -> int | None:
+    """Estimate latest-turn context tokens, optionally stripping cross-model reasoning tokens."""
+    turns = data.get("turns")
+    last_turn = (
+        turns[-1] if isinstance(turns, list) and turns and isinstance(turns[-1], Mapping) else None
+    )
+    sess = data.get("session") if isinstance(data.get("session"), Mapping) else None
+    src = last_turn if last_turn is not None else sess
+    if src is None:
+        return None
+    inp = _safe_usage_int(src.get("inputTokens"))
+    outp = _safe_usage_int(src.get("outputTokens"))
+    if inp <= 0 and outp <= 0:
+        return None
+    calls = max(1, _safe_usage_int(src.get("modelCalls")))
+    avg_inp = inp // calls
+    raw_est = avg_inp + outp
+    if not for_local_cross_model:
+        return raw_est
+    turn_rsn = min(outp, _safe_usage_int(src.get("reasoningTokens")))
+    turn_plain_est = avg_inp + (outp - turn_rsn)
+    turn_model = _resolve_turn_model_id(last_turn, sess).lower()
+    if turn_model.startswith("grok"):
+        sess_rsn = _safe_usage_int(sess.get("reasoningTokens")) if sess is not None else 0
+        strip_rsn = sess_rsn if sess_rsn > 0 else turn_rsn
+        adjusted = raw_est - strip_rsn
+        return adjusted if adjusted > 0 else turn_plain_est
+    return turn_plain_est

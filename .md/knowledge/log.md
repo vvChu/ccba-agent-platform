@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q3`) & Pre-Impl `APPROVE_PLAN` — Khôi Phục `local-coder` Cross-Model Resume, `[SIGNOFF RUBRIC LOCK]`, Lineage `co-review` & `--no-memory` (`fix/peer-cross-model-signoff-hardening`, `AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-30_peer_cross_model_signoff_hardening_grilling_resolution.md](decisions/2026-12-30_peer_cross_model_signoff_hardening_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q3` và Pre-Impl `audit_plan` (`copilot-gpt-4-1 [FALLBACK]`, `a60c6728`, **`APPROVE_PLAN`**, Risk `2`, `0` blocking / `4` advisory đã đối soát `file:line` theo `§20.3`; `ADR-0061` receipt `68cc9aa7` → `peer_dispatch.v1`): (`Q1`) trừ `reasoningTokens` theo model lượt cuối (`for_local_cross_model=True`) và nâng `DEFAULT_LOCAL_RESUME_MAX_TOKENS 56K → 64K` khôi phục `local-coder` trên `signoff_diff`; (`Q2`) chèn `[SIGNOFF RUBRIC LOCK]` theo pha vào user-turn `[SIGNOFF BUDGET]` (kèm trần cứng `<= 40,960 B` cho local) vá bug `grok 1.0.122` mất `--system-prompt-override` trên cross-provider `--fork-session` + cảnh báo `[WARN-SESSION-COMPACTED]`; (`Q3`) lập chỉ mục đủ mọi `profile_breakdown[*].session_id` trong `_collect_prior_verdict_sessions` và truyền `--no-memory` trong `build_grok_cmd` (`peer.py` giữ `648/650` LOC). Dừng chờ `proceed`.
+
 ## [2026-12-29] [synthesize] | Phát Hành Phân Tầng SHA-256 Bulk-Dirty, Auto-Diff `arch_audit` Post-Impl & Regex Họ Tag `peer-mcp` (`PR #1201 @ 1e2fee9a`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-release-feature`)
 - **Affected Files**: [reports/walkthrough.md](reports/walkthrough.md), [decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md](decisions/2026-12-29_peer_bulk_sha_and_arch_diff_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

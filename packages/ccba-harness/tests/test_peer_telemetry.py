@@ -1600,3 +1600,61 @@ def test_failover_overhead_telemetry_render_merge_and_propagation(tmp_path: Path
     )
     assert seen_overheads[0] == 0.0
     assert seen_overheads[1] >= 0.02
+
+
+def test_collect_prior_verdict_sessions_indexes_all_co_review_workers(tmp_path: Path) -> None:
+    """Verify _build_prior_session_index indexes both code_review and arch_audit worker SIDs."""
+    from ccba_harness._peer_models import PeerPromptEnvelope, render_prompt_header
+    from ccba_harness._peer_watchdog import _build_prior_session_index
+
+    pe_dir = tmp_path / "peer_exchange"
+    pe_dir.mkdir()
+    p_co = PeerPromptEnvelope(
+        request_id="req-co-wave23-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="code_review",
+        subject="Wave 23 co-review",
+        timestamp="2026-12-29T22:18:00+07:00",
+        output_path="grok_consensus_wave23.md",
+    )
+    (pe_dir / "prompt_grok_review_wave23.md").write_text(
+        render_prompt_header(p_co) + "\nBody\n", encoding="utf-8"
+    )
+    (pe_dir / "grok_consensus_wave23.md").write_text(
+        "---\n"
+        "request_id: req-co-wave23-001\n"
+        "verdict: REJECT\n"
+        "risk_score: 4\n"
+        "timestamp: '2026-12-29T22:28:00+07:00'\n"
+        "conditions: []\n"
+        "telemetry:\n"
+        "  total_tokens: 100\n"
+        "  profile_breakdown:\n"
+        "    code_review:\n"
+        "      model: grok-4.7-build\n"
+        "      session_id: 29b60a90-0022-463d-af6b-d3d67e1bde60\n"
+        "    arch_audit:\n"
+        "      model: grok-4.7-build\n"
+        "      session_id: 4cf20135-9b6c-48be-b909-a9d3a89bc71f\n"
+        "---\nConsensus\n",
+        encoding="utf-8",
+    )
+    p_arch_so = pe_dir / "prompt_grok_review_wave23_arch_signoff.md"
+    env_so = PeerPromptEnvelope(
+        request_id="req-co-wave23-arch-002",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        profile="signoff_diff",
+        resume_session_id="4cf20135-9b6c-48be-b909-a9d3a89bc71f",
+        subject="Wave 23 arch signoff",
+        timestamp="2026-12-29T22:32:00+07:00",
+        output_path="grok_review_wave23_arch_signoff.md",
+    )
+    p_arch_so.write_text(render_prompt_header(env_so) + "\nSignoff\n", encoding="utf-8")
+
+    by_sid = _build_prior_session_index(env_so, p_arch_so)
+    assert "29b60a90-0022-463d-af6b-d3d67e1bde60" in by_sid
+    assert "4cf20135-9b6c-48be-b909-a9d3a89bc71f" in by_sid
