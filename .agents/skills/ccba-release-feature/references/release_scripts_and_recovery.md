@@ -118,12 +118,17 @@ gh api "repos/<owner>/<repo>/commits/<head_sha>/status" \
 ### 5.4. Merge PR qua REST (`RULE-2.21` compliant)
 
 - Áp dụng thống nhất `-f merge_method=squash` (kể cả khi PR chạm `verify-ccba-*/SKILL.md` vì `sync_commit` đã neo tổ tiên `origin/<default_branch>` và khóa nội dung bằng `covered_sha256` LF).
+- **Bảo toàn trailer `Escaped-From-PR` khi squash-merge:** Nếu PR thuộc nhóm `fix:`/`revert:` có khai báo `Escaped-From-PR: #<id>` (`!= none`) trong PR body, bắt buộc truyền thêm `-f commit_message` chứa `Escaped-From-PR: #<id>` và `Prior-Reviewed-By: <reviewer>` (hoặc `--body` khi dùng `gh pr merge --squash` trên nhánh nhiều commit) để `audit_peer_effectiveness.py` đọc trực tiếp được từ `git log`.
 - Sau merge/pull hậu kiểm `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD` mã `0`.
 
 ```bash
 gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
   -f merge_method=squash \
   -f sha="<head_sha>"
+# Khi PR fix:/revert: có Escaped-From-PR: #<id> (!= none) trong PR body:
+# gh api "repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge" -X PUT \
+#   -f merge_method=squash -f sha="<head_sha>" \
+#   -f commit_message=$'Escaped-From-PR: #<id>\nPrior-Reviewed-By: <reviewer>'
 # Chỉ xóa nhánh remote nếu repo chưa bật delete_branch_on_merge=true:
 # gh api "repos/<owner>/<repo>" --jq '.delete_branch_on_merge'
 ```

@@ -23,6 +23,7 @@ _PRIOR_BY_RE = re.compile(
     re.IGNORECASE,
 )
 _FIX_SUBJECT_RE = re.compile(r"^(?:fix(?:\([^)]+\))?:|revert\b)", re.IGNORECASE)
+_PR_NUM_RE = re.compile(r"\(#(\d+)\)\s*$")
 _TRIAGE_TOKENS = ("[ADOPT_AS_IS]", "[ADOPT_ADAPTED]", "[REBUT_WITH_EVIDENCE]")
 _HIGH_CHURN_PREFIXES = (".github/", "docs/rules/", ".md/")
 _HIGH_CHURN_EXACT = ("AGENTS.md", "uv.lock")
@@ -470,6 +471,100 @@ def _parse_git_commits(repo_root: Path) -> list[dict[str, Any]]:
     return commits
 
 
+def _fetch_merged_pr_bodies(repo_root: Path, limit: int = 300) -> dict[int, str]:
+    """Fetch recent merged PR bodies via a single batch gh CLI call with graceful fallback."""
+    try:
+        proc = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "merged",
+                "--limit",
+                str(limit),
+                "--json",
+                "number,body",
+            ],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"[WARN] gh pr list unavailable ({exc}); falling back to git log only.\n")
+        return {}
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip().splitlines()
+        msg = err[0] if err else f"exit={proc.returncode}"
+        sys.stderr.write(f"[WARN] gh pr list failed ({msg}); falling back to git log only.\n")
+        return {}
+    try:
+        items = json.loads(proc.stdout or "[]")
+    except json.JSONDecodeError as exc:
+        sys.stderr.write(f"[WARN] Invalid gh pr list JSON ({exc}); falling back to git log only.\n")
+        return {}
+    result: dict[int, str] = {}
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get("number"), int):
+                result[item["number"]] = str(item.get("body") or "")
+    return result
+
+
+def _enrich_fix_commits_with_pr_bodies(
+    repo_root: Path,
+    commits: Sequence[dict[str, Any]],
+    *,
+    baseline_utc: datetime.datetime | None = None,
+    fetch_pr_bodies: bool = False,
+    pr_bodies_by_number: dict[int, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Append merged PR body text to fix/revert commits missing git Escaped-From-PR trailers."""
+    if not fetch_pr_bodies and pr_bodies_by_number is None:
+        return list(commits)
+    candidate_prs: set[int] = set()
+    for c in commits:
+        if baseline_utc is not None and c["ts"] < baseline_utc:
+            continue
+        text = f"{c['subject']}\n{c['body']}"
+        if _ESCAPED_PR_RE.search(text) or not _FIX_SUBJECT_RE.match(c["subject"]):
+            continue
+        pr_m = _PR_NUM_RE.search(c["subject"])
+        if pr_m:
+            candidate_prs.add(int(pr_m.group(1)))
+    if not candidate_prs:
+        return list(commits)
+    pr_map = (
+        pr_bodies_by_number
+        if pr_bodies_by_number is not None
+        else _fetch_merged_pr_bodies(repo_root)
+    )
+    if not pr_map:
+        return list(commits)
+    enriched: list[dict[str, Any]] = []
+    for c in commits:
+        if baseline_utc is not None and c["ts"] < baseline_utc:
+            enriched.append(c)
+            continue
+        pr_m = _PR_NUM_RE.search(c["subject"])
+        if (
+            pr_m
+            and _FIX_SUBJECT_RE.match(c["subject"])
+            and not _ESCAPED_PR_RE.search(f"{c['subject']}\n{c['body']}")
+            and int(pr_m.group(1)) in pr_map
+        ):
+            copy_c = dict(c)
+            copy_c["body"] = f"{c['body']}\n{pr_map[int(pr_m.group(1))]}".strip()
+            enriched.append(copy_c)
+        else:
+            enriched.append(c)
+    return enriched
+
+
 def _analyze_escaped_defects(
     commits: list[dict[str, Any]],
     cutoff_utc: datetime.datetime,
@@ -563,6 +658,8 @@ def evaluate_peer_effectiveness(
     window_days: int = 14,
     sessions_dir: Path | None = None,
     use_git: bool = True,
+    fetch_pr_bodies: bool = False,
+    pr_bodies_by_number: dict[int, str] | None = None,
 ) -> dict[str, Any]:
     """Evaluate Pre-v2.6 vs Post-v2.6 peer collaboration KPIs and escaped defects."""
     cutoff_utc = parse_utc_timestamp(cutoff)
@@ -576,7 +673,18 @@ def evaluate_peer_effectiveness(
     pre_recs, post_recs, undated_excluded, pre_baseline_excluded = _partition_verdicts_by_window(
         verdicts, cutoff_utc, baseline_utc
     )
-    commits = _parse_git_commits(roots[0]) if use_git and roots else []
+    raw_commits = _parse_git_commits(roots[0]) if use_git and roots else []
+    commits = (
+        _enrich_fix_commits_with_pr_bodies(
+            roots[0],
+            raw_commits,
+            baseline_utc=baseline_utc,
+            fetch_pr_bodies=fetch_pr_bodies,
+            pr_bodies_by_number=pr_bodies_by_number,
+        )
+        if use_git and roots
+        else []
+    )
     escaped = (
         _analyze_escaped_defects(commits, cutoff_utc, window_days)
         if use_git
@@ -644,6 +752,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sessions-dir", type=Path, default=Path.home() / ".grok" / "sessions")
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     parser.add_argument("--no-git", action="store_true")
+    parser.add_argument(
+        "--fetch-pr-bodies",
+        action="store_true",
+        help="Opt-in batch gh pr list lookup to recover Escaped-From-PR from squash-merged PR bodies.",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     report = evaluate_peer_effectiveness(
         args.roots,
@@ -652,6 +765,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         window_days=args.git_window_days,
         sessions_dir=args.sessions_dir,
         use_git=not args.no_git,
+        fetch_pr_bodies=args.fetch_pr_bodies,
     )
     print(
         json.dumps(report, indent=2, ensure_ascii=False)
