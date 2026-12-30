@@ -538,3 +538,45 @@ def test_outside_check_parallel_co_review_sigterm_kills_all_children_no_failover
         if parent.poll() is None:
             parent.kill()
             parent.wait(timeout=1.0)
+
+
+def test_detect_and_warn_session_compaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify [WARN-SESSION-COMPACTED] fires once when chat_history contains compaction_meta."""
+    from ccba_harness._peer_progress import (
+        detect_session_compaction,
+        is_progress_line,
+        warn_if_workspace_escaped,
+    )
+
+    sess_root = tmp_path / "sessions"
+    sid = "ec9be9ea-0655-4afb-8ea1-e2a3e33b3c5e"
+    sdir = sess_root / "repo" / sid
+    sdir.mkdir(parents=True)
+    (sdir / "chat_history.jsonl").write_text(
+        json.dumps({"type": "system", "content": "sys"})
+        + "\n"
+        + json.dumps({"type": "user", "synthetic_reason": "compaction_meta", "content": "summary"})
+        + "\n",
+        encoding="utf-8",
+    )
+    log_path = tmp_path / "live_progress.log"
+    monkeypatch.setenv("CCBA_PEER_PROGRESS_LOG", str(log_path))
+    monkeypatch.delenv("CCBA_PEER_MCP_MANAGED", raising=False)
+
+    assert detect_session_compaction(sid, session_root=sess_root) is True
+    assert warn_if_workspace_escaped(sid, tmp_path, session_root=sess_root) == []
+    err = capsys.readouterr().err
+    assert "[WARN-SESSION-COMPACTED]" in err
+    assert is_progress_line(err.strip().splitlines()[-1]) is True
+    assert "[WARN-SESSION-COMPACTED]" in log_path.read_text(encoding="utf-8")
+
+    # Clean session without compaction_meta stays silent
+    sid_ok = "11111111-2222-3333-4444-555555555555"
+    ok_dir = sess_root / "repo" / sid_ok
+    ok_dir.mkdir(parents=True)
+    (ok_dir / "chat_history.jsonl").write_text(
+        json.dumps({"type": "user", "content": "hello"}) + "\n", encoding="utf-8"
+    )
+    assert detect_session_compaction(sid_ok, session_root=sess_root) is False

@@ -479,7 +479,16 @@ def test_turn_budget_prompt_and_guidance_scaling() -> None:
 
     signoff = inject_turn_budget_guidance("Body", 4, tools_enabled=True, profile="signoff_diff")
     assert "[SIGNOFF BUDGET]" in signoff
+    assert "[SIGNOFF RUBRIC LOCK]" in signoff
+    assert "Blocking Rule (Plan Audit):" in signoff
     assert "<= 2 tool-using turns, <= 6 total tool calls" in signoff
+
+    signoff_code = inject_turn_budget_guidance(
+        "Body", 4, tools_enabled=True, profile="signoff_diff", is_code_review=True
+    )
+    assert "[SIGNOFF RUBRIC LOCK]" in signoff_code
+    assert "Blocking Rule (Code Review):" in signoff_code
+    assert "ANY unfixed Class 1-3 defect" in signoff_code
 
     deep = inject_turn_budget_guidance("Body", 25, tools_enabled=True)
     assert "<= 23 tool-using turns and <= 92 total tool calls" in deep

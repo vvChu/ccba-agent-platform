@@ -489,26 +489,19 @@ def resolve_parent_session_model(
 
 
 def estimate_parent_session_context_tokens(
-    session_id: str | None, session_root: Path | None = None, cwd: Path | None = None
+    session_id: str | None,
+    session_root: Path | None = None,
+    cwd: Path | None = None,
+    *,
+    for_local_cross_model: bool = False,
 ) -> int | None:
     """Estimate latest-turn context tokens from parent session usage.json (fail-open None)."""
     data = _load_session_usage_data(session_id, session_root=session_root, cwd=cwd)
     if data is None:
         return None
-    turns = data.get("turns")
-    src = (
-        turns[-1]
-        if isinstance(turns, list) and turns and isinstance(turns[-1], dict)
-        else (data.get("session") if isinstance(data.get("session"), dict) else None)
-    )
-    if src is None:
-        return None
-    inp = _safe_int(src.get("inputTokens"))
-    outp = _safe_int(src.get("outputTokens"))
-    if inp <= 0 and outp <= 0:
-        return None
-    calls = max(1, _safe_int(src.get("modelCalls")))
-    return (inp // calls) + outp
+    from ._peer_session_discovery import compute_usage_context_tokens  # noqa: PLC0415
+
+    return compute_usage_context_tokens(data, for_local_cross_model=for_local_cross_model)
 
 
 def apply_session_sticky_affinity(

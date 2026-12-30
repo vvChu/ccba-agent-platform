@@ -24,7 +24,7 @@ DEFAULT_REFUSAL_COOLDOWN_SECONDS = 1800.0
 DEFAULT_FORK_BLOAT_WARN_TOKENS = 100_000
 DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS = 60.0
 DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
-DEFAULT_LOCAL_RESUME_MAX_TOKENS = 56_000
+DEFAULT_LOCAL_RESUME_MAX_TOKENS = 64_000
 DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES = 160_000  # Tunable byte-budget heuristic for local GPU cap
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
     "qwen-local local- rag-core rag-light qwen-3. qwen3. tier-local".split()
@@ -439,7 +439,10 @@ def _exceeds_local_safety_limits(
             from ._peer_failover import estimate_parent_session_context_tokens  # noqa: PLC0415
 
             est = estimate_parent_session_context_tokens(
-                resume_session_id, session_root=session_root, cwd=cwd
+                resume_session_id,
+                session_root=session_root,
+                cwd=cwd,
+                for_local_cross_model=True,
             )
             over_resume = est is not None and est > max_resume_tokens
     max_target_bytes = int(

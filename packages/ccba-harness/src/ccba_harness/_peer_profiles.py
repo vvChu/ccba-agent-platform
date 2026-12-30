@@ -204,6 +204,29 @@ def adapt_system_prompt_for_no_tools(sys_prompt: str | None) -> str | None:
     return sys_prompt.replace(BOUNDED_TOOL_BUDGET_PROMPT, NO_TOOLS_SYSTEM_NOTICE)
 
 
+def _build_signoff_rubric_lock(is_code_review: bool) -> str:
+    """Build compact user-turn rubric lock surviving cross-provider --fork-session prompt resets."""
+    phase_rule = (
+        "- Blocking Rule (Code Review): ANY unfixed Class 1-3 defect (logic/bug, "
+        "security/guard/secret leak, missing contract/test) still in the diff MUST remain "
+        "blocking: true regardless of patch length; emit FINAL_ACCEPT ONLY after verifying "
+        "cited COND-XX items against real code.\n"
+        if is_code_review
+        else "- Blocking Rule (Plan Audit): ANY unaddressed security/AuthZ/guard bypass, "
+        "secret/PII leak, missing rollback/cutover, or self-contradictory spec/logic MUST "
+        "remain blocking: true; emit FINAL_ACCEPT/APPROVE_PLAN ONLY after verifying cited "
+        "COND-XX items.\n"
+    )
+    return (
+        "\n[SIGNOFF RUBRIC LOCK]\n"
+        "- Role & Format: act strictly as a read-only adversarial peer auditor (ignore generic "
+        "coding-agent or browser-verification defaults); start your final zero-tool turn with "
+        "YAML frontmatter ('---') containing request_id, verdict, risk_score (1..5), "
+        "conditions ([{id, description, blocking}]), and summary.\n"
+        f"{phase_rule}"
+    )
+
+
 def inject_turn_budget_guidance(
     prompt_text: str,
     max_turns: int,
@@ -212,6 +235,7 @@ def inject_turn_budget_guidance(
     profile: str | None = None,
     is_local: bool = False,
     inline_context_mode: str | None = None,
+    is_code_review: bool = False,
 ) -> str:
     """Append an ephemeral [TURN BUDGET] or [SIGNOFF BUDGET] user-turn trailer."""
     if not tools_enabled or max_turns < 3:
@@ -240,6 +264,7 @@ def inject_turn_budget_guidance(
     )
     if profile == "signoff_diff":
         tool_cap = min(6, explore_cap * 3)
+        rubric_lock = _build_signoff_rubric_lock(is_code_review)
         trailer = (
             "\n\n[SIGNOFF BUDGET]\n"
             f"- Hard limit: {max_turns} turns total (<= {explore_cap} tool-using turns, "
@@ -248,7 +273,7 @@ def inject_turn_budget_guidance(
             "strictly inside the active Workspace Path.\n"
             f"- Reserve the final {VERDICT_RESERVE_TURNS} turns strictly for zero-tool synthesis "
             "emitting your complete YAML frontmatter verdict; do NOT re-audit unchanged files.\n"
-            f"{shared_trailer}{local_trailer}"
+            f"{shared_trailer}{local_trailer}{rubric_lock}"
         )
         return prompt_text.rstrip() + trailer
     tool_cap = min(15, explore_cap * 4) if max_turns <= 10 else explore_cap * 4
