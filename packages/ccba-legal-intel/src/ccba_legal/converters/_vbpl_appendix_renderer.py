@@ -82,8 +82,8 @@ def _format_detached_footnotes(footnotes: list[str]) -> str:
 
 def _extract_table_grid_for_gfm(
     tbl_el: etree._Element,
-) -> tuple[list[list[str]], list[bool], list[str]]:
-    """Build 2D cell matrix with `vMerge` forward-fill, category-row flags, and detached footnotes."""
+) -> tuple[list[list[str]], list[list[tuple[int, int]]], list[str]]:
+    """Build 2D cell matrix with `vMerge` forward-fill, per-row `gridSpan` metadata, and footnotes."""
     rows_xml = tbl_el.xpath("./w:tr")
     grid_cols = tbl_el.xpath("./w:tblGrid/w:gridCol")
     max_tr_cols = max((len(tr.xpath("./w:tc")) for tr in rows_xml), default=0)
@@ -92,7 +92,7 @@ def _extract_table_grid_for_gfm(
         return [], [], []
 
     grid: list[list[str]] = []
-    is_cat_row: list[bool] = []
+    row_spans_list: list[list[tuple[int, int]]] = []
     detached_footnotes: list[str] = []
     v_merge_vals: dict[int, str] = {}
 
@@ -100,6 +100,7 @@ def _extract_table_grid_for_gfm(
         raw_tcs = tr.xpath("./w:tc")
         row_cells: list[str] = []
         spans: list[int] = []
+        row_span_bounds: list[tuple[int, int]] = []
         c_idx = 0
         for tc in raw_tcs:
             span_nodes = tc.xpath("./w:tcPr/w:gridSpan/@w:val")
@@ -118,6 +119,8 @@ def _extract_table_grid_for_gfm(
 
             row_cells.append(cell_txt)
             spans.append(g_span)
+            if g_span >= 2:
+                row_span_bounds.append((c_idx, g_span))
             for _ in range(1, g_span):
                 row_cells.append(cell_txt)
             c_idx += g_span
@@ -149,17 +152,17 @@ def _extract_table_grid_for_gfm(
                 [f"**{row_cells[0].strip()}**", f"**{row_cells[1].strip()}**"]
                 + [""] * (num_cols - 2)
             )
-            is_cat_row.append(True)
+            row_spans_list.append([])
         else:
             grid.append(row_cells)
-            is_cat_row.append(False)
+            row_spans_list.append(row_span_bounds)
 
-    return grid, is_cat_row, detached_footnotes
+    return grid, row_spans_list, detached_footnotes
 
 
 def _render_table_to_gfm(tbl_el: etree._Element) -> str:
     """Render a 2D OpenXML data/declaration table to a clean GFM pipe table + detached footnotes."""
-    grid, _is_cat, footnotes = _extract_table_grid_for_gfm(tbl_el)
+    grid, row_spans_list, footnotes = _extract_table_grid_for_gfm(tbl_el)
     if not grid:
         return ""
     norm_grid, headers = resolve_hierarchical_headers(grid)
@@ -167,12 +170,22 @@ def _render_table_to_gfm(tbl_el: etree._Element) -> str:
         return ""
 
     num_cols = len(headers)
+    # Exact consumed header tier count so body rows align 1:1 with `row_spans_list` (R2-2-GFMS-DUP-SCOPE)
+    hdr_cnt = max(0, len(grid) - (len(norm_grid) - 1))
     md_lines = [
         "| " + " | ".join(_escape_gfm_cell(h) for h in headers) + " |",
         "| " + " | ".join("---" for _ in range(num_cols)) + " |",
     ]
-    for row in norm_grid[1:]:
-        padded = row + [""] * (num_cols - len(row))
+    for b_i, row in enumerate(norm_grid[1:]):
+        padded = list(row) + [""] * (num_cols - len(row))
+        src_r_idx = hdr_cnt + b_i
+        if src_r_idx < len(row_spans_list):
+            for c_start, g_span in row_spans_list[src_r_idx]:
+                if c_start < num_cols:
+                    anchor_val = padded[c_start].strip()
+                    for k in range(1, g_span):
+                        if c_start + k < num_cols and padded[c_start + k].strip() == anchor_val:
+                            padded[c_start + k] = ""
         md_lines.append("| " + " | ".join(_escape_gfm_cell(c) for c in padded[:num_cols]) + " |")
 
     result = "\n".join(md_lines)

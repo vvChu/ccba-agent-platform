@@ -105,6 +105,7 @@ def _extract_clean_tc_text(tc: Any, *, media_overrides: dict[str, str] | None = 
     qn_tc = f"{{{W_NS}}}tc"
     qn_p = f"{{{W_NS}}}p"
     qn_t = f"{{{W_NS}}}t"
+    qn_sym = f"{{{W_NS}}}sym"
     qn_br = f"{{{W_NS}}}br"
     qn_tab = f"{{{W_NS}}}tab"
     qn_type = f"{{{W_NS}}}type"
@@ -140,6 +141,12 @@ def _extract_clean_tc_text(tc: Any, *, media_overrides: dict[str, str] | None = 
                 continue
             if node.tag == qn_t and node.text:
                 chunks.append(node.text.replace("\xa0", " "))
+            elif node.tag == qn_sym:
+                from ccba_legal.converters._openxml_sym_decoder import decode_sym_char
+
+                chunks.append(
+                    decode_sym_char(node.get(f"{{{W_NS}}}font"), node.get(f"{{{W_NS}}}char")) or ""
+                )
             elif node.tag == qn_tab:
                 chunks.append(" ")
             elif node.tag == qn_br and node.get(qn_type) not in ("page", "column"):
@@ -300,36 +307,61 @@ def _is_glossary_table(
     return False
 
 
+_FORM_OR_STRUCT_STOP_RE = re.compile(
+    r"^(?:Mẫu\s+số|MẪU\s+SỐ|Biểu\s+số|Chương|Mục|Phần|Phụ\s+lục|Điều)\s+",
+    re.IGNORECASE,
+)
+_NUMBERED_NOTE_RE = re.compile(
+    r"^(?:\(\d+\)|\d+\)|\(\*+\)|\[\d+\]|[a-zđ]\)|\([ivx]+\))\s*\S", re.IGNORECASE
+)
+
+
 def _harvest_table_footnotes(blocks: list[tuple[str, Any]], block_idx: int) -> list[str]:
-    """Harvest footnote and symbol-legend lines immediately following the table block."""
+    """Harvest footnote, numbered `(1)..(N)` note blocks, and symbol-legend lines below a table."""
     footnotes: list[str] = []
     in_legend = False
+    in_numbered_notes = False
     next_idx = block_idx + 1
     while next_idx < len(blocks):
         next_type, next_obj = blocks[next_idx]
         if next_type == "tbl":
             break
-        p_text = " ".join(next_obj.text.replace("\xa0", " ").split()).strip()
+        from ccba_legal.converters._openxml_sym_decoder import extract_paragraph_text_with_sym
+
+        p_text = extract_paragraph_text_with_sym(next_obj)
         if not p_text:
             next_idx += 1
             continue
         low = p_text.lower()
-        if _SECTION_HEADING_RE.match(p_text) or _CAPTION_HEAD_RE.match(p_text):
+        if (
+            _SECTION_HEADING_RE.match(p_text)
+            or _CAPTION_HEAD_RE.match(p_text)
+            or _FORM_OR_STRUCT_STOP_RE.match(p_text)
+        ):
             break
         if re.match(r"^[0-9A-ZĐ]+(?:\.[0-9]+)+\s+\S", p_text):
             break
         if low.startswith(("các ký hiệu trong bảng", "ký hiệu trong bảng")):
             footnotes.append(p_text)
             in_legend = True
+            in_numbered_notes = False
             next_idx += 1
             continue
         if low.startswith(("chú thích", "ghi chú", "chú dẫn")):
             footnotes.append(p_text)
             in_legend = False
+            in_numbered_notes = len(p_text) <= 28 and p_text.rstrip().endswith(":")
             next_idx += 1
             continue
-        if footnotes and p_text.startswith(("-", "+", "*")):
+        if footnotes and (p_text.startswith(("-", "+", "*")) or _NUMBERED_NOTE_RE.match(p_text)):
+            if _NUMBERED_NOTE_RE.match(p_text):
+                in_numbered_notes = True
             footnotes.append(p_text)
+            next_idx += 1
+            continue
+        if in_numbered_notes and footnotes and len(footnotes) < 40:
+            # Prose continuation paragraph inside active numbered footnote `(k)`
+            footnotes[-1] = f"{footnotes[-1]} {p_text}".strip()
             next_idx += 1
             continue
         if in_legend and footnotes:

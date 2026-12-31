@@ -31,10 +31,9 @@ from ccba_legal.converters._table_grid_topology_v25 import (
 )
 from ccba_legal.converters._table_schema_v25 import build_table_rows_dicts
 from ccba_legal.converters._vbpl_openxml_helpers import (
-    ensure_rid_cell_diagram as _ensure_rid_diagram,
-)
-from ccba_legal.converters._vbpl_openxml_helpers import (
-    parse_docx_table_headers_and_cells as _parse_docx_table_headers_and_cells,
+    ensure_rid_cell_diagram,
+    parse_docx_table_headers_and_cells,
+    row_has_majority_diagram_siblings,
 )
 from ccba_legal.converters._vbpl_openxml_helpers import (
     save_table_media_bytes_as_png as _save_media_bytes_as_png,  # noqa: F401
@@ -145,7 +144,7 @@ def extract_docx_table_cell_diagrams(
             elif ch.tag == f"{{{_W_NS}}}tbl":
                 tbl_idx += 1
                 t_slug = _table_slug_from_caption(prev_p, tbl_idx)
-                hdr_rows, col_headers, raw_grid = _parse_docx_table_headers_and_cells(ch)
+                hdr_rows, col_headers, raw_grid = parse_docx_table_headers_and_cells(ch)
                 has_exp_diag = any(_DIAGRAM_HEADER_RE.search(h) for h in col_headers.values())
                 for ri, row_items in enumerate(raw_grid):
                     row_hdr0 = _xml_plain_text(row_items[0][0]) if row_items else ""
@@ -217,7 +216,7 @@ def extract_docx_table_cell_diagrams(
                         if not is_d:
                             continue
                         for rid in _xml_rids(tc):
-                            _ensure_rid_diagram(
+                            ensure_rid_cell_diagram(
                                 rid,
                                 t_slug,
                                 rid_to_md,
@@ -456,7 +455,7 @@ def rehydrate_table_cell_media_and_grids(
         )
 
         for part_idx, tbl_el in enumerate(tbl_els):
-            hdr_rows, _col_hdrs, raw_grid = _parse_docx_table_headers_and_cells(tbl_el)
+            hdr_rows, _col_hdrs, raw_grid = parse_docx_table_headers_and_cells(tbl_el)
             if not raw_grid:
                 continue
             tbl_rids = _xml_rids(tbl_el)
@@ -489,7 +488,7 @@ def rehydrate_table_cell_media_and_grids(
                 rid_val: str,
                 _t_slug: str = t_slug_tbl,
             ) -> str:
-                _ensure_rid_diagram(
+                ensure_rid_cell_diagram(
                     rid_val,
                     _t_slug,
                     diag_map,
@@ -619,12 +618,18 @@ def rehydrate_table_cell_media_and_grids(
                         == "CELL_DIAGRAM"
                     ) or (
                         not _FORMULA_COL_RE.search(headers_md[ci])
-                        and any(r in diag_map for r in _xml_rids(tc))
+                        and (
+                            any(r in diag_map for r in _xml_rids(tc))
+                            or (
+                                bool(_xml_rids(tc))
+                                and row_has_majority_diagram_siblings(row_items, diag_map)
+                            )
+                        )
                     )
                     if is_diag:
                         t_slug = (stem or f"t_{t_num}").removeprefix("bang_")
                         for rid in _xml_rids(tc):
-                            _ensure_rid_diagram(
+                            ensure_rid_cell_diagram(
                                 rid,
                                 t_slug,
                                 diag_map,

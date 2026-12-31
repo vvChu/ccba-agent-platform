@@ -198,18 +198,29 @@ def decode_sym_char(font: str | None, char_hex: str | None) -> str:
 def decode_symbol_font_text(raw_t: str) -> str:
     """Decode ASCII/PUA characters inside a `Symbol`-font `<w:t>` run without double-decoding."""
     out_chars: list[str] = []
+    pending_overbar = False
     for ch in raw_t:
         cp = ord(ch)
         if cp > 0xFF and not (0xF020 <= cp <= 0xF0FF):
             out_chars.append(ch)
+            if pending_overbar and ch.isalpha():
+                out_chars.append("\u0304")
+                pending_overbar = False
             continue
         b = cp & 0xFF
         if b == 0x60:
-            out_chars.append("")
+            pending_overbar = True
         elif b in _SYMBOL_BYTE_MAP:
-            out_chars.append(_SYMBOL_BYTE_MAP[b])
+            dec = _SYMBOL_BYTE_MAP[b]
+            out_chars.append(dec)
+            if pending_overbar and dec.isalpha():
+                out_chars.append("\u0304")
+                pending_overbar = False
         else:
             out_chars.append(ch)
+            if pending_overbar and ch.isalpha():
+                out_chars.append("\u0304")
+                pending_overbar = False
     return "".join(out_chars)
 
 
@@ -234,30 +245,47 @@ def decode_openxml_sym_nodes(root: etree._Element) -> int:
     qn_rfonts = f"{{{W_NS}}}rFonts"
     qn_ascii = f"{{{W_NS}}}ascii"
     qn_hansi = f"{{{W_NS}}}hAnsi"
+    pending_overbar_parent: etree._Element | None = None
     for r_el in list(root.iter(qn_r)):
+        parent_el = r_el.getparent()
+        if pending_overbar_parent is not None and parent_el is not pending_overbar_parent:
+            pending_overbar_parent = None
         rpr = r_el.find(qn_rpr)
-        if rpr is None:
-            continue
-        rfonts = rpr.find(qn_rfonts)
-        if rfonts is None:
-            continue
-        f_ascii = (rfonts.get(qn_ascii) or "").strip().lower()
-        f_hansi = (rfonts.get(qn_hansi) or "").strip().lower()
-        if f_ascii != "symbol" and f_hansi != "symbol":
+        rfonts = rpr.find(qn_rfonts) if rpr is not None else None
+        f_ascii = (rfonts.get(qn_ascii) or "").strip().lower() if rfonts is not None else ""
+        f_hansi = (rfonts.get(qn_hansi) or "").strip().lower() if rfonts is not None else ""
+        is_sym = f_ascii == "symbol" or f_hansi == "symbol"
+        if not is_sym:
+            if pending_overbar_parent is not None:
+                for t_el in r_el.findall(QN_W_T):
+                    if t_el.text and t_el.text[0].isalpha():
+                        t_el.text = f"{t_el.text[0]}\u0304{t_el.text[1:]}"
+                        replaced += 1
+                        pending_overbar_parent = None
+                        break
             continue
         for t_el in r_el.findall(QN_W_T):
             raw_t = t_el.text or ""
             if not raw_t:
                 continue
+            ends_with_bar = (ord(raw_t[-1]) & 0xFF) == 0x60 and (
+                ord(raw_t[-1]) <= 0xFF or 0xF020 <= ord(raw_t[-1]) <= 0xF0FF
+            )
             new_t = decode_symbol_font_text(raw_t)
+            if pending_overbar_parent is not None and new_t and new_t[0].isalpha():
+                new_t = f"{new_t[0]}\u0304{new_t[1:]}"
+                pending_overbar_parent = None
+            if ends_with_bar:
+                pending_overbar_parent = parent_el
             if new_t != raw_t:
                 t_el.text = new_t
                 t_el.set(QN_XML_SPACE, "preserve")
                 replaced += 1
-        if f_ascii == "symbol":
-            rfonts.attrib.pop(qn_ascii, None)
-        if f_hansi == "symbol":
-            rfonts.attrib.pop(qn_hansi, None)
+        if rfonts is not None:
+            if f_ascii == "symbol":
+                rfonts.attrib.pop(qn_ascii, None)
+            if f_hansi == "symbol":
+                rfonts.attrib.pop(qn_hansi, None)
 
     # Pass 2: Replace every `<w:sym>` element in-place with a canonical Unicode `<w:t>` node
     for sym_el in list(root.iter(QN_W_SYM)):
@@ -288,8 +316,27 @@ def is_signature_block_table_v25(
     return bool(_SIG_BLOCK_PAT.search(low))
 
 
+def extract_paragraph_text_with_sym(para_obj: object) -> str:
+    """Extract normalized paragraph text decoding any `<w:sym>` nodes when `_element` exists."""
+    el = getattr(para_obj, "_element", None)
+    if el is None:
+        return " ".join(
+            str(getattr(para_obj, "text", "") or "").replace("\xa0", " ").split()
+        ).strip()
+    parts: list[str] = []
+    for n in el.iter():
+        if n.tag == QN_W_T and n.text:
+            parts.append(n.text.replace("\xa0", " "))
+        elif n.tag == QN_W_SYM:
+            dec = decode_sym_char(n.get(QN_W_FONT), n.get(QN_W_CHAR))
+            if dec:
+                parts.append(dec)
+    return " ".join("".join(parts).split()).strip()
+
+
 __all__ = [
     "decode_openxml_sym_nodes",
     "decode_sym_char",
+    "extract_paragraph_text_with_sym",
     "is_signature_block_table_v25",
 ]

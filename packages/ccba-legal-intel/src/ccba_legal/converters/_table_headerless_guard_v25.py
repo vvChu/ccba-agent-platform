@@ -8,6 +8,7 @@ prunes trailing orphan `col_N` columns, and deduplicates repeated footnote lists
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 _STANDARD_HEADER_WORDS_RE = re.compile(
     r"\b(?:stt|tt|nội\s+dung|tên\s+|loại\s+|chỉ\s+tiêu|đơn\s+vị|hệ\s+số|"
@@ -145,27 +146,247 @@ def prune_trailing_orphan_columns_v25(
 
 
 def dedupe_footnote_entries_v25(footnotes: list[str]) -> list[str]:
-    """Deduplicate footnote entries ignoring Markdown bullets and KaTeX `^(a)` wrappers."""
+    """Deduplicate footnote entries ignoring Markdown bullets, stray `**`, and legend/summary duplicates."""
     seen_keys: set[str] = set()
+    legend_idx: dict[str, int] = {}
     out: list[str] = []
+    legend_head_re = re.compile(
+        r"^(?:các\s+)?ký\s+hiệu\s+trong\s+bảng\s+([0-9a-zđ._\-]+)\s*:", re.IGNORECASE
+    )
+
+    def _norm_key(s: str) -> str:
+        k = re.sub(r"^(?:CHÚ\s+THÍCH|GHI\s+CHÚ|CHÚ\s+DẪN)\s*:\s*", "", s, flags=re.IGNORECASE)
+        k = re.sub(r"^(?:&nbsp;|\s|\\|-|\*|•)+", "", k)
+        k = re.sub(r"</?sup>", "", k, flags=re.IGNORECASE)
+        k = re.sub(r"\$\^\{?\(?([a-zđ0-9]+)\)?\}?\$|\^\(([a-zđ0-9]+)\)", r"(\1\2)", k, flags=re.I)
+        k = k.replace("²", "2").replace("³", "3").replace("^{2}", "2").replace("^2", "2")
+        k = re.sub(r"[\s`*_\\${}“”\"']+", " ", k).strip().lower()
+        return k or s.strip().lower()
+
     for raw in footnotes:
         txt = " ".join(str(raw or "").split()).strip()
         if not txt:
             continue
-        # Canonicalize `- ^(a) Không cần xem xét.` == `(a) Không cần xem xét.`
-        key = re.sub(r"^[-*•]\s*", "", txt)
-        key = re.sub(r"\$\^\{?\(?([a-z0-9]+)\)?\}?\$|\^\(([a-z0-9]+)\)", r"(\1\2)", key)
-        key = re.sub(r"[\s`*_]+", " ", key).strip().lower()
-        if key in seen_keys:
+        if txt.count("**") % 2 == 1:
+            txt = re.sub(r":\*\*(?=\s|$)", ":", txt)
+            if txt.count("**") % 2 == 1:
+                txt = txt.replace("**", "")
+            txt = " ".join(txt.split()).strip()
+        key = _norm_key(txt)
+        if not key or key in seen_keys:
             continue
+        m_leg = legend_head_re.match(txt)
+        if m_leg:
+            leg_k = m_leg.group(1).lower()
+            if leg_k in legend_idx:
+                prev_i = legend_idx[leg_k]
+                # Keep the richer / cleaner legend entry (e.g., with LaTeX symbols or extra clauses)
+                if len(txt) > len(out[prev_i]) or ("$" in txt and "$" not in out[prev_i]):
+                    out[prev_i] = txt
+                seen_keys.add(key)
+                continue
+            legend_idx[leg_k] = len(out)
         seen_keys.add(key)
         out.append(txt)
-    return out
+
+    # Collapse concatenated summary wrapper at ANY index (`CHÚ THÍCH: KL... TCK... TX...` followed by individual items)
+    i_sum = 0
+    while i_sum + 2 < len(out):
+        tail = out[i_sum + 1 :]
+        sum_norm = _norm_key(out[i_sum])
+        matched_tail = sum(
+            1 for item in tail if len(_norm_key(item)) >= 12 and _norm_key(item) in sum_norm
+        )
+        if matched_tail >= 2 and matched_tail >= int(len(tail) * 0.6):
+            prefix_m = re.match(r"^(CHÚ\s+THÍCH|GHI\s+CHÚ|CHÚ\s+DẪN)\s*:", out[i_sum], re.I)
+            out.pop(i_sum)
+            if (
+                prefix_m
+                and i_sum < len(out)
+                and not re.match(r"^(CHÚ\s+THÍCH|GHI\s+CHÚ|CHÚ\s+DẪN)\s*:", out[i_sum], re.I)
+            ):
+                out[i_sum] = f"{prefix_m.group(0)} {out[i_sum]}"
+            continue
+        i_sum += 1
+    # Final dedupe pass after summary expansion
+    final_out: list[str] = []
+    final_seen: set[str] = set()
+    for item in out:
+        k = _norm_key(item)
+        if k and k not in final_seen:
+            final_seen.add(k)
+            final_out.append(item)
+    return final_out
+
+
+def fold_near_duplicate_headers_and_subheaders_v25(
+    headers: list[str], data_rows: list[list[str]]
+) -> tuple[list[str], list[list[str]]]:
+    """Fold adjacent identical-header overflow columns (`bang_d_2`) and symbol subheaders (`bang_07`)."""
+    if len(headers) < 2 or not data_rows:
+        return headers, data_rows
+
+    cur_h = list(headers)
+    cur_rows = [list(r) for r in data_rows]
+
+    # 1. Fold adjacent identical-header columns where >= 75% of rows have identical values
+    #    (or one side is empty/duplicate) — eliminates phantom col #6/#7 duplication on `bang_d_2`.
+    ci = 0
+    while ci + 1 < len(cur_h):
+        if cur_h[ci].strip() and cur_h[ci].strip() == cur_h[ci + 1].strip():
+            same_or_empty = 0
+            for r in cur_rows:
+                v1 = r[ci].strip() if ci < len(r) else ""
+                v2 = r[ci + 1].strip() if ci + 1 < len(r) else ""
+                if v1 == v2 or not v1 or not v2:
+                    same_or_empty += 1
+            if same_or_empty >= max(1, int(len(cur_rows) * 0.75)):
+                for r in cur_rows:
+                    if ci + 1 < len(r):
+                        if not r[ci].strip() and r[ci + 1].strip():
+                            r[ci] = r[ci + 1]
+                        r.pop(ci + 1)
+                cur_h.pop(ci + 1)
+                continue
+        ci += 1
+
+    # 2. Promote short Greek/symbol subheader pairs (`α`, `β`) inside row 0 under repeated headers
+    #    (`Giá trị | Giá trị` in `bang_07`) into composite headers `Giá trị — α | Giá trị — β`.
+    if len(cur_rows) >= 2 and len(cur_h) >= 4:
+        r0 = cur_rows[0]
+        if (
+            cur_h[-2].strip()
+            and cur_h[-2].strip() == cur_h[-1].strip()
+            and len(r0) == len(cur_h)
+            and re.fullmatch(r"[α-ωΑ-Ωa-zA-Z]{1,3}", r0[-2].strip())
+            and re.fullmatch(r"[α-ωΑ-Ωa-zA-Z]{1,3}", r0[-1].strip())
+            and r0[-2].strip() != r0[-1].strip()
+        ):
+            cur_h[-2] = f"{cur_h[-2].strip()} — {r0[-2].strip()}"
+            cur_h[-1] = f"{cur_h[-1].strip()} — {r0[-1].strip()}"
+            if not any(c.strip() for c in r0[:-2]):
+                cur_rows = cur_rows[1:]
+            else:
+                # Row 0 also held first data key (`a`, sketch) without numeric values; clear symbol stubs
+                cur_rows[0][-2] = ""
+                cur_rows[0][-1] = ""
+
+    return cur_h, cur_rows
+
+
+def merge_duplicate_continuation_tables_v25(bundle_dir: Path) -> int:
+    """Merge standalone `(tiếp theo)` duplicate tables (`bang_h` -> `bang_h_1`) and preserve footnotes."""
+    import csv as _csv
+    import json as _json
+    from pathlib import Path as _Path
+
+    tables_dir = _Path(bundle_dir) / "tables"
+    cat_path = tables_dir / "tables_catalog.json"
+    csv_dir = tables_dir / "csv"
+    json_dir = tables_dir / "json"
+    if not cat_path.is_file():
+        return 0
+    try:
+        cat_obj = _json.loads(cat_path.read_text(encoding="utf-8"))
+    except (OSError, _json.JSONDecodeError):
+        return 0
+    entries = cat_obj.get("tables")
+    if not isinstance(entries, list) or len(entries) < 2:
+        return 0
+
+    def _row_sigs(stem: str) -> set[str]:
+        cp = csv_dir / f"{stem}.csv"
+        if not cp.is_file():
+            return set()
+        with open(cp, encoding="utf-8-sig", newline="") as fh:
+            rows = list(_csv.reader(fh))
+        return {"|".join(c.strip() for c in r) for r in rows[1:] if any(c.strip() for c in r)}
+
+    by_stem = {
+        str(te.get("file_stem") or te.get("table_id") or ""): te
+        for te in entries
+        if isinstance(te, dict)
+    }
+    removed: set[str] = set()
+    merges = 0
+    for te in entries:
+        if not isinstance(te, dict):
+            continue
+        title = str(te.get("title") or "")
+        if "tiếp theo" not in title.lower():
+            continue
+        st = str(te.get("file_stem") or te.get("table_id") or "")
+        if not st or st in removed:
+            continue
+        sigs_dup = _row_sigs(st)
+        if not sigs_dup:
+            continue
+        # Find parent table matching same base prefix (e.g. `bang_h` -> `bang_h_1`)
+        parent_st: str | None = None
+        for cand_st in sorted(by_stem):
+            if cand_st == st or cand_st in removed:
+                continue
+            if cand_st.startswith(st + "_") or st.startswith(cand_st + "_"):
+                sigs_p = _row_sigs(cand_st)
+                if sigs_p and (len(sigs_dup & sigs_p) / max(1, len(sigs_dup))) >= 0.80:
+                    parent_st = cand_st
+                    break
+        if not parent_st:
+            continue
+        parent_te = by_stem[parent_st]
+        dup_fns = [str(f) for f in (te.get("footnotes") or []) if str(f).strip()]
+        if dup_fns:
+            merged_fns = dedupe_footnote_entries_v25(
+                [*(parent_te.get("footnotes") or []), *dup_fns]
+            )
+            parent_te["footnotes"] = merged_fns
+            p_jp = json_dir / f"{parent_st}.json"
+            if p_jp.is_file():
+                try:
+                    p_jo = _json.loads(p_jp.read_text(encoding="utf-8"))
+                    if isinstance(p_jo, dict):
+                        p_jo["footnotes"] = merged_fns
+                        p_jp.write_text(
+                            _json.dumps(p_jo, ensure_ascii=False, indent=2) + "\n",
+                            encoding="utf-8",
+                        )
+                except (OSError, _json.JSONDecodeError):
+                    pass
+        (csv_dir / f"{st}.csv").unlink(missing_ok=True)
+        (json_dir / f"{st}.json").unlink(missing_ok=True)
+        removed.add(st)
+        merges += 1
+
+    if merges:
+        kept = [
+            te
+            for te in entries
+            if isinstance(te, dict)
+            and str(te.get("file_stem") or te.get("table_id") or "") not in removed
+        ]
+        cat_obj["tables"] = kept
+        cat_obj["total_tables"] = len(kept)
+        cat_path.write_text(
+            _json.dumps(cat_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        # Rewrite stale `tables/csv/<removed>.csv` links in bundle Markdown to parent
+        for md_p in sorted(_Path(bundle_dir).rglob("*.md")):
+            if "sources" in md_p.relative_to(bundle_dir).parts:
+                continue
+            txt = md_p.read_text(encoding="utf-8", errors="ignore")
+            new_txt = txt
+            for r_st in removed:
+                new_txt = re.sub(rf"\b{re.escape(r_st)}\.(csv|json)\b", rf"{r_st}_1.\1", new_txt)
+            if new_txt != txt:
+                md_p.write_text(new_txt, encoding="utf-8")
+    return merges
 
 
 __all__ = [
     "build_synthetic_headers_v25",
     "dedupe_footnote_entries_v25",
+    "fold_near_duplicate_headers_and_subheaders_v25",
     "is_headerless_data_grid",
+    "merge_duplicate_continuation_tables_v25",
     "prune_trailing_orphan_columns_v25",
 ]

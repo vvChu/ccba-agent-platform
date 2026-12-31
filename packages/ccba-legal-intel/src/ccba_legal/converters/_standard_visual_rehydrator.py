@@ -534,6 +534,13 @@ def rehydrate_standard_visual_fidelity(
         cell_stats = rehydrate_table_cell_media_and_grids(bundle_dir, doc, docx_zf, md_targets)
         stats["diagrams_extracted"] += cell_stats["cell_diagrams_injected"]
         stats["stacked_tables_expanded"] += cell_stats["tables_unfolded_2up"]
+        from ccba_legal.converters._vbpl_openxml_helpers import (
+            compose_multipanel_figure_from_docx_v25,
+        )
+
+        stats["diagrams_extracted"] += compose_multipanel_figure_from_docx_v25(
+            bundle_dir, docx_path
+        )
 
         for md_p in md_targets:
             rel_parts = md_p.relative_to(bundle_dir).parts

@@ -62,13 +62,26 @@ def _harvest_figure_notes_from_md(bundle_dir: Path) -> dict[str, list[str]]:
                 continue
             collected: list[str] = []
             in_note = False
-            for j in range(idx + 1, min(n_lines, idx + 20)):
+            for j in range(idx + 1, min(n_lines, idx + 56)):
                 cur = lines[j].strip()
                 if not cur:
                     if in_note and len(collected) >= 1:
                         nxt = lines[j + 1].strip() if j + 1 < n_lines else ""
-                        if not _FIG_NOTE_START_RE.match(nxt) and not re.match(
-                            r"^(?:[-+•*]|\d+[\.\):]|[a-z]\))\s+", nxt
+                        last_is_bare_lbl = bool(
+                            _FIG_NOTE_START_RE.match(collected[-1])
+                            and len(collected[-1].strip("*_ ")) <= 24
+                        )
+                        is_legend_item = bool(
+                            nxt.endswith(":")
+                            or re.match(
+                                r"^(?:[-+•*]|\d+[\.\):]|[a-z]\)|Các\s+|trong\s+đó|[A-Z][0-9a-zA-Z,\-–]{0,6}\s+)",
+                                nxt,
+                            )
+                        )
+                        if (
+                            not last_is_bare_lbl
+                            and not _FIG_NOTE_START_RE.match(nxt)
+                            and not is_legend_item
                         ):
                             break
                     continue
@@ -90,7 +103,7 @@ def _harvest_figure_notes_from_md(bundle_dir: Path) -> dict[str, list[str]]:
                     if re.match(r"^(?:Hình|Bảng|Điều|Phụ\s+lục)\s+[0-9A-Z]", cur):
                         break
                     collected.append(cur)
-                    if len(collected) >= 12:
+                    if len(collected) >= 34:
                         break
                 elif re.match(r"^(?:\*{1,2})?Hình\s+[0-9A-Z]", cur, re.IGNORECASE):
                     continue
@@ -243,7 +256,18 @@ def sync_bundle_figures_catalog_v25(
                 card_p.write_text(card_md, encoding="utf-8")
             elif card_p.is_file() and notes:
                 old_card = card_p.read_text(encoding="utf-8")
-                if "## Chú dẫn" not in old_card and "CHÚ DẪN" not in old_card.upper():
+                m_sec = re.search(r"\n## Chú dẫn & Chú thích\n[\s\S]*$", old_card)
+                if m_sec is not None:
+                    old_body_lns = [x.strip() for x in m_sec.group(0).splitlines()[2:] if x.strip()]
+                    if len(notes) > len(old_body_lns):
+                        card_p.write_text(
+                            old_card[: m_sec.start()].rstrip()
+                            + "\n\n## Chú dẫn & Chú thích\n\n"
+                            + "\n".join(notes)
+                            + "\n",
+                            encoding="utf-8",
+                        )
+                elif "## Chú dẫn" not in old_card and "CHÚ DẪN" not in old_card.upper():
                     card_p.write_text(
                         old_card.rstrip()
                         + "\n\n## Chú dẫn & Chú thích\n\n"

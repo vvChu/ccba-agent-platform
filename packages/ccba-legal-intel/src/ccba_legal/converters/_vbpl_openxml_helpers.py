@@ -561,3 +561,147 @@ def clamp_overspanned_table_width_v25(
         if any(r_items[k][0] is not base_tc for k in range(hdr_w, len(r_items))):
             return n_cols
     return hdr_w
+
+
+def row_has_majority_diagram_siblings(
+    row_items: list[tuple[ET.Element, int, bool]],
+    diag_map: dict[str, str],
+) -> bool:
+    """Return True when >= 50% of media-bearing cells are `CELL_DIAGRAM` or >= 3 pure-image cells share the row."""
+    from ccba_legal.converters._vision_tiny_preprocessor import xml_plain_text, xml_rids
+
+    seen: set[int] = set()
+    media_cells = 0
+    diag_cells = 0
+    pure_img_cells = 0
+    for tc, _, _ in row_items:
+        if id(tc) in seen:
+            continue
+        seen.add(id(tc))
+        rids = xml_rids(tc)
+        if not rids:
+            continue
+        media_cells += 1
+        if any(r in diag_map for r in rids):
+            diag_cells += 1
+        if len(xml_plain_text(tc).strip()) <= 6:
+            pure_img_cells += 1
+    return (media_cells >= 2 and diag_cells * 2 >= media_cells) or pure_img_cells >= 3
+
+
+def compose_multipanel_figure_from_docx_v25(bundle_dir: Path, docx_path: Path | None) -> int:
+    """Compose ADR-0039 Vertical Stack PNGs for multi-panel figures (`Khi ...` + image sequences)."""
+    if docx_path is None or not docx_path.is_file():
+        return 0
+    images_dir = bundle_dir / "figures" / "images"
+    if not images_dir.is_dir():
+        return 0
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return 0
+
+    composed = 0
+    cap_re = re.compile(r"^Hình\s+([A-Z0-9Đ]+(?:[\._\-][A-Z0-9Đ]+)*)\s*[-–—:]", re.IGNORECASE)
+    cond_re = re.compile(r"^(?:Khi\s+|Trường\s+hợp\s+|[a-f]\)\s+)", re.IGNORECASE)
+    r_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+    with zipfile.ZipFile(docx_path, "r") as zf:
+        if (
+            "word/document.xml" not in zf.namelist()
+            or "word/_rels/document.xml.rels" not in zf.namelist()
+        ):
+            return 0
+        rels = {
+            el.attrib.get("Id", ""): el.attrib.get("Target", "")
+            for el in ET.fromstring(zf.read("word/_rels/document.xml.rels"))
+        }
+        body = ET.fromstring(zf.read("word/document.xml")).find(f"./{{{W_NS}}}body")
+        if body is None:
+            return 0
+        blocks = list(body)
+        for idx, el in enumerate(blocks):
+            if el.tag != f"{{{W_NS}}}p":
+                continue
+            cap_txt = "".join(n.text or "" for n in el.iter(f"{{{W_NS}}}t")).strip()
+            m_cap = cap_re.match(cap_txt)
+            if not m_cap:
+                continue
+            slug = m_cap.group(1).lower().replace(".", "_").replace("-", "_").replace("đ", "dd")
+            out_png = images_dir / f"hinh_{slug}.png"
+            if not out_png.is_file() or out_png.is_symlink():
+                continue
+
+            # Walk backwards collecting 2..5 alternating (short condition label, single image) pairs
+            panels: list[tuple[str, bytes]] = []
+            k = idx - 1
+            while k >= max(0, idx - 14) and len(panels) < 5:
+                pel = blocks[k]
+                if pel.tag != f"{{{W_NS}}}p":
+                    break
+                ptxt = "".join(n.text or "" for n in pel.iter(f"{{{W_NS}}}t")).strip()
+                raw_rids = [
+                    n.attrib.get(f"{{{r_ns}}}embed") or n.attrib.get(f"{{{r_ns}}}id")
+                    for n in pel.iter()
+                    if n.tag.split("}")[-1] in ("blip", "imagedata")
+                ]
+                rids: list[str] = [r for r in raw_rids if isinstance(r, str) and r]
+                if rids and not ptxt:
+                    tgt = "word/" + rels.get(rids[0], "").lstrip("/").removeprefix("word/")
+                    if tgt not in zf.namelist():
+                        break
+                    lbl = ""
+                    if k - 1 >= 0 and blocks[k - 1].tag == f"{{{W_NS}}}p":
+                        prev_t = "".join(
+                            n.text or "" for n in blocks[k - 1].iter(f"{{{W_NS}}}t")
+                        ).strip()
+                        if prev_t and len(prev_t) <= 45 and cond_re.match(prev_t):
+                            lbl = prev_t
+                            k -= 1
+                    panels.append((lbl, zf.read(tgt)))
+                    k -= 1
+                elif not ptxt and not rids:
+                    k -= 1
+                else:
+                    break
+
+            if len(panels) < 2 or not any(lbl for lbl, _ in panels):
+                continue
+            panels.reverse()
+            pil_imgs: list[tuple[str, Image.Image]] = []
+            try:
+                for lbl, raw_b in panels:
+                    im = Image.open(io.BytesIO(raw_b)).convert("RGB")
+                    pil_imgs.append((lbl, im))
+            except Exception:
+                continue
+
+            pad = 44  # >= 40 px safe vertical margin per ADR-0039
+            lbl_h = 32
+            lbl_font: Any = None
+            for fp_font in (
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            ):
+                if Path(fp_font).is_file():
+                    try:
+                        lbl_font = ImageFont.truetype(fp_font, 18)
+                        break
+                    except OSError:
+                        pass
+            max_w = max(im.width for _, im in pil_imgs)
+            total_h = pad + sum(im.height + (lbl_h if lbl else 0) + pad for lbl, im in pil_imgs)
+            canvas = Image.new("RGB", (max_w + pad * 2, total_h), (255, 255, 255))
+            draw = ImageDraw.Draw(canvas)
+            y_cur = pad
+            for lbl, im in pil_imgs:
+                if lbl:
+                    draw.text((pad, y_cur + 4), lbl, fill=(15, 23, 42), font=lbl_font)
+                    y_cur += lbl_h
+                x_off = pad + (max_w - im.width) // 2
+                canvas.paste(im, (x_off, y_cur))
+                y_cur += im.height + pad
+            canvas.save(out_png, "PNG")
+            composed += 1
+    return composed
