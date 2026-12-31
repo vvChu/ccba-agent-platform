@@ -1,0 +1,274 @@
+# Copyright (c) 2026 CCBA. All rights reserved.
+"""Unit tests for OKF v2.5 Round 2 Precision Visual Remediation across Hub pipeline."""
+
+from __future__ import annotations
+
+import io
+import json
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from docx.oxml import parse_xml
+from PIL import Image
+
+from ccba_legal._pdf_span_locator import (
+    PdfPageIndex,
+    _table_natural_sort_key,
+    locate_table_spans_v25,
+    locate_template_spans_v25,
+)
+from ccba_legal.converters._table_headerless_guard_v25 import (
+    fold_near_duplicate_headers_and_subheaders_v25,
+    merge_duplicate_continuation_tables_v25,
+)
+from ccba_legal.converters._vbpl_appendix_renderer import _render_table_to_gfm
+from ccba_legal.converters._vbpl_openxml_helpers import (
+    W_NS,
+    compose_multipanel_figure_from_docx_v25,
+    row_has_majority_diagram_siblings,
+)
+from ccba_legal.converters.table_extractor import _harvest_table_footnotes
+from ccba_legal.packager.compartment_catalogs_v25 import sync_bundle_figures_catalog_v25
+
+
+def test_table_natural_sort_and_scatter_back_order_r21(tmp_path: Path) -> None:
+    """Verify natural order (`bang_f_2 < bang_f_10`), scatter-back `out[orig_idx]`, and boundary stop."""
+    # Lexicographical input order: bang_f_10 before bang_f_2
+    items = [
+        {
+            "table_id": "bang_f_10",
+            "title": "Bảng F.10 - Giá trị cuối",
+            "csv_path": "tables/csv/bang_f_10.csv",
+        },
+        {
+            "table_id": "bang_f_2",
+            "title": "Bảng F.2 - Giá trị đầu",
+            "csv_path": "tables/csv/bang_f_2.csv",
+        },
+    ]
+    ordered = sorted(enumerate(items), key=_table_natural_sort_key)
+    assert [t["table_id"] for _, t in ordered] == ["bang_f_2", "bang_f_10"]
+
+    (tmp_path / "tables" / "csv").mkdir(parents=True)
+    (tmp_path / "tables" / "csv" / "bang_f_2.csv").write_text(
+        "Mục,Hệ số\n1,Giá trị riêng bảng hai alpha\n", encoding="utf-8-sig"
+    )
+    (tmp_path / "tables" / "csv" / "bang_f_10.csv").write_text(
+        "Mục,Hệ số\n10,Giá trị riêng bảng mười omega\n", encoding="utf-8-sig"
+    )
+    pages = [
+        "Nội dung mở đầu chung của tiêu chuẩn kỹ thuật quốc gia về kết cấu.",
+        "Bảng F.2 - Giá trị đầu\nMục | Hệ số\n1 | Giá trị riêng bảng hai alpha\n",
+        "PHẦN II QUY ĐỊNH MỚI\nNội dung hoàn toàn khác không liên quan bảng hai.\n",
+        "Bảng F.10 - Giá trị cuối\nMục | Hệ số\n10 | Giá trị riêng bảng mười omega\n",
+    ]
+    idx = PdfPageIndex(pages)
+    spans = locate_table_spans_v25(idx, tmp_path, items, clauses=[])
+    # Scatter-back preserves input order: spans[0] -> bang_f_10 (p.4), spans[1] -> bang_f_2 (p.2)
+    assert spans[0] == (4, 4)
+    assert spans[1] == (2, 2)
+
+
+def test_template_mixed_article_and_form_dir_penalty_r21(tmp_path: Path) -> None:
+    """Verify mixed end-of-body article + form-directory page (`ND217 tr.74`) is penalized."""
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "mau_01.md").write_text(
+        "# Mẫu số 01\nCỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nTỜ TRÌNH THẨM ĐỊNH DỰ ÁN\nKính gửi: Bộ Xây dựng\n",
+        encoding="utf-8",
+    )
+    pages = [
+        "Điều 92. Hiệu lực thi hành và điều khoản chuyển tiếp.\n"
+        "Phụ lục I\nMẫu số 01: Tờ trình thẩm định dự án\n"
+        "Mẫu số 02: Báo cáo kết quả thẩm tra\nMẫu số 03: Thông báo kết quả thẩm định\n",
+        "Nội dung trang trung gian giải thích quy trình thực hiện đầu tư xây dựng công trình.",
+        "Mẫu số 01\nCỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nTỜ TRÌNH THẨM ĐỊNH DỰ ÁN\nKính gửi: Bộ Xây dựng\n",
+    ]
+    idx = PdfPageIndex(pages)
+    spans = locate_template_spans_v25(
+        idx,
+        tmp_path,
+        [{"code": "Mẫu số 01", "title": "Tờ trình thẩm định", "rel_path": "templates/mau_01.md"}],
+    )
+    assert spans == [(3, 3)]
+
+
+def test_harvest_numbered_footnotes_and_stop_at_form_head_r22() -> None:
+    """Verify `(1)..(N)` multi-paragraph footnotes are captured while stopping at `Mẫu số 03`."""
+    blocks = [
+        ("tbl", None),
+        ("p", SimpleNamespace(text="Ghi chú:")),
+        ("p", SimpleNamespace(text="(1) Yêu cầu về vốn chủ sở hữu xác định trên tổng vốn đầu tư.")),
+        ("p", SimpleNamespace(text="Vốn chủ sở hữu căn cứ báo cáo tài chính đã kiểm toán.")),
+        ("p", SimpleNamespace(text="(2) Kinh nghiệm thực hiện các dự án tương tự.")),
+        ("p", SimpleNamespace(text="Mẫu số 03")),
+        ("p", SimpleNamespace(text="THỎA THUẬN LIÊN DANH")),
+    ]
+    fns = _harvest_table_footnotes(blocks, 0)
+    assert len(fns) == 3
+    assert fns[0] == "Ghi chú:"
+    assert "báo cáo tài chính" in fns[1]
+    assert fns[2].startswith("(2) Kinh nghiệm")
+    assert all("Mẫu số 03" not in f for f in fns)
+
+
+def test_gfm_gridspan_body_row_dedup_keeps_headers_intact_r22() -> None:
+    """Verify horizontal `gridSpan >= 2` dedups body banners while preserving multi-tier headers."""
+    tbl_xml = (
+        f'<w:tbl xmlns:w="{W_NS}">'
+        "<w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>"
+        "<w:tr>"
+        "<w:tc><w:p><w:r><w:t>STT</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>Mã</w:t></w:r></w:p></w:tc>"
+        '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Thông số</w:t></w:r></w:p></w:tc>'
+        "</w:tr>"
+        "<w:tr>"
+        "<w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t></w:t></w:r></w:p></w:tc>"
+        '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>MÁY THI CÔNG ĐẤT</w:t></w:r></w:p></w:tc>'
+        "</w:tr>"
+        "</w:tbl>"
+    )
+    md = _render_table_to_gfm(parse_xml(tbl_xml))
+    lines = md.splitlines()
+    # Body row must contain 'MÁY THI CÔNG ĐẤT' only ONCE (last spanned cell blanked)
+    assert lines[2].count("MÁY THI CÔNG ĐẤT") == 1
+
+
+def test_fold_duplicate_cols_subheaders_and_merge_continuation_r22(tmp_path: Path) -> None:
+    """Verify `bang_d_2` dup-col fold, `bang_07` `α/β` subheader promotion & `bang_h` merge."""
+    h1, r1 = fold_near_duplicate_headers_and_subheaders_v25(
+        ["Loại", "Giá trị — A", "Giá trị — A", "Giá trị — B"],
+        [["1", "1,0", "1,0", "1,5"], ["2", "0,8", "0,8", "1,2"]],
+    )
+    assert h1 == ["Loại", "Giá trị — A", "Giá trị — B"]
+    assert r1 == [["1", "1,0", "1,5"], ["2", "0,8", "1,2"]]
+
+    h2, r2 = fold_near_duplicate_headers_and_subheaders_v25(
+        ["Ký hiệu", "Hình dạng", "Giá trị", "Giá trị"],
+        [["a", "[Sơ đồ]", "α", "β"], ["b", "[Sơ đồ]", "0,04", "0,09"]],
+    )
+    assert h2 == ["Ký hiệu", "Hình dạng", "Giá trị — α", "Giá trị — β"]
+    assert r2[0][2:] == ["", ""]
+
+    # Continuation duplicate table merge (`bang_h` -> `bang_h_1`)
+    (tmp_path / "tables" / "csv").mkdir(parents=True)
+    (tmp_path / "tables" / "json").mkdir(parents=True)
+    csv_body = "Nhóm,Cấu kiện\n1,Thép cán\n2,Liên kết hàn\n"
+    (tmp_path / "tables" / "csv" / "bang_h_1.csv").write_text(csv_body, encoding="utf-8-sig")
+    (tmp_path / "tables" / "csv" / "bang_h.csv").write_text(csv_body, encoding="utf-8-sig")
+    (tmp_path / "tables" / "json" / "bang_h_1.json").write_text(
+        json.dumps({"table_id": "bang_h_1", "footnotes": []}), encoding="utf-8"
+    )
+    (tmp_path / "tables" / "json" / "bang_h.json").write_text(
+        json.dumps({"table_id": "bang_h", "footnotes": ["CHÚ THÍCH: Xem Bảng 37."]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "tables" / "tables_catalog.json").write_text(
+        json.dumps(
+            {
+                "total_tables": 2,
+                "tables": [
+                    {
+                        "table_id": "bang_h_1",
+                        "file_stem": "bang_h_1",
+                        "title": "Bảng H.1 - Nhóm cấu kiện",
+                        "footnotes": [],
+                    },
+                    {
+                        "table_id": "bang_h",
+                        "file_stem": "bang_h",
+                        "title": "Bảng H - 1 (tiếp theo)",
+                        "footnotes": ["CHÚ THÍCH: Xem Bảng 37."],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert merge_duplicate_continuation_tables_v25(tmp_path) == 1
+    assert not (tmp_path / "tables" / "csv" / "bang_h.csv").exists()
+    p_cat = json.loads((tmp_path / "tables" / "tables_catalog.json").read_text(encoding="utf-8"))
+    assert p_cat["total_tables"] == 1
+    assert p_cat["tables"][0]["footnotes"] == ["CHÚ THÍCH: Xem Bảng 37."]
+
+
+def test_figure_cross_blank_legend_row_majority_and_multipanel_r23(tmp_path: Path) -> None:
+    """Verify cross-blank-line figure legend refresh, row-majority diagram, and 3-panel vertical stack."""
+    # 1. Cross-blank-line legend refresh (`QCVN 12 FIG_E_1`)
+    (tmp_path / "doc.md").write_text(
+        "![Hình E.1](figures/images/hinh_e_1.png)\n\n"
+        '<p align="center"><strong>Hình E.1 — Hệ thống nối đất</strong></p>\n\n'
+        "**CHÚ THÍCH:**\n\n"
+        "M vỏ kim loại của thiết bị.\n\n"
+        "B cực nối đất chính.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "figures" / "images").mkdir(parents=True)
+    (tmp_path / "figures" / "cards").mkdir(parents=True)
+    (tmp_path / "figures" / "images" / "hinh_e_1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "figures" / "cards" / "hinh_e_1.md").write_text(
+        "# Hình E.1\n\n## Chú dẫn & Chú thích\n\n**CHÚ THÍCH:**\n", encoding="utf-8"
+    )
+    (tmp_path / "figures" / "figures_catalog.yaml").write_text(
+        "figures:\n  - tag: 'E.1'\n    slug: 'e_1'\n    role: standalone_figure\n"
+        "    image_relpath: figures/images/hinh_e_1.png\n",
+        encoding="utf-8",
+    )
+    sync_bundle_figures_catalog_v25(tmp_path, clauses=[], tables_list=[])
+    card_txt = (tmp_path / "figures" / "cards" / "hinh_e_1.md").read_text(encoding="utf-8")
+    assert "M vỏ kim loại" in card_txt and "B cực nối đất" in card_txt
+
+    # 2. Row-majority diagram siblings (`tcvn_2737::bang_f_15`)
+    r_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    tcs = [
+        ET.fromstring(
+            f'<w:tc xmlns:w="{W_NS}" xmlns:r="{r_ns}"><w:p><w:r><v:imagedata xmlns:v="urn:schemas-microsoft-com:vml" r:id="rId{i}"/></w:r></w:p></w:tc>'
+        )
+        for i in range(1, 5)
+    ]
+    assert (
+        row_has_majority_diagram_siblings(
+            [(tc, idx, False) for idx, tc in enumerate(tcs)],
+            {"rId2": "img2", "rId3": "img3", "rId4": "img4"},
+        )
+        is True
+    )
+
+    # 3. 3-panel Vertical Stack (`tcvn_2737::Hình F.1`)
+    def _png_bytes(h: int, color: tuple[int, int, int]) -> bytes:
+        b = io.BytesIO()
+        Image.new("RGB", (120, h), color).save(b, "PNG")
+        return b.getvalue()
+
+    (tmp_path / "figures" / "images" / "hinh_f_1.png").write_bytes(_png_bytes(40, (255, 0, 0)))
+    docx_p = tmp_path / "sample.docx"
+    with zipfile.ZipFile(docx_p, "w") as zf:
+        zf.writestr("word/media/p1.png", _png_bytes(50, (240, 240, 255)))
+        zf.writestr("word/media/p2.png", _png_bytes(50, (240, 255, 240)))
+        zf.writestr("word/media/p3.png", _png_bytes(50, (255, 240, 240)))
+        zf.writestr(
+            "word/_rels/document.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId47" Target="media/p1.png"/>'
+            '<Relationship Id="rId48" Target="media/p2.png"/>'
+            '<Relationship Id="rId49" Target="media/p3.png"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{W_NS}" xmlns:r="{r_ns}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body>'
+            "<w:p><w:r><w:t>Khi L &gt; 4h</w:t></w:r></w:p>"
+            '<w:p><w:r><a:blip r:embed="rId47"/></w:r></w:p>'
+            "<w:p><w:r><w:t>Khi L ≤ 4h</w:t></w:r></w:p>"
+            '<w:p><w:r><a:blip r:embed="rId48"/></w:r></w:p>'
+            "<w:p><w:r><w:t>Khi L ≤ 2h</w:t></w:r></w:p>"
+            '<w:p><w:r><a:blip r:embed="rId49"/></w:r></w:p>'
+            "<w:p><w:r><w:t>Hình F.1 - Các vùng trên tường phẳng</w:t></w:r></w:p>"
+            "</w:body></w:document>",
+        )
+    assert compose_multipanel_figure_from_docx_v25(tmp_path, docx_p) == 1
+    with Image.open(tmp_path / "figures" / "images" / "hinh_f_1.png") as stacked:
+        # 3 panels (50px each) + 3 labels (28px) + 4 margins (44px) = 410px
+        assert stacked.height >= 380

@@ -56,7 +56,7 @@ def test_decode_sym_char_and_in_place_dom_replacement() -> None:
     text = "".join(root.xpath(".//*[local-name()='t']/text()"))
     assert text == "Hệ số μ = 1,5"
 
-    # Also decode `<w:rFonts w:ascii="Symbol"/>` runs (TCVN 5575 Bảng 24 `` `l `` -> `λ`)
+    # Also decode `<w:rFonts w:ascii="Symbol"/>` runs (TCVN 5575 Bảng 24 `` `l `` -> `λ̄`)
     sym_font_xml = (
         f'<w:p xmlns:w="{W_NS}">'
         '<w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr><w:t>`</w:t></w:r>'
@@ -66,7 +66,7 @@ def test_decode_sym_char_and_in_place_dom_replacement() -> None:
     )
     root2 = etree.fromstring(sym_font_xml.encode("utf-8"))
     assert decode_openxml_sym_nodes(root2) == 2
-    assert "".join(root2.xpath(".//*[local-name()='t']/text()")) == "λuf,1"
+    assert "".join(root2.xpath(".//*[local-name()='t']/text()")) == "λ\u0304uf,1"
 
     # COND-2 guard: `<w:r>` with BOTH Symbol rFonts AND `<w:sym>` must NOT double-decode `μ` -> `…`
     combined_xml = (
