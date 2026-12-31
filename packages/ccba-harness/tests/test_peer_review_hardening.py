@@ -1611,6 +1611,85 @@ def test_compute_target_files_bytes_skips_excluded_artifacts_only(tmp_path: Path
     ) == ["copilot-gpt-4-1"]
 
 
+def test_local_size_guard_emits_log_for_all_three_skip_reasons(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Emit [PEER-LOCAL-GUARD] stderr line for prompt, resumed-context, and target_files skips."""
+    from ccba_harness._peer_failover_signals import _PROGRESS_TAG_RE
+    from ccba_harness._peer_refusal_guard import _apply_local_size_guard
+
+    # 1) prompt_bytes > max_bytes
+    res = _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"], prompt_bytes=50_000, explicit_model=False, emit_log=True
+    )
+    assert res == ["copilot-gpt-4-1"]
+    err1 = capsys.readouterr().err.strip()
+    assert err1 == "[PEER-LOCAL-GUARD] Skipping local models: prompt 50000 B > 40960 B."
+    assert _PROGRESS_TAG_RE.match(err1)
+
+    # 2) resumed session context > 64,000 tokens (sid truncated to 8 chars)
+    sid = "1a849896-2520-4920-ab15-cdf19ba924b4"
+    sdir = tmp_path / "sessions" / "proj" / sid
+    sdir.mkdir(parents=True)
+    (sdir / "usage.json").write_text(
+        json.dumps(
+            {
+                "session": {"primaryModelId": "local-coder", "reasoningTokens": 18062},
+                "turns": [
+                    {
+                        "inputTokens": 262474,
+                        "outputTokens": 11234,
+                        "reasoningTokens": 9492,
+                        "modelCalls": 4,
+                        "primaryModelId": "local-coder",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    res2 = _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=2_000,
+        explicit_model=False,
+        resume_session_id=sid,
+        session_root=tmp_path / "sessions",
+        emit_log=True,
+    )
+    assert res2 == ["copilot-gpt-4-1"]
+    err2 = capsys.readouterr().err.strip()
+    assert (
+        err2 == "[PEER-LOCAL-GUARD] Skipping local models: "
+        "resumed session 1a849896 context ~67360 > 64000 tokens."
+    )
+    assert _PROGRESS_TAG_RE.match(err2)
+
+    # 3) target_files > 384,000 B, emit_log=False silence, and fail-open silence
+    (tmp_path / "big.py").write_bytes(b"x" * 384_001)
+    assert _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=1_000,
+        explicit_model=False,
+        cwd=tmp_path,
+        target_files=["big.py"],
+        emit_log=True,
+    ) == ["copilot-gpt-4-1"]
+    err3 = capsys.readouterr().err.strip()
+    assert err3 == "[PEER-LOCAL-GUARD] Skipping local models: target_files 384001 B > 384000 B."
+    assert _PROGRESS_TAG_RE.match(err3)
+
+    _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=50_000,
+        explicit_model=False,
+        emit_log=False,
+    )
+    assert _apply_local_size_guard(
+        ["local-coder"], prompt_bytes=50_000, explicit_model=False, emit_log=True
+    ) == ["local-coder"]
+    assert capsys.readouterr().err == ""
+
+
 def test_masked_account_forbidden_under_429_cooldown_and_3s_abort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

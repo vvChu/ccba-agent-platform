@@ -835,7 +835,9 @@ def test_peer_cooldown_stderr_logging_and_purity(
     assert capsys.readouterr().err == ""
     monkeypatch.setenv("CCBA_PEER_IGNORE_COOLDOWN", "1")
     prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
-    assert capsys.readouterr().err == ""
+    err_ignore = capsys.readouterr().err
+    assert "[PEER-COOLDOWN]" not in err_ignore
+    assert "[PEER-LOCAL-GUARD] Skipping local models: prompt" in err_ignore
     monkeypatch.delenv("CCBA_PEER_IGNORE_COOLDOWN")
 
     # 4. Fail-open logs [PEER-COOLDOWN] failing open
