@@ -246,67 +246,16 @@ def locate_pdf_page_spans(
     pdf_origin: str | None = None,
     monotonic: bool = True,
 ) -> list[tuple[int | None, int | None]]:
-    """Map ordered heading/title queries to 1-indexed `(pdf_page_start, pdf_page_end)` spans.
+    """Map ordered heading/title queries to 1-indexed `(pdf_page_start, pdf_page_end)` spans."""
+    from ccba_legal._pdf_span_locator import locate_pdf_page_spans_v25
 
-    Returns `(None, None)` for every item when `pdf_origin == 'gazette_scan_pdf'` or the PDF
-    lacks an extractable vector text layer.
-    """
-    if not queries:
-        return []
-    if pdf_path is None or not pdf_path.is_file() or pdf_origin == PDF_ORIGIN_GAZETTE_SCAN:
-        return [(None, None)] * len(queries)
-
-    raw_pages = extract_pdf_page_texts(pdf_path, suppress_errors=True)
-    if not raw_pages:
-        return [(None, None)] * len(queries)
-
-    norm_pages = [normalize_text(pt) for pt in raw_pages]
-    if sum(len(np) for np in norm_pages) < 200:
-        return [(None, None)] * len(queries)
-
-    total_pages = len(norm_pages)
-    starts: list[int | None] = []
-    cursor_idx = 0
-
-    for q in queries:
-        nq = normalize_text(q)
-        if not nq:
-            starts.append(None)
-            continue
-        probes = [nq[:55], nq[:32], nq[:20]]
-        probes = [pr.strip() for pr in probes if len(pr.strip()) >= 5]
-        found_page: int | None = None
-        search_ranges = (
-            (range(cursor_idx, total_pages), range(0, cursor_idx))
-            if monotonic
-            else (range(0, total_pages),)
-        )
-        for probe in probes:
-            for r_span in search_ranges:
-                for p_idx in r_span:
-                    if probe in norm_pages[p_idx]:
-                        found_page = p_idx + 1
-                        if monotonic and p_idx >= cursor_idx:
-                            cursor_idx = p_idx
-                        break
-                if found_page is not None:
-                    break
-            if found_page is not None:
-                break
-        starts.append(found_page)
-
-    spans: list[tuple[int | None, int | None]] = []
-    for idx, p_start in enumerate(starts):
-        if p_start is None:
-            spans.append((None, None))
-            continue
-        p_end = total_pages
-        for nxt in starts[idx + 1 :]:
-            if nxt is not None:
-                p_end = max(p_start, nxt)
-                break
-        spans.append((p_start, min(total_pages, p_end)))
-    return spans
+    return locate_pdf_page_spans_v25(
+        pdf_path,
+        queries,
+        normalize_fn=normalize_text,
+        pdf_origin=pdf_origin,
+        monotonic=monotonic,
+    )
 
 
 def _parse_article_id(raw: str) -> int | str | None:

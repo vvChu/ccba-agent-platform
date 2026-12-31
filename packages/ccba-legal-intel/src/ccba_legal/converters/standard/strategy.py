@@ -23,6 +23,7 @@ from ccba_legal.converters.standard.handlers.heading_handler import handle_struc
 from ccba_legal.converters.standard.handlers.list_handler import handle_list_and_paragraph
 from ccba_legal.converters.standard.handlers.table_handler import handle_table_block
 from ccba_legal.converters.standard.preprocessor import (
+    count_distinct_standard_parts,
     extract_document_blocks,
     find_normative_start_index,
     find_standard_header_start_index,
@@ -70,6 +71,9 @@ class StandardConversionContext:
     docx_path: Path | None = None
     figure_rids: set[str] = field(default_factory=set)
     figure_media_paths: set[str] = field(default_factory=set)
+    is_multipart_doc: bool = False
+    current_article_num: str = ""
+    prev_para_opens_list: bool = False
 
     @property
     def active_parts(self) -> list[str]:
@@ -188,6 +192,9 @@ def process_technical_standard_strategy(
         figure_media_paths=excl_media,
     )
     process_preamble_blocks(ctx, blocks, std_start_idx, start_idx)
+    ctx.is_multipart_doc = (
+        count_distinct_standard_parts(blocks[start_idx:], initial_part=ctx.current_part) >= 2
+    )
 
     # 4. Dual-Dispatch block iteration
     i = start_idx

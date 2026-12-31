@@ -31,4 +31,5 @@ def handle_list_and_paragraph(
     elif action.action_type == LineActionType.EMIT_DIRECT:
         ctx.emit(f"{action.content}\n\n")
 
+    ctx.prev_para_opens_list = text.rstrip().endswith(":")
     return i + 1

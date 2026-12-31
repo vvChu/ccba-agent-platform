@@ -272,9 +272,10 @@ def restore_units_and_expand_stacked_tables(
                 dom_checks = dom_by_stem.get(stem)
                 exempt_set = set((cat_by_stem.get(stem) or {}).get("keep_soft_br_rows") or ())
                 ok_2up, hdrs_2up, rows_2up = unfold_two_up_parallel_table(headers, data_rows)
+                keep_soft: list[int] = []
                 if ok_2up:
                     headers = hdrs_2up
-                    ok_exp, exp_rows, keep_soft = True, rows_2up, []
+                    ok_exp, exp_rows = True, rows_2up
                 else:
                     ok_exp, exp_rows, keep_soft = can_safely_expand_stacked_table(
                         data_rows,

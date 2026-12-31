@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import csv
-import json
 import re
 from typing import Any
 
+from ccba_legal.converters._table_grid_topology_v25 import (
+    coalesce_same_leaf_header_subcolumns_v25,
+    order_and_normalize_footnotes_v25,
+)
+from ccba_legal.converters._table_schema_v25 import build_table_rows_dicts, write_table_json_v25
 from ccba_legal.converters._vision_tiny_preprocessor import can_safely_expand_stacked_table
 from ccba_legal.converters.standard.handlers.heading_handler import (
     block_has_figure_image,
@@ -195,15 +199,27 @@ def _parse_footnote_row_parts(row_rendered: list[str]) -> list[str]:
     raw_parts = [p.strip() for p in re.split(r"<br\s*/?>", "<br>".join(unique_cells)) if p.strip()]
     fn_parts: list[str] = []
     seen_clean: set[str] = set()
-    prefix_pat = r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s*([0-9]+)?\s*[\.:–-]\s*(?:\*\*)?\s*"
+    unnum_pat = (
+        r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s*[\.:–-]\s*(?:\*\*)?\s*"
+    )
+    num_pat = r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s+[0-9]+"
     bullet_pat = r"^(?:[-–—•\+]|\*+|\(\*+\)|\([0-9a-zA-Z]+\)|[0-9]+[)\.]|<sup\b[^>]*>[0-9a-zA-Z\*\+\)]+</sup>)\s*"
     for p in raw_parts:
-        p_clean = re.sub(prefix_pat, "", p, flags=re.IGNORECASE).strip()
+        # Preserve explicit numbered prefixes (`CHÚ THÍCH 1: ...`) so Note 1 is never stripped!
+        p_clean = (
+            p
+            if re.match(num_pat, p, re.IGNORECASE)
+            else re.sub(unnum_pat, "", p, flags=re.IGNORECASE).strip()
+        )
         p_clean = re.sub(r"\s*\*\*$", "", re.sub(r"^\*\*\s*", "", p_clean).strip()).strip()
         if not p_clean:
             continue
         p_clean = re.sub(r"(\d+)\$\^\{0\}\$\s*C\b", r"\1 °C", p_clean)
-        if fn_parts and not re.match(bullet_pat, p_clean):
+        if (
+            fn_parts
+            and not re.match(bullet_pat, p_clean)
+            and not re.match(num_pat, p_clean, re.IGNORECASE)
+        ):
             last_txt = fn_parts[-1].strip()
             if last_txt.endswith(
                 ("≤", "≥", "=", "<", ">", ",", ":", "-", "–", "—", "với", "là")
@@ -373,6 +389,12 @@ def _normalize_and_format_grid(
                 [re.sub(r"\$_\{([A-Za-z0-9,]+)\}\$", r"$\1$", c) for c in row] for row in exp_data
             ]
             normalized_grid = [normalized_grid[0]] + fixed_exp
+    if len(normalized_grid) >= 2:
+        c_hdrs, c_rows = coalesce_same_leaf_header_subcolumns_v25(
+            normalized_grid[0], normalized_grid[1:]
+        )
+        normalized_grid = [c_hdrs, *c_rows]
+        max_cols = len(c_hdrs)
     alignments: list[str] = []
     for c_idx in range(max_cols):
         vals = [r[c_idx] for r in normalized_grid[1:] if r[c_idx].strip()]
@@ -623,20 +645,11 @@ def _build_table_json_rows(
             continue
         cleaned_raw_grid.append(r)
     headers = [re.sub(r"<[^>]+>", "", h).strip() for h in cleaned_raw_grid[0]]
-    json_rows = [
-        {
-            "_row_id": r_idx,
-            **{
-                (
-                    headers[c_idx]
-                    if c_idx < len(headers) and headers[c_idx]
-                    else f"col_{c_idx + 1}"
-                ): re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", val)).strip()
-                for c_idx, val in enumerate(row)
-            },
-        }
-        for r_idx, row in enumerate(cleaned_raw_grid[1:], 1)
+    plain_rows = [
+        [re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", val)).strip() for val in row]
+        for row in cleaned_raw_grid[1:]
     ]
+    json_rows = build_table_rows_dicts(headers, plain_rows)
     return cleaned_raw_grid, headers, json_rows
 
 
@@ -665,22 +678,28 @@ def _export_captioned_table_artifacts(
         has_images=any("<img" in c or "figures/" in c for row in raw_grid for c in row),
         has_footnotes=bool(tbl_footnotes),
     )
-    from ccba_legal.converters._table_cell_media_router import markdown_cell_to_csv_cell
+    from ccba_legal.converters._vision_tiny_preprocessor import markdown_cell_to_csv_cell
 
     csv_safe_grid = [[markdown_cell_to_csv_cell(c) for c in row] for row in raw_grid]
     cleaned_raw_grid, headers, json_rows = _build_table_json_rows(csv_safe_grid, tbl_footnotes)
     with open(csv_dir / f"{t_slug}.csv", "w", encoding="utf-8-sig", newline="") as f:
         csv.writer(f).writerows(cleaned_raw_grid)
 
-    table_json_dict: dict[str, Any] = {
-        "table_id": t_slug,
-        "table_number": t_num,
-        "table_title": t_cap,
-        "archetype": archetype,
-        "headers": headers,
-        "rows": json_rows,
-        "footnotes": _parse_structured_footnotes(tbl_footnotes) or tbl_footnotes,
-    }
+    ordered_fns = order_and_normalize_footnotes_v25(list(tbl_footnotes))
+    written_json = write_table_json_v25(
+        json_dir / f"{t_slug}.json",
+        table_id=t_slug,
+        table_number=t_num,
+        title=t_cap,
+        headers=headers,
+        rows=json_rows,
+        footnotes=ordered_fns,
+        title_source="caption",
+        archetype=archetype,
+        part_id=ctx.current_part or None,
+        unit=unit_note,
+        keep_soft_br_rows=keep_soft_br_rows or None,
+    )
     table_extracted_entry: dict[str, Any] = {
         "table_id": t_slug,
         "file_stem": t_slug,
@@ -688,24 +707,20 @@ def _export_captioned_table_artifacts(
         "title": t_cap,
         "title_source": "caption",
         "archetype": archetype,
-        "rows_count": max(0, len(cleaned_raw_grid) - 1),
+        "rows_count": written_json["rows_count"],
         "columns_count": len(headers),
         "headers": headers,
         "csv_path": f"tables/csv/{t_slug}.csv",
         "json_path": f"tables/json/{t_slug}.json",
-        "footnotes_count": len(tbl_footnotes),
-        "footnotes": list(tbl_footnotes),
+        "footnotes_count": len(written_json["footnotes"]),
+        "footnotes": written_json["footnotes"],
     }
     if unit_note:
-        table_json_dict["unit"] = table_extracted_entry["unit"] = unit_note
+        table_extracted_entry["unit"] = unit_note
     if keep_soft_br_rows:
-        table_json_dict["keep_soft_br_rows"] = table_extracted_entry["keep_soft_br_rows"] = (
-            keep_soft_br_rows
-        )
+        table_extracted_entry["keep_soft_br_rows"] = keep_soft_br_rows
     if ctx.current_part:
-        table_json_dict["part_id"] = table_extracted_entry["part_id"] = ctx.current_part
-    with open(json_dir / f"{t_slug}.json", "w", encoding="utf-8") as f:
-        json.dump(table_json_dict, f, ensure_ascii=False, indent=2)
+        table_extracted_entry["part_id"] = ctx.current_part
     ctx.tables_extracted.append(table_extracted_entry)
 
 

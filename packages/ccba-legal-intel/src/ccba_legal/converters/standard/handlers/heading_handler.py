@@ -19,6 +19,35 @@ def slugify_vietnamese(text: str) -> str:
     return text[:45].rstrip("_")
 
 
+def compose_standard_clause_anchor(ctx: Any, raw_num: str) -> str:
+    """Compose collision-free anchor ID across `(multipart × annex)` namespaces (OKF v2.5)."""
+    part_prefix = (
+        f"{ctx.current_part}-"
+        if (getattr(ctx, "is_multipart_doc", False) and getattr(ctx, "current_part", None))
+        else ""
+    )
+    cleaned_parts: list[str] = []
+    for tok in re.split(r"[.\-_]+", raw_num.strip()):
+        if not tok:
+            continue
+        if tok.upper() == "Đ":
+            cleaned_parts.append("dd")
+        else:
+            cleaned_parts.append(slugify_vietnamese(tok).replace("_", "-").lower())
+    num_slug = "-".join(p for p in cleaned_parts if p)
+
+    target = str(getattr(ctx, "current_target", "main") or "main")
+    if target == "main":
+        return f"muc-{part_prefix}{num_slug}"
+
+    letter_slug = "dd" if target.upper() == "Đ" else slugify_vietnamese(target).lower()
+    lead_tok = raw_num.split(".")[0].strip()
+    lead_slug = "dd" if lead_tok.upper() == "Đ" else slugify_vietnamese(lead_tok).lower()
+    if lead_tok.isalpha() and lead_slug == letter_slug:
+        return f"muc-{part_prefix}{num_slug}"
+    return f"phu-luc-{letter_slug}-{part_prefix}muc-{num_slug}"
+
+
 _BOUNDARY_HDR_RE = re.compile(
     r"^(?:Bảng|BẢNG|Phụ\s+lục|PHỤ\s+LỤC|Chương|CHƯƠNG|Điều|ĐIỀU|PHẦN|Phần)\b"
 )
@@ -107,21 +136,26 @@ def handle_structural_heading(
 
     # 0. Multi-Part Standard Headings (e.g. PHẦN 1, PHẦN 2, or QCVN 07-1, QCVN 07-2) - ADR 0044
     m_part_phan = re.match(
-        r"^(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b(?:\s*[:–—\-]\s*(.*))?$",
+        r"^\*{0,2}(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b(?:\s*[:–—\-]\s*(.*))?$",
         text.strip(),
         re.IGNORECASE,
     )
     m_part_qcvn = re.match(
-        r"^(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?$", text.strip(), re.IGNORECASE
+        r"^\*{0,2}(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?\*{0,2}$",
+        text.strip(),
+        re.IGNORECASE,
     )
     if m_part_phan:
         raw_num = m_part_phan.group(1)
         part_num = parse_part_number(raw_num)
         if part_num is not None:
             ctx.current_part = f"p{part_num:02d}"
+            ctx.current_target = "main"
+            ctx.current_article_num = ""
+            ctx.prev_para_opens_list = False
             part_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
             clean_title = re.sub(
-                r"^(?:PHẦN|Phần)\s+(?:[0-9]+|[IVXLCDM]+)\s*[:–—\-]*\s*",
+                r"^\*{0,2}(?:PHẦN|Phần)\s+(?:[0-9]+|[IVXLCDM]+)\s*[:–—\-]*\s*",
                 "",
                 part_rendered,
                 flags=re.IGNORECASE,
@@ -133,6 +167,37 @@ def handle_structural_heading(
     elif m_part_qcvn:
         part_num = int(m_part_qcvn.group(1))
         ctx.current_part = f"p{part_num:02d}"
+        ctx.current_target = "main"
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
+
+    # 0B. Hybrid Administrative Chapter / Article Headings inside QCVN (e.g. Chương I, Điều 1.)
+    m_chap_qcvn = re.match(
+        r"^\*{0,2}(?:CHƯƠNG|Chương)\s+([IVXLCDM0-9]+)\b[\.\:\s\-–—]*(.*)$",
+        text.strip(),
+    )
+    if m_chap_qcvn:
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
+        chap_id = slugify_vietnamese(m_chap_qcvn.group(1)).lower()
+        chap_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex).strip("* ")
+        ctx.emit(f'\n<a id="chuong-{chap_id}"></a>\n## {chap_rendered.upper()}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
+
+    m_art_qcvn = re.match(
+        r"^\*{0,2}Điều\s+([0-9]+[a-zA-ZđĐ]?)\b[\.\:\s\-–—]*(.*)$",
+        text.strip(),
+        re.IGNORECASE,
+    )
+    if m_art_qcvn:
+        art_num = m_art_qcvn.group(1).lower()
+        ctx.current_article_num = art_num
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        art_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex).strip("* ")
+        ctx.emit(f'\n<a id="dieu-{art_num}"></a>\n### {art_rendered}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
 
     # 1. Table Caption
     m_tbl = re.match(
@@ -212,6 +277,8 @@ def handle_structural_heading(
             else f"phu_luc_{letter_slug}"
         )
         ctx.current_target = a_letter
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
         anchor = f"phu-luc-{letter_slug}"
         hdr = (
             "## PHỤ LỤC"
@@ -246,12 +313,39 @@ def handle_structural_heading(
         ctx.state_mgr.reset()
         return i + 1
 
-    # 4. Section Heading (1 to 99)
+    # 3B. Numbered Clause inside `Điều X` (Hybrid Administrative QCVN) or Enumerated List after `:`
     m_sec = re.match(r"^([1-9][0-9]?)\.?\s+([^\s][^\n]*)", text)
+    if m_sec is not None and bool(getattr(ctx, "current_article_num", "")):
+        k_num = m_sec.group(1)
+        k_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
+        k_body = re.sub(rf"^{re.escape(k_num)}\.?\s+", "", k_rendered).strip()
+        art_id = ctx.current_article_num
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        ctx.emit(f'\n<a id="dieu-{art_id}-khoan-{k_num}"></a>\n**{k_num}.** {k_body}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
+
+    if m_sec is not None and bool(getattr(ctx, "prev_para_opens_list", False)):
+        k_num = m_sec.group(1)
+        k_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
+        k_body = re.sub(rf"^{re.escape(k_num)}\.?\s+", "", k_rendered).strip()
+        if not text.rstrip().endswith(";"):
+            ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        ctx.emit(f"{k_num}. {k_body}\n\n")
+        ctx.state_mgr.reset()
+        return i + 1
+
+    # 4. Section Heading (1 to 99)
     if (
         m_sec
         and m_sec.group(2)[0].isupper()
-        and not text.rstrip().endswith(";")
+        and not text.rstrip().endswith((";", ":"))
+        and not re.search(
+            r"\b(?:phải\s+đảm\s+bảo|chịu\s+sự\s+kiểm\s+tra|có\s+hiệu\s+lực\s+thi\s+hành|"
+            r"thay\s+thế\s+cho|được\s+quy\s+định\s+trong\s+bảng)\b",
+            text,
+            re.IGNORECASE,
+        )
         and "…" not in text
         and "..." not in text
         and not _MULTICOL_CALLOUT_RE.search(getattr(obj, "text", text))
@@ -261,7 +355,7 @@ def handle_structural_heading(
             m_sec.group(2).strip(),
             re.IGNORECASE,
         )
-        and len(m_sec.group(2).split()) < 20
+        and len(m_sec.group(2).split()) < 18
         and not m_sec.group(2)
         .lower()
         .startswith(
@@ -289,23 +383,23 @@ def handle_structural_heading(
                 "cho phép",
                 "mặt ngoài",
                 "tủ chữa cháy",
+                "chỉ được",
+                "các mối liên kết",
+                "số lượng phương tiện",
             )
         )
     ):
         sec_num = m_sec.group(1)
         sec_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
         sec_title = re.sub(rf"^{re.escape(sec_num)}\.?\s+", "", sec_rendered).strip().rstrip(".")
-        anchor_id = (
-            f"phu-luc-{ctx.current_target.lower()}-muc-{sec_num}"
-            if ctx.current_target != "main"
-            else f"muc-{sec_num}"
-        )
+        anchor_id = compose_standard_clause_anchor(ctx, sec_num)
+        ctx.prev_para_opens_list = False
         ctx.emit(f'\n<a id="{anchor_id}"></a>\n## {sec_num}  {sec_title.upper()}\n\n')
         ctx.state_mgr.reset()
         return i + 1
 
     # 4. Clause Heading (e.g. 1.1, 10.2.1, F.1, G.2.1)
-    m_clause = re.match(r"^([A-Z]|[1-9][0-9]?)\.([0-9]+(?:\.[0-9]+)*)\.?\s+([^\n]+)", text)
+    m_clause = re.match(r"^([A-ZĐ]|[1-9][0-9]?)\.([0-9]+(?:\.[0-9]+)*)\.?\s+([^\n]+)", text)
     if m_clause:
         cl_num = f"{m_clause.group(1)}.{m_clause.group(2)}"
         cl_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
@@ -314,7 +408,8 @@ def handle_structural_heading(
             "",
             cl_rendered,
         ).strip()
-        anchor = f"muc-{cl_num.lower().replace('.', '-')}"
+        anchor = compose_standard_clause_anchor(ctx, cl_num)
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
         ctx.emit(f'\n<a id="{anchor}"></a>\n### {cl_num}  {cl_title}\n\n')
         ctx.state_mgr.reset()
         return i + 1

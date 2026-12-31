@@ -7,18 +7,38 @@ import csv
 import hashlib
 import io
 import json
-import os
 import re
-import signal
-import subprocess
-import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
+from ccba_legal.converters._openxml_sym_decoder import (
+    decode_sym_char,
+    decode_symbol_font_text,
+)
+from ccba_legal.converters._table_grid_topology_v25 import (
+    clamp_overspanned_table_width_v25,
+    coalesce_same_leaf_header_subcolumns_v25,
+    has_dropped_var_double_operator,
+    is_poisoned_inline_formula,
+    is_section_banner_span_text,
+    map_xml_cols_to_csv_cols_v25,
+    resolve_coalesced_csv_cell_fallback_v25,
+)
+from ccba_legal.converters._table_schema_v25 import build_table_rows_dicts
+from ccba_legal.converters._vbpl_openxml_helpers import (
+    ensure_rid_cell_diagram as _ensure_rid_diagram,
+)
+from ccba_legal.converters._vbpl_openxml_helpers import (
+    parse_docx_table_headers_and_cells as _parse_docx_table_headers_and_cells,
+)
+from ccba_legal.converters._vbpl_openxml_helpers import (
+    save_table_media_bytes_as_png as _save_media_bytes_as_png,  # noqa: F401
+)
 from ccba_legal.converters._vision_tiny_preprocessor import (
     _DIAGRAM_HEADER_RE,
     _FOOTNOTE_ROW_PREFIX_RE,
@@ -31,7 +51,6 @@ from ccba_legal.converters._vision_tiny_preprocessor import (
     markdown_cell_to_csv_cell,
     normalize_latex_nfc,
     unfold_two_up_parallel_table,
-    unique_json_headers,
 )
 from ccba_legal.converters._vision_tiny_preprocessor import (
     parse_caption_table_num as _parse_caption_table_num,
@@ -52,165 +71,37 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
-def _is_clean_latex_snippet(txt: str) -> bool:
+def _is_clean_latex_snippet(txt: str, doc_id: str = "") -> bool:
     s = txt.strip()
     return bool(
-        s and "`" not in s and "<!--" not in s and not _PLACEHOLDER_OR_COT_CELL_RE.search(s)
+        s
+        and "`" not in s
+        and "<!--" not in s
+        and not _PLACEHOLDER_OR_COT_CELL_RE.search(s)
+        and not is_poisoned_inline_formula(s, doc_id)
+        and not has_dropped_var_double_operator(s)
     )
 
 
-def _save_media_bytes_as_png(
-    raw_bytes: bytes, ext: str, dst_png: Path, allowed_root: Path | None = None
-) -> bool:
-    """Write raster or WMF/EMF bytes deterministically to `dst_png` with symlink containment."""
-    root_guard = allowed_root if allowed_root is not None else dst_png.parent.parent
-    for anc in (dst_png, dst_png.parent, dst_png.parent.parent, root_guard):
-        if anc.is_symlink():
-            raise ValueError(f"Refusing symlink path: {anc}")
-    if not dst_png.resolve().is_relative_to(root_guard.resolve()):
-        raise ValueError(f"Refusing path outside allowed root: {dst_png}")
-    dst_png.parent.mkdir(parents=True, exist_ok=True)
-    if dst_png.is_symlink() or dst_png.parent.is_symlink():
-        raise ValueError(f"Refusing symlink target: {dst_png}")
-    if dst_png.is_file() and dst_png.stat().st_size > 0:
-        return True
-    low_ext = ext.lower().lstrip(".")
-    if low_ext not in ("wmf", "emf"):
+def _read_cached_vision_latex(cache_dir: Path | None, sha: str, doc_id: str = "") -> str:
+    """Read cached formula LaTeX from either `<sha>.json` or `<sha>.txt`."""
+    if not sha or cache_dir is None:
+        return ""
+    jf = cache_dir / f"{sha}.json"
+    if jf.is_file():
         try:
-            with Image.open(io.BytesIO(raw_bytes)) as im:
-                if im.mode in ("RGBA", "LA", "P"):
-                    rgba = im.convert("RGBA")
-                    bg = Image.new("RGB", rgba.size, (255, 255, 255))
-                    bg.paste(rgba, mask=rgba.split()[-1])
-                    bg.save(dst_png, format="PNG", optimize=True)
-                else:
-                    im.convert("RGB").save(dst_png, format="PNG", optimize=True)
-            return True
-        except Exception:
+            obj = json.loads(jf.read_text(encoding="utf-8"))
+            ltx = normalize_latex_nfc(str(obj.get("katex") or obj.get("latex") or ""))
+            if _is_clean_latex_snippet(ltx, doc_id):
+                return ltx
+        except (OSError, json.JSONDecodeError):
             pass
-    with tempfile.TemporaryDirectory() as tmpd:
-        src_f = Path(tmpd) / f"cell.{low_ext or 'wmf'}"
-        src_f.write_bytes(raw_bytes)
-        u_opt = f"-env:UserInstallation={(Path(tmpd) / 'lo').resolve().as_uri()}"
-        cmd = [
-            "libreoffice",
-            u_opt,
-            "--headless",
-            "--convert-to",
-            "png",
-            "--outdir",
-            tmpd,
-            str(src_f),
-        ]
-        proc: subprocess.Popen[bytes] | None = None
-        try:
-            proc = subprocess.Popen(
-                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
-            )
-            proc.wait(timeout=25)
-            out_f = Path(tmpd) / "cell.png"
-            if out_f.is_file() and out_f.stat().st_size > 0:
-                dst_png.write_bytes(out_f.read_bytes())
-                return True
-        except subprocess.TimeoutExpired:
-            if proc is not None:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError:
-                    proc.kill()
-                proc.wait()
-            return False
-        except Exception:
-            return False
-    return False
-
-
-def _ensure_rid_diagram(
-    rid: str,
-    t_slug: str,
-    diag_map: dict[str, str],
-    rels: dict[str, str],
-    zf: zipfile.ZipFile,
-    images_dir: Path,
-    rel_prefix: str = "figures/images/",
-    allowed_root: Path | None = None,
-) -> None:
-    if rid in diag_map or rid not in rels:
-        return
-    tgt = "word/" + rels[rid].lstrip("/").removeprefix("word/")
-    if tgt not in zf.namelist():
-        return
-    raw_b = zf.read(tgt)
-    fname = f"tbl_{t_slug}_{hashlib.sha256(raw_b).hexdigest()[:10]}.png"
-    if _save_media_bytes_as_png(raw_b, Path(tgt).suffix, images_dir / fname, allowed_root):
-        diag_map[rid] = f"![Sơ đồ]({rel_prefix}{fname})"
-
-
-def _parse_docx_table_headers_and_cells(
-    tbl_el: ET.Element,
-) -> tuple[int, dict[int, str], list[list[tuple[ET.Element, int, bool]]]]:
-    """Build 2D virtual column headers and `(tc_el, col_idx, is_vmerge_cont)` per row."""
-    trs = tbl_el.findall(f"./{{{_W_NS}}}tr")
-    raw_grid: list[list[tuple[ET.Element, int, bool]]] = []
-    for tr in trs:
-        ci = 0
-        row_items: list[tuple[ET.Element, int, bool]] = []
-        for tc in tr.findall(f"./{{{_W_NS}}}tc"):
-            gs = tc.find(f"./{{{_W_NS}}}tcPr/{{{_W_NS}}}gridSpan")
-            span = int(gs.attrib.get(f"{{{_W_NS}}}val", "1")) if gs is not None else 1
-            vm = tc.find(f"./{{{_W_NS}}}tcPr/{{{_W_NS}}}vMerge")
-            is_cont = vm is not None and vm.attrib.get(f"{{{_W_NS}}}val", "continue") != "restart"
-            for k in range(span):
-                row_items.append((tc, ci + k, is_cont))
-            ci += span
-        raw_grid.append(row_items)
-
-    hdr_rows = 1
-    row0_restarts = {
-        col_i
-        for tc, col_i, _ in (raw_grid[0] if raw_grid else [])
-        if tc.find(f"./{{{_W_NS}}}tcPr/{{{_W_NS}}}vMerge") is not None
-        and tc.find(f"./{{{_W_NS}}}tcPr/{{{_W_NS}}}vMerge").attrib.get(  # type: ignore[union-attr]
-            f"{{{_W_NS}}}val", "continue"
-        )
-        == "restart"
-    }
-    active_hdr_vmerge = set(row0_restarts)
-    for ri in range(1, min(3, len(trs))):
-        tr = trs[ri]
-        has_flag = tr.find(f"./{{{_W_NS}}}trPr/{{{_W_NS}}}tblHeader") is not None
-        max_p = max(
-            (len(tc.findall(f"./{{{_W_NS}}}p")) for tc in tr.findall(f"./{{{_W_NS}}}tc")),
-            default=1,
-        )
-        cont_cols = {col_i for _, col_i, is_c in raw_grid[ri] if is_c}
-        continues_from_row0 = bool(active_hdr_vmerge and (cont_cols & active_hdr_vmerge))
-        active_hdr_vmerge = cont_cols & active_hdr_vmerge
-        if has_flag or (continues_from_row0 and max_p <= 3):
-            hdr_rows = ri + 1
-        elif (
-            ri == 1
-            and not row0_restarts
-            and len(trs[0].findall(f"./{{{_W_NS}}}tc")) < len(tr.findall(f"./{{{_W_NS}}}tc"))
-            and max_p == 1
-            and not any(_xml_rids(tc) for tc, _, _ in raw_grid[ri])
-        ):
-            hdr_rows = 2
-        else:
-            break
-
-    col_parts: dict[int, list[str]] = {}
-    prev_tc_by_col: dict[int, ET.Element] = {}
-    for ri in range(min(hdr_rows, len(raw_grid))):
-        for tc, col_i, is_cont in raw_grid[ri]:
-            src_tc = prev_tc_by_col.get(col_i, tc) if is_cont else tc
-            prev_tc_by_col[col_i] = src_tc
-            txt = _xml_plain_text(src_tc)
-            if txt and txt not in col_parts.setdefault(col_i, []):
-                col_parts[col_i].append(txt)
-
-    col_headers = {c: " — ".join(parts) for c, parts in col_parts.items()}
-    return hdr_rows, col_headers, raw_grid
+    tf = cache_dir / f"{sha}.txt"
+    if tf.is_file():
+        ltx = normalize_latex_nfc(tf.read_text(encoding="utf-8", errors="ignore"))
+        if _is_clean_latex_snippet(ltx, doc_id):
+            return ltx
+    return ""
 
 
 def extract_docx_table_cell_diagrams(
@@ -364,14 +255,20 @@ def _render_xml_cell_with_overrides(
     is_diagram_cell: bool,
     diag_map: dict[str, str],
     overrides: dict[str, tuple[str, str]],
+    mtef_map: dict[str, str],
     rels: dict[str, str],
     docx_zf: zipfile.ZipFile,
     cache_dir: Path | None,
+    doc_id: str = "",
     existing_clean_fallback: str = "",
+    fallback_asset_fn: Callable[[str], str] | None = None,
 ) -> str:
-    """Render `<w:tc>` cell using `CELL_DIAGRAM`, overrides, clean Vision cache, or existing cell."""
+    """Render `<w:tc>` cell using `CELL_DIAGRAM`, overrides, MTEF OLE, Vision cache, or fallback."""
     paras: list[str] = []
     unresolved_formula_rid = False
+    can_use_existing_clean = not is_diagram_cell and _is_clean_latex_snippet(
+        existing_clean_fallback, doc_id
+    )
     for p_el in tc.findall(f"./{{{_W_NS}}}p"):
         chunks: list[str] = []
         for child in p_el:
@@ -379,11 +276,26 @@ def _render_xml_cell_with_overrides(
             if ctag == "r":
                 va = child.find(f"./{{{_W_NS}}}rPr/{{{_W_NS}}}vertAlign")
                 va_val = va.attrib.get(f"{{{_W_NS}}}val", "") if va is not None else ""
+                rf = child.find(f"./{{{_W_NS}}}rPr/{{{_W_NS}}}rFonts")
+                is_sym_font = rf is not None and (
+                    (rf.attrib.get(f"{{{_W_NS}}}ascii") or "").strip().lower() == "symbol"
+                    or (rf.attrib.get(f"{{{_W_NS}}}hAnsi") or "").strip().lower() == "symbol"
+                )
                 run_t: list[str] = []
                 for node in child.iter():
                     tag = node.tag.split("}")[-1]
-                    if tag == "t" and node.text:
-                        run_t.append(node.text.replace("\xa0", " "))
+                    if tag == "sym":
+                        sym_ch = decode_sym_char(
+                            node.attrib.get(f"{{{_W_NS}}}font"),
+                            node.attrib.get(f"{{{_W_NS}}}char"),
+                        )
+                        if sym_ch:
+                            run_t.append(sym_ch)
+                    elif tag == "t" and node.text:
+                        txt_part = node.text.replace("\xa0", " ")
+                        if is_sym_font:
+                            txt_part = decode_symbol_font_text(txt_part)
+                        run_t.append(txt_part)
                     elif tag in ("blip", "imagedata"):
                         if run_t:
                             rt_s = "".join(run_t)
@@ -410,17 +322,28 @@ def _render_xml_cell_with_overrides(
                                 if not hit:
                                     hit = overrides.get(sha[:8]) or overrides.get(sha)
                         if hit and hit[1] and not hit[1].strip().startswith("DIAGRAM:"):
-                            ltx = normalize_latex_nfc(hit[1])
-                            chunks.append(f" ${ltx}$ ")
-                            continue
-                        if sha and cache_dir is not None and (cache_dir / f"{sha}.txt").is_file():
-                            cached_ltx = normalize_latex_nfc(
-                                (cache_dir / f"{sha}.txt").read_text(
-                                    encoding="utf-8", errors="ignore"
-                                )
+                            val_s = hit[1].strip()
+                            ltx = (
+                                val_s.removeprefix("TEXT:").strip()
+                                if val_s.startswith("TEXT:")
+                                else f"${normalize_latex_nfc(val_s)}$"
                             )
-                            if _is_clean_latex_snippet(cached_ltx):
-                                chunks.append(f" ${cached_ltx}$ ")
+                            chunks.append(f" {ltx} ")
+                            continue
+                        mtef_raw = mtef_map.get(rid, "")
+                        if mtef_raw and "PLACEHOLDER" not in mtef_raw and "DIAGRAM" not in mtef_raw:
+                            m_ltx = normalize_latex_nfc(mtef_raw.splitlines()[0].strip("$").strip())
+                            if _is_clean_latex_snippet(m_ltx, doc_id):
+                                chunks.append(f" ${m_ltx}$ ")
+                                continue
+                        cached_ltx = _read_cached_vision_latex(cache_dir, sha, doc_id)
+                        if cached_ltx:
+                            chunks.append(f" ${cached_ltx}$ ")
+                            continue
+                        if not can_use_existing_clean and fallback_asset_fn is not None:
+                            fb_md = fallback_asset_fn(rid)
+                            if fb_md:
+                                chunks.append(f" {fb_md} ")
                                 continue
                         unresolved_formula_rid = True
                 if run_t:
@@ -433,19 +356,14 @@ def _render_xml_cell_with_overrides(
                         chunks.append(rt_s)
             else:
                 for node in child.iter():
-                    tag = node.tag.split("}")[-1]
-                    if tag == "t" and node.text:
+                    if node.tag.split("}")[-1] == "t" and node.text:
                         chunks.append(node.text.replace("\xa0", " "))
         p_txt = " ".join("".join(chunks).split()).strip().replace("|", "&#124;")
         p_txt = re.sub(r"(?<=[0-9A-Za-zÀ-ỹĐđ])\s+([1-9]\))(?=\s|$|,|;)", r"<sup>\1</sup>", p_txt)
         if p_txt:
             paras.append(p_txt)
 
-    if (
-        unresolved_formula_rid
-        and not is_diagram_cell
-        and _is_clean_latex_snippet(existing_clean_fallback)
-    ):
+    if unresolved_formula_rid and can_use_existing_clean:
         return existing_clean_fallback
     return "<br>".join(paras)
 
@@ -468,9 +386,13 @@ def rehydrate_table_cell_media_and_grids(
             cache_dir = parent / ".md" / "cache" / "formula_vision"
             break
 
+    from ccba_legal.formula_harvester import harvest_docx_formula_images
+
+    doc_id = bundle_dir.name
     images_dir = bundle_dir / "figures" / "images"
     diag_map = extract_docx_table_cell_diagrams(Path(docx_p), images_dir, allowed_root=bundle_dir)
     overrides = load_bundle_formula_overrides(bundle_dir)
+    mtef_map = harvest_docx_formula_images(Path(docx_p), skip_vision=True)
     rels = {
         el.attrib.get("Id", ""): el.attrib.get("Target", "")
         for el in ET.fromstring(docx_zf.read("word/_rels/document.xml.rels"))
@@ -525,7 +447,10 @@ def rehydrate_table_cell_media_and_grids(
                 csv_rows = [r for r in csv.reader(fh) if any(c.strip() for c in r)]
 
         csv_polluted = any(
-            _PLACEHOLDER_OR_COT_CELL_RE.search(c) or ("$" in c and "`" in c)
+            _PLACEHOLDER_OR_COT_CELL_RE.search(c)
+            or ("$" in c and "`" in c)
+            or is_poisoned_inline_formula(c, doc_id)
+            or has_dropped_var_double_operator(c)
             for r in csv_rows
             for c in r
         )
@@ -534,19 +459,55 @@ def rehydrate_table_cell_media_and_grids(
             hdr_rows, _col_hdrs, raw_grid = _parse_docx_table_headers_and_cells(tbl_el)
             if not raw_grid:
                 continue
-            n_cols = max((len(r) for r in raw_grid), default=0)
-            if n_cols < 2:
-                continue
-
             tbl_rids = _xml_rids(tbl_el)
             has_diag_rid = any(r in diag_map for r in tbl_rids)
-            if not (has_diag_rid or csv_polluted):
+            has_override_rid = False
+            if tbl_rids and overrides:
+                for rid_chk in tbl_rids:
+                    if rid_chk in overrides or rid_chk.lower() in overrides:
+                        has_override_rid = True
+                        break
+                    tgt_chk = (
+                        "word/" + rels[rid_chk].lstrip("/").removeprefix("word/")
+                        if rid_chk in rels
+                        else ""
+                    )
+                    if tgt_chk and tgt_chk in docx_zf.namelist():
+                        sha_chk = hashlib.sha256(docx_zf.read(tgt_chk)).hexdigest().lower()
+                        if sha_chk[:8] in overrides or sha_chk in overrides:
+                            has_override_rid = True
+                            break
+            has_dropped_media_cell = bool(tbl_rids) and any(
+                not c.strip() for r in csv_rows[1:] for c in r
+            )
+            if not (has_diag_rid or csv_polluted or has_override_rid or has_dropped_media_cell):
                 continue
 
-            # For transposed tables where row 0 is a diagram row (e.g. Bảng 31, Bảng G.6), hdr_rows=0
+            t_slug_tbl = (stem or f"t_{t_num}").removeprefix("bang_")
+
+            def _fallback_media_asset(
+                rid_val: str,
+                _t_slug: str = t_slug_tbl,
+            ) -> str:
+                _ensure_rid_diagram(
+                    rid_val,
+                    _t_slug,
+                    diag_map,
+                    rels,
+                    docx_zf,
+                    images_dir,
+                    allowed_root=bundle_dir,
+                )
+                return diag_map.get(rid_val, "")
+
             row0_hdr = _xml_plain_text(raw_grid[0][0][0]) if raw_grid[0] else ""
             row0_diag = any(_xml_rids(tc) for tc, _, _ in raw_grid[0][1:]) if raw_grid else False
             eff_hdr_rows = 0 if _DIAGRAM_HEADER_RE.search(row0_hdr) and row0_diag else hdr_rows
+            n_cols = clamp_overspanned_table_width_v25(
+                raw_grid, eff_hdr_rows, _FOOTNOTE_ROW_PREFIX_RE
+            )
+            if n_cols < 2:
+                continue
 
             if eff_hdr_rows == 0:
                 headers_md = (
@@ -558,7 +519,7 @@ def rehydrate_table_cell_media_and_grids(
                 rendered_hdr_parts: dict[int, list[str]] = {}
                 prev_tc_col: dict[int, ET.Element] = {}
                 for ri in range(min(eff_hdr_rows, len(raw_grid))):
-                    for tc, ci, is_cont in raw_grid[ri]:
+                    for tc, ci, is_cont in raw_grid[ri][:n_cols]:
                         src_tc = prev_tc_col.get(ci, tc) if is_cont else tc
                         prev_tc_col[ci] = src_tc
                         fb_hdr = (
@@ -566,17 +527,26 @@ def rehydrate_table_cell_media_and_grids(
                             if part_idx == 0 and csv_rows and ci < len(csv_rows[0])
                             else ""
                         )
+                        fb_tier = ""
+                        if fb_hdr and " — " in fb_hdr:
+                            tiers = [t.strip() for t in fb_hdr.split(" — ") if t.strip()]
+                            fb_tier = tiers[ri] if ri < len(tiers) else ""
+                        elif ri == 0:
+                            fb_tier = fb_hdr
                         cell_s = _render_xml_cell_with_overrides(
                             src_tc,
                             is_diagram_cell=False,
                             diag_map=diag_map,
                             overrides=overrides,
+                            mtef_map=mtef_map,
                             rels=rels,
                             docx_zf=docx_zf,
                             cache_dir=cache_dir,
-                            existing_clean_fallback="",
+                            doc_id=doc_id,
+                            existing_clean_fallback=fb_tier,
+                            fallback_asset_fn=_fallback_media_asset,
                         ).replace("<br>", " ")
-                        if not cell_s and _is_clean_latex_snippet(fb_hdr):
+                        if not cell_s and _is_clean_latex_snippet(fb_hdr, doc_id):
                             cell_s = fb_hdr
                         if cell_s and cell_s not in rendered_hdr_parts.setdefault(ci, []):
                             rendered_hdr_parts[ci].append(cell_s)
@@ -585,6 +555,11 @@ def rehydrate_table_cell_media_and_grids(
                     for ci in range(n_cols)
                 ]
 
+            xml_to_csv_col = (
+                map_xml_cols_to_csv_cols_v25(headers_md, csv_rows[0])
+                if part_idx == 0 and csv_rows
+                else {}
+            )
             data_md_rows: list[list[str]] = []
             left_vmerge_flags: list[bool] = []
             right_vmerge_flags: list[bool] = []
@@ -594,7 +569,7 @@ def rehydrate_table_cell_media_and_grids(
 
             has_exp_diag_md = any(_DIAGRAM_HEADER_RE.search(h) for h in headers_md)
             for ri in range(eff_hdr_rows, len(raw_grid)):
-                row_items = raw_grid[ri]
+                row_items = raw_grid[ri][:n_cols]
                 if not row_items:
                     continue
                 row_hdr0 = _xml_plain_text(row_items[0][0])
@@ -602,6 +577,14 @@ def rehydrate_table_cell_media_and_grids(
                     continue
                 row_cells: list[str] = []
                 seen_tcs: list[ET.Element] = []
+                tc_span_bounds: dict[int, tuple[int, int]] = {}
+                for col_k, (tc_k, _, _) in enumerate(row_items):
+                    tid_k = id(tc_k)
+                    if tid_k not in tc_span_bounds:
+                        tc_span_bounds[tid_k] = (col_k, col_k)
+                    else:
+                        tc_span_bounds[tid_k] = (tc_span_bounds[tid_k][0], col_k)
+
                 for ci in range(n_cols):
                     if ci >= len(row_items):
                         row_cells.append("")
@@ -609,11 +592,21 @@ def rehydrate_table_cell_media_and_grids(
                     tc, _, is_cont = row_items[ci]
                     if tc not in seen_tcs:
                         seen_tcs.append(tc)
+                    sp_start, sp_end = tc_span_bounds.get(id(tc), (ci, ci))
+                    sp_width = sp_end - sp_start + 1
+                    vm_el = tc.find(f"./{{{_W_NS}}}tcPr/{{{_W_NS}}}vMerge")
                     fb_cell = (
-                        csv_rows[data_cursor][ci]
+                        resolve_coalesced_csv_cell_fallback_v25(
+                            ci=ci,
+                            tc=tc,
+                            row_items=row_items,
+                            headers_md=headers_md,
+                            csv_rows=csv_rows,
+                            data_cursor=data_cursor,
+                            xml_to_csv_col=xml_to_csv_col,
+                            doc_id=doc_id,
+                        )
                         if part_idx == 0
-                        and data_cursor < len(csv_rows)
-                        and ci < len(csv_rows[data_cursor])
                         else ""
                     )
                     is_diag = (
@@ -643,17 +636,27 @@ def rehydrate_table_cell_media_and_grids(
                     if is_cont and ci in prev_data_cell:
                         val = prev_data_cell[ci]
                     else:
-                        val = _render_xml_cell_with_overrides(
+                        raw_val = _render_xml_cell_with_overrides(
                             tc,
                             is_diagram_cell=is_diag,
                             diag_map=diag_map,
                             overrides=overrides,
+                            mtef_map=mtef_map,
                             rels=rels,
                             docx_zf=docx_zf,
                             cache_dir=cache_dir,
+                            doc_id=doc_id,
                             existing_clean_fallback=fb_cell,
+                            fallback_asset_fn=_fallback_media_asset,
                         )
-                        prev_data_cell[ci] = val
+                        if vm_el is None:
+                            prev_data_cell.pop(ci, None)
+                        if not is_diag and is_section_banner_span_text(raw_val, sp_width, n_cols):
+                            val = f"**{raw_val.strip('*')}**" if ci == sp_start else ""
+                        else:
+                            val = raw_val
+                            if vm_el is not None:
+                                prev_data_cell[ci] = val
                     row_cells.append(val)
 
                 if not any(c.strip() for c in row_cells) or is_footnote_leadin_row(row_cells):
@@ -701,6 +704,9 @@ def rehydrate_table_cell_media_and_grids(
                 if ok_exp and len(exp_rows) > len(data_md_rows):
                     data_md_rows = exp_rows
 
+            headers_md, data_md_rows = coalesce_same_leaf_header_subcolumns_v25(
+                headers_md, data_md_rows
+            )
             full_md_grid = [headers_md, *data_md_rows]
             canonical_md_grids_by_num.setdefault(t_num, []).append(full_md_grid)
             stats["tables_resynced"] += 1
@@ -710,7 +716,6 @@ def rehydrate_table_cell_media_and_grids(
             merged_hdrs = part_grids[0][0]
             merged_data = [r for g in part_grids for r in g[1:] if len(r) == len(merged_hdrs)]
             csv_hdrs = [markdown_cell_to_csv_cell(h) for h in merged_hdrs]
-            json_keys = unique_json_headers(csv_hdrs)
             csv_data = [[markdown_cell_to_csv_cell(c) for c in r] for r in merged_data]
             cp_target = bundle_dir / "tables" / "csv" / f"{stem}.csv"
             with open(cp_target, "w", encoding="utf-8-sig", newline="") as fh:
@@ -725,16 +730,9 @@ def rehydrate_table_cell_media_and_grids(
                 try:
                     jdata = json.loads(jp.read_text(encoding="utf-8"))
                     jdata["headers"] = csv_hdrs
-                    jdata["rows"] = [
-                        {
-                            "_row_id": r_i,
-                            **{
-                                json_keys[c_i]: re.sub(r"<[^>]+>", " ", val).strip()
-                                for c_i, val in enumerate(r_vals)
-                            },
-                        }
-                        for r_i, r_vals in enumerate(csv_data, 1)
-                    ]
+                    jdata["rows"] = build_table_rows_dicts(csv_hdrs, csv_data)
+                    jdata["rows_count"] = len(jdata["rows"])
+                    jdata["columns_count"] = len(csv_hdrs)
                     jp.write_text(
                         json.dumps(jdata, ensure_ascii=False, indent=2) + "\n",
                         encoding="utf-8",

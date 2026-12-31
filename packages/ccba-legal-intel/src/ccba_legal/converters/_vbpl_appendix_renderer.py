@@ -296,7 +296,7 @@ def _extract_form_toc_titles(elements: list[etree._Element]) -> dict[str, str]:
 
 def _extract_title_from_elements(elements: list[etree._Element], fallback: str) -> str:
     """Extract clean Vietnamese heading title for an appendix or form from its top paragraphs."""
-    from ccba_legal.converters.vbpl_admin import extract_clean_template_title
+    from ccba_legal.converters._vbpl_template_helpers import extract_clean_template_title
 
     lines: list[str] = []
     for el in elements[:18]:
@@ -333,6 +333,28 @@ def _extract_title_from_elements(elements: list[etree._Element], fallback: str) 
     return title
 
 
+_PROSE_AFTER_FORM_NUM_RE = re.compile(
+    r"^(?:\([a-z0-9]+\)/|"
+    r"(?:lập|được|quy\s+định|nêu|tại|theo|kèm|áp\s+dụng|dùng|sử\s+dụng|như|của|phải|"
+    r"có|là|bao\s+gồm|để|trên|dưới|trong|về|khi|nếu|cho)\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_structural_form_header(txt: str, match: re.Match[str]) -> bool:
+    """Distinguish real `Mẫu số XX` form headers (up to 380 chars) from inline prose mentions."""
+    if len(txt) > 380:
+        return False
+    tail = (match.group(2) or "").strip()
+    if not tail:
+        return True
+    if _PROSE_AFTER_FORM_NUM_RE.match(tail):
+        return False
+    if len(txt) > 140 and txt.endswith((",", ";")):
+        return False
+    return True
+
+
 def _split_forms_in_appendix(
     elements: list[etree._Element],
 ) -> list[tuple[str, list[etree._Element]]]:
@@ -343,7 +365,7 @@ def _split_forms_in_appendix(
             continue
         txt = _elem_plain_text(el)
         m_f = _FORM_NUM_RE.match(txt)
-        if m_f and len(txt) <= 140:
+        if m_f and _is_structural_form_header(txt, m_f):
             raw_num = m_f.group(1)
             norm_num = raw_num.zfill(2) if raw_num.isdigit() else raw_num
             raw_starts.append((idx, norm_num))
@@ -424,7 +446,7 @@ def extract_vbpl_appendices_from_docx(
     figures_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Extract VBPL appendices from OpenXML directly into `templates/` and `annexes/` (5-Zone OKF v2.5)."""
-    from ccba_legal.converters.vbpl_admin import (
+    from ccba_legal.converters._vbpl_template_helpers import (
         _allocate_unique_md_path,
         write_templates_catalog_v25,
     )

@@ -4,15 +4,21 @@ from __future__ import annotations
 
 from ._standard_visual_rehydrator import rehydrate_standard_visual_fidelity
 from ._table_cell_media_router import (
-    classify_table_cell_media,
     extract_docx_table_cell_diagrams,
     rehydrate_table_cell_media_and_grids,
 )
+from ._table_schema_v25 import (
+    build_table_rows_dicts,
+    normalize_staged_tables_json_v25,
+    write_table_json_v25,
+)
 from ._vbpl_appendix_renderer import extract_vbpl_appendices_from_docx
 from ._vbpl_primary_body_rehydrator import rehydrate_vbpl_primary_markdown
+from ._vbpl_template_helpers import write_templates_catalog_v25
 from ._vision_tiny_preprocessor import (
     audit_formula_symbol_consistency,
     can_safely_expand_stacked_table,
+    classify_table_cell_media,
     extract_symbol_vocabulary_from_texts,
     iter_raw_math_spans,
     normalize_latex_nfc,
@@ -39,7 +45,6 @@ from .vbpl_admin import (
     process_vbpl_bundle,
     process_vbpl_bundle_okf_v22,
     process_vbpl_bundle_okf_v24,
-    write_templates_catalog_v25,
 )
 
 __all__ = [
@@ -48,6 +53,9 @@ __all__ = [
     "FullDocStructuralScanner",
     "detect_document_pipeline",
     "classify_and_extract_tables",
+    "build_table_rows_dicts",
+    "normalize_staged_tables_json_v25",
+    "write_table_json_v25",
     "write_tables_catalog_v25",
     "write_templates_catalog_v25",
     "process_technical_standard_strategy",

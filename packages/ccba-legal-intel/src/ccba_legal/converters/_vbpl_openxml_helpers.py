@@ -3,14 +3,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import os
 import re
+import signal
+import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from lxml import etree
+from PIL import Image
 
 from ccba_legal.converters._docx_zones import (
     is_admin_quoc_hieu_table,
@@ -369,3 +375,189 @@ def collect_stitched_figure_subcaps(doc: Any | None, docx_zf: zipfile.ZipFile | 
                 if len(z_it) >= 2:
                     out.update(sc for _, _, sc in z_it if sc)
     return out
+
+
+def save_table_media_bytes_as_png(
+    raw_bytes: bytes, ext: str, dst_png: Path, allowed_root: Path | None = None
+) -> bool:
+    """Write raster or WMF/EMF bytes deterministically to `dst_png` with symlink containment."""
+    root_guard = allowed_root if allowed_root is not None else dst_png.parent.parent
+    for anc in (dst_png, dst_png.parent, dst_png.parent.parent, root_guard):
+        if anc.is_symlink():
+            raise ValueError(f"Refusing symlink path: {anc}")
+    if not dst_png.resolve().is_relative_to(root_guard.resolve()):
+        raise ValueError(f"Refusing path outside allowed root: {dst_png}")
+    dst_png.parent.mkdir(parents=True, exist_ok=True)
+    if dst_png.is_symlink() or dst_png.parent.is_symlink():
+        raise ValueError(f"Refusing symlink target: {dst_png}")
+    if dst_png.is_file() and dst_png.stat().st_size > 0:
+        return True
+    low_ext = ext.lower().lstrip(".")
+    if low_ext not in ("wmf", "emf"):
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as im:
+                if im.mode in ("RGBA", "LA", "P"):
+                    rgba = im.convert("RGBA")
+                    bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                    bg.paste(rgba, mask=rgba.split()[-1])
+                    bg.save(dst_png, format="PNG", optimize=True)
+                else:
+                    im.convert("RGB").save(dst_png, format="PNG", optimize=True)
+            return True
+        except Exception:
+            pass
+    with tempfile.TemporaryDirectory() as tmpd:
+        src_f = Path(tmpd) / f"cell.{low_ext or 'wmf'}"
+        src_f.write_bytes(raw_bytes)
+        u_opt = f"-env:UserInstallation={(Path(tmpd) / 'lo').resolve().as_uri()}"
+        cmd = [
+            "libreoffice",
+            u_opt,
+            "--headless",
+            "--convert-to",
+            "png",
+            "--outdir",
+            tmpd,
+            str(src_f),
+        ]
+        proc: subprocess.Popen[bytes] | None = None
+        try:
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+            )
+            proc.wait(timeout=25)
+            out_f = Path(tmpd) / "cell.png"
+            if out_f.is_file() and out_f.stat().st_size > 0:
+                dst_png.write_bytes(out_f.read_bytes())
+                return True
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+                proc.wait()
+            return False
+        except Exception:
+            return False
+    return False
+
+
+def ensure_rid_cell_diagram(
+    rid: str,
+    t_slug: str,
+    diag_map: dict[str, str],
+    rels: dict[str, str],
+    zf: zipfile.ZipFile,
+    images_dir: Path,
+    rel_prefix: str = "figures/images/",
+    allowed_root: Path | None = None,
+) -> None:
+    """Convert and register a DOCX cell diagram `rId` into `diag_map`."""
+    if rid in diag_map or rid not in rels:
+        return
+    tgt = "word/" + rels[rid].lstrip("/").removeprefix("word/")
+    if tgt not in zf.namelist():
+        return
+    raw_b = zf.read(tgt)
+    fname = f"tbl_{t_slug}_{hashlib.sha256(raw_b).hexdigest()[:10]}.png"
+    if save_table_media_bytes_as_png(raw_b, Path(tgt).suffix, images_dir / fname, allowed_root):
+        diag_map[rid] = f"![Sơ đồ]({rel_prefix}{fname})"
+
+
+def parse_docx_table_headers_and_cells(
+    tbl_el: ET.Element,
+) -> tuple[int, dict[int, str], list[list[tuple[ET.Element, int, bool]]]]:
+    """Build 2D virtual column headers (1..4 tiers) and `(tc_el, col_idx, is_vmerge_cont)` per row."""
+    from ccba_legal.converters._vision_tiny_preprocessor import xml_plain_text, xml_rids
+
+    trs = tbl_el.findall(f"./{{{W_NS}}}tr")
+    raw_grid: list[list[tuple[ET.Element, int, bool]]] = []
+    for tr in trs:
+        ci = 0
+        row_items: list[tuple[ET.Element, int, bool]] = []
+        for tc in tr.findall(f"./{{{W_NS}}}tc"):
+            gs = tc.find(f"./{{{W_NS}}}tcPr/{{{{W_NS}}}}gridSpan".replace("{W_NS}", W_NS))
+            span = int(gs.attrib.get(f"{{{W_NS}}}val", "1")) if gs is not None else 1
+            vm = tc.find(f"./{{{W_NS}}}tcPr/{{{{W_NS}}}}vMerge".replace("{W_NS}", W_NS))
+            is_cont = vm is not None and vm.attrib.get(f"{{{W_NS}}}val", "continue") != "restart"
+            for k in range(span):
+                row_items.append((tc, ci + k, is_cont))
+            ci += span
+        raw_grid.append(row_items)
+
+    hdr_rows = 1
+    row0_restarts = {
+        col_i
+        for tc, col_i, _ in (raw_grid[0] if raw_grid else [])
+        if tc.find(f"./{{{W_NS}}}tcPr/{{{{W_NS}}}}vMerge".replace("{W_NS}", W_NS)) is not None
+        and tc.find(f"./{{{W_NS}}}tcPr/{{{{W_NS}}}}vMerge".replace("{W_NS}", W_NS)).attrib.get(  # type: ignore[union-attr]
+            f"{{{W_NS}}}val", "continue"
+        )
+        == "restart"
+    }
+    active_hdr_vmerge = set(row0_restarts)
+    for ri in range(1, min(4, len(trs))):
+        tr = trs[ri]
+        has_flag = (
+            tr.find(f"./{{{W_NS}}}trPr/{{{{W_NS}}}}tblHeader".replace("{W_NS}", W_NS)) is not None
+        )
+        max_p = max(
+            (len(tc.findall(f"./{{{W_NS}}}p")) for tc in tr.findall(f"./{{{W_NS}}}tc")),
+            default=1,
+        )
+        cont_cols = {col_i for _, col_i, is_c in raw_grid[ri] if is_c}
+        continues_from_row0 = bool(active_hdr_vmerge and (cont_cols & active_hdr_vmerge))
+        active_hdr_vmerge = cont_cols & active_hdr_vmerge
+        if has_flag or (continues_from_row0 and max_p <= 3):
+            hdr_rows = ri + 1
+        elif (
+            ri == 1
+            and not row0_restarts
+            and len(trs[0].findall(f"./{{{W_NS}}}tc")) < len(tr.findall(f"./{{{W_NS}}}tc"))
+            and max_p == 1
+            and not any(xml_rids(tc) for tc, _, _ in raw_grid[ri])
+        ):
+            hdr_rows = 2
+        else:
+            break
+
+    col_parts: dict[int, list[str]] = {}
+    prev_tc_by_col: dict[int, ET.Element] = {}
+    for ri in range(min(hdr_rows, len(raw_grid))):
+        for tc, col_i, is_cont in raw_grid[ri]:
+            src_tc = prev_tc_by_col.get(col_i, tc) if is_cont else tc
+            prev_tc_by_col[col_i] = src_tc
+            txt = xml_plain_text(src_tc)
+            if txt and txt not in col_parts.setdefault(col_i, []):
+                col_parts[col_i].append(txt)
+
+    col_headers = {c: " — ".join(parts) for c, parts in col_parts.items()}
+    return hdr_rows, col_headers, raw_grid
+
+
+def clamp_overspanned_table_width_v25(
+    raw_grid: list[list[tuple[ET.Element, int, bool]]],
+    eff_hdr_rows: int,
+    footnote_prefix_re: re.Pattern[str],
+) -> int:
+    """Clamp phantom trailing columns caused solely by overspanned `gridSpan` on trailing rows."""
+    from ccba_legal.converters._vision_tiny_preprocessor import xml_plain_text
+
+    n_cols = max((len(r) for r in raw_grid), default=0)
+    if eff_hdr_rows <= 0 or not raw_grid:
+        return n_cols
+    hdr_w = max(
+        (len(raw_grid[r]) for r in range(min(eff_hdr_rows, len(raw_grid)))),
+        default=n_cols,
+    )
+    if hdr_w < 2 or n_cols <= hdr_w:
+        return n_cols
+    for ri in range(eff_hdr_rows, len(raw_grid)):
+        r_items = raw_grid[ri]
+        if len(r_items) <= hdr_w or footnote_prefix_re.match(xml_plain_text(r_items[0][0])):
+            continue
+        base_tc = r_items[hdr_w - 1][0]
+        if any(r_items[k][0] is not base_tc for k in range(hdr_w, len(r_items))):
+            return n_cols
+    return hdr_w

@@ -36,7 +36,9 @@ GREEK_MAP: dict[str, str] = {
     "Ω": r"\Omega",
 }
 
-INLINE_SYMBOLS_MAP: dict[str, str] = {
+# Historical TCVN-5574/2737 relationship map kept ONLY for retroactive decontamination lookup.
+# Active INLINE_SYMBOLS_MAP MUST stay empty so local DOCX rId* never poison other standards (PAT-01).
+LEGACY_INLINE_SYMBOLS_MAP: dict[str, str] = {
     "rId18": r"\ell",
     "rId19": r"\bar{\epsilon}",
     "rId28": r"\bar{b}",
@@ -53,6 +55,8 @@ INLINE_SYMBOLS_MAP: dict[str, str] = {
     "rId127": r"\frac{q_{sw,1} Z_1}{R_s A_{s,1}}",
     "rId131": r"\frac{q_{sw,1} Z_1}{R_s A_{s,1}}",
 }
+
+INLINE_SYMBOLS_MAP: dict[str, str] = {}
 
 MATH_OPERATORS_MAP: dict[str, str] = {
     "≤": r"\le",

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ROMAN_TO_INT",
+    "count_distinct_standard_parts",
     "extract_document_blocks",
     "find_normative_start_index",
     "find_standard_header_start_index",
@@ -192,8 +193,12 @@ def process_preamble_blocks(
             else:
                 continue
 
-        m_p_q = re.match(r"^(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?$", t, re.IGNORECASE)
-        m_p_p = re.match(r"^(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b", t, re.IGNORECASE)
+        m_p_q = re.match(
+            r"^\*{0,2}(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?\*{0,2}$",
+            t,
+            re.IGNORECASE,
+        )
+        m_p_p = re.match(r"^\*{0,2}(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b", t, re.IGNORECASE)
         if m_p_q:
             ctx.current_part = f"p{int(m_p_q.group(1)):02d}"
         elif m_p_p:
@@ -215,3 +220,37 @@ def process_preamble_blocks(
 
     if preamble_parts:
         ctx.body_md_parts.append("".join(preamble_parts) + "\n---\n\n")
+
+
+def count_distinct_standard_parts(
+    blocks: list[tuple[str, Any]],
+    initial_part: str | None = None,
+) -> int:
+    """Count distinct multi-part identifiers (`p01..pNN`) across normative document blocks."""
+    parts: set[str] = set()
+    if initial_part:
+        parts.add(initial_part)
+    part_phan_re = re.compile(
+        r"^\*{0,2}(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b(?:\s*[:–—\-]\s*.*)?$",
+        re.IGNORECASE,
+    )
+    part_qcvn_re = re.compile(
+        r"^\*{0,2}(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?\*{0,2}$",
+        re.IGNORECASE,
+    )
+    for b_type, obj in blocks:
+        if b_type != "p":
+            continue
+        t = obj.text.strip()
+        if not t:
+            continue
+        m_phan = part_phan_re.match(t)
+        if m_phan:
+            p_num = parse_part_number(m_phan.group(1))
+            if p_num is not None:
+                parts.add(f"p{p_num:02d}")
+            continue
+        m_qcvn = part_qcvn_re.match(t)
+        if m_qcvn:
+            parts.add(f"p{int(m_qcvn.group(1)):02d}")
+    return len(parts)

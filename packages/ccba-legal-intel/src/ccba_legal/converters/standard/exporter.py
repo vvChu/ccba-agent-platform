@@ -76,7 +76,7 @@ def build_frontmatter_yaml(bundle_dir: Path, doc_meta: dict[str, Any] | None = N
             "qcvn" if "qcvn" in bundle_dir.name.lower() else "tcvn",
             "quy_chuan_ky_thuat" if "qcvn" in bundle_dir.name.lower() else "tieu_chuan_ky_thuat",
         ],
-        "timestamp": "2026-08-26T00:00:00Z",
+        "timestamp": str(issued_date or ""),
         "resource": f"legal_docs/02_qcvn/{bundle_dir.name}/{bundle_dir.name}.md"
         if "qcvn" in bundle_dir.name.lower()
         else f"legal_docs/03_tcvn/{bundle_dir.name}/{bundle_dir.name}.md",
@@ -148,8 +148,14 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
             "| :---: | :--- | :---: | :---: |",
         ]
         nav_matrix.extend(nav_rows)
+        fig_line = (
+            "- **Tra cứu Sơ Đồ Hình Vẽ:** Tra cứu ảnh nét cao và đặc tả phân vùng tại "
+            "[Danh Mục Hình Vẽ & Sơ Đồ Kỹ Thuật](figures/figures_catalog.yaml).\n"
+            if (ctx.bundle_dir / "figures").is_dir()
+            else ""
+        )
         nav_matrix.append(
-            f"\n---\n\n## 📊 HỆ THỐNG TRA CỨU BẢNG & SƠ ĐỒ KỸ THUẬT\n\n- **Tra cứu {len(ctx.tables_extracted)} Bảng Số Liệu:** Tra cứu chi tiết dạng CSV/JSON tại [Thư mục Bảng Số Liệu](tables/README.md).\n- **Tra cứu Sơ Đồ Hình Vẽ:** Tra cứu ảnh nét cao và đặc tả phân vùng tại [Danh Mục Sơ Đồ Khí Động](figures/figures_catalog.yaml).\n\n"
+            f"\n---\n\n## 📊 HỆ THỐNG TRA CỨU BẢNG & SƠ ĐỒ KỸ THUẬT\n\n- **Tra cứu {len(ctx.tables_extracted)} Bảng Số Liệu:** Tra cứu chi tiết dạng CSV/JSON tại [Thư mục Bảng Số Liệu](tables/README.md).\n{fig_line}\n"
         )
         ctx.body_md_parts.append("\n".join(nav_matrix))
 
@@ -181,6 +187,22 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
                 f"| `{t['table_id']}` | {t['title']} | [CSV]({csv_rel}) | [JSON]({json_rel}) |"
             )
         (tables_dir / "README.md").write_text("\n".join(tbl_readme) + "\n", encoding="utf-8")
+
+    # 3B. Single-Pass Idempotent Visual Rehydration BEFORE AST & Index Generation (GAP-03)
+    raw_docx_p = getattr(ctx, "docx_path", None)
+    if raw_docx_p is not None and Path(raw_docx_p).is_file():
+        from ccba_legal.converters._standard_visual_rehydrator import (
+            rehydrate_standard_visual_fidelity,
+        )
+
+        rehydrate_standard_visual_fidelity(ctx.bundle_dir, Path(raw_docx_p))
+
+    from ccba_legal.packager._markdown_anchor_hygiene_v25 import (
+        normalize_bundle_markdown_anchors_v25,
+    )
+
+    std_cat = "02_qcvn" if "qcvn" in ctx.bundle_dir.name.lower() else "03_tcvn"
+    normalize_bundle_markdown_anchors_v25(ctx.bundle_dir, std_cat, is_vbhn=False)
 
     # 4. Generate AST and QA Benchmarks
     clauses, qa_list = generate_bundle_ast_and_qa(ctx.bundle_dir)
@@ -214,8 +236,8 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
         m_data.setdefault("status", "active")
         m_data.setdefault("issued_by", "Bộ Xây dựng" if is_qcvn else "Bộ Khoa học và Công nghệ")
         m_data.setdefault("signer", "")
-        m_data.setdefault("issued_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        m_data.setdefault("effective_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+        m_data.setdefault("issued_date", "")
+        m_data.setdefault("effective_date", "")
         m_data.setdefault("pdf_path", f"./sources/{ctx.bundle_dir.name}.pdf")
         m_data.setdefault("pdf_sha256", m_data.get("pdf_sha256", "UNVERIFIED"))
         m_data.setdefault("pdf_status", m_data.get("pdf_status", "verified"))
@@ -251,12 +273,14 @@ def export_standard_bundle(ctx: StandardConversionContext) -> dict[str, Any]:
         (ctx.bundle_dir / "index.md").write_text(index_md, encoding="utf-8")
     except Exception as exc:
         print(f"Warning: Failed to write metadata.yaml in standard strategy: {exc}")
+    tpl_dir = ctx.bundle_dir / "templates"
+    tpl_cnt = len(list(tpl_dir.rglob("*.md"))) if tpl_dir.is_dir() else 0
     return {
         "status": "success",
         "bundle": ctx.bundle_dir.name,
         "archetype": "TECHNICAL_TCVN",
         "clauses_count": len(clauses),
-        "templates_count": 0,
+        "templates_count": tpl_cnt,
         "tables_count": len(ctx.tables_extracted),
         "qa_count": len(qa_list),
     }

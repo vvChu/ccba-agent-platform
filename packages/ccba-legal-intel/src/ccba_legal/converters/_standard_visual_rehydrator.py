@@ -26,6 +26,10 @@ from ccba_legal.converters._standard_figure_fence import (
 from ccba_legal.converters._table_cell_media_router import (
     rehydrate_table_cell_media_and_grids,
 )
+from ccba_legal.converters._table_grid_topology_v25 import (
+    coalesce_markdown_duplicate_header_tables_v25,
+    heal_poisoned_inline_symbols_from_docx,
+)
 from ccba_legal.converters._vbpl_openxml_helpers import (
     collect_stitched_figure_subcaps,
     extract_docx_equation_tags,
@@ -328,19 +332,28 @@ def _detach_trapped_table_footnotes_md(text: str) -> tuple[str, int]:
 
 
 def _fix_reversed_table_notes(text: str) -> str:
-    """Pull displaced `CHÚ THÍCH 1` (emitted after a `CHÚ THÍCH 2..N` blockquote) back to #1 inside it."""
+    """Pull displaced `CHÚ THÍCH 1` (or unnumbered Note 1) emitted after `CHÚ THÍCH 2..N` back to #1."""
     pat = re.compile(
         r"((?:^>[ \t]*(?:\*\*)?CHÚ\s+THÍCH\s+2:(?:\*\*)?[^\n]*\n)(?:^>[^\n]*\n)*)"
-        r"\s*\n((?:\*\*)?CHÚ\s+THÍCH\s+1:(?:\*\*)?[^\n]*)",
+        r"(?:\s*\n((?:\*\*)?CHÚ\s+THÍCH(?:\s+1)?:(?:\*\*)?[^\n]*))?",
         re.IGNORECASE | re.MULTILINE,
     )
 
     def _swap(m: re.Match[str]) -> str:
         bq_lines = [ln.rstrip() for ln in m.group(1).splitlines()]
-        # Trim trailing empty '>' lines inside blockquote
+        trailing_n1 = (m.group(2) or "").strip()
+        if not trailing_n1:
+            # Check if last note inside blockquote is an unnumbered `> **CHÚ THÍCH:** ...`
+            for idx in range(len(bq_lines) - 1, -1, -1):
+                inner_cand = re.sub(r"^>[ \t]*", "", bq_lines[idx]).strip()
+                if re.match(r"^(?:\*\*)?CHÚ\s+THÍCH:(?:\*\*)?\s+\S", inner_cand, re.IGNORECASE):
+                    trailing_n1 = inner_cand
+                    bq_lines = bq_lines[:idx]
+                    break
+        if not trailing_n1:
+            return m.group(0)
         while bq_lines and bq_lines[-1].strip() == ">":
             bq_lines.pop()
-        # Normalize "**CHÚ THÍCH N:**" consistently across all lines in the unified blockquote
         norm_bq: list[str] = []
         for ln in bq_lines:
             inner = re.sub(r"^>[ \t]*", "", ln)
@@ -352,12 +365,13 @@ def _fix_reversed_table_notes(text: str) -> str:
             )
             norm_bq.append(f"> {inner}" if inner else ">")
         n1 = re.sub(
-            r"^(?:\*\*)?CHÚ\s+THÍCH\s+1:(?:\*\*)?\s*",
+            r"^(?:\*\*)?CHÚ\s+THÍCH(?:\s+1)?:(?:\*\*)?\s*",
             "**CHÚ THÍCH 1:** ",
-            m.group(2).strip(),
+            trailing_n1,
             flags=re.IGNORECASE,
         )
-        return f"> {n1}\n>\n" + "\n".join(norm_bq)
+        suffix = "\n" if m.group(0).endswith("\n") and not m.group(2) else ""
+        return f"> {n1}\n>\n" + "\n".join(norm_bq) + suffix
 
     return pat.sub(_swap, text)
 
@@ -471,12 +485,14 @@ def rehydrate_standard_visual_fidelity(
     docx_zf: zipfile.ZipFile | None = None
     if docx_path and docx_path.is_file():
         try:
-            doc = Document(str(docx_path))
-            rels = dict(doc.part.rels)
             docx_zf = zipfile.ZipFile(docx_path, "r")
         except Exception:
-            doc = None
             docx_zf = None
+        try:
+            doc = Document(str(docx_path))
+            rels = dict(doc.part.rels)
+        except Exception:
+            doc = None
 
     per_fig_subcaps: dict[str, set[str]] = {}
     per_fig_docx_callouts: dict[str, dict[str, str]] = {}
@@ -512,6 +528,9 @@ def rehydrate_standard_visual_fidelity(
     )
 
     try:
+        stats["overrides_applied"] += heal_poisoned_inline_symbols_from_docx(
+            bundle_dir, docx_path, md_targets
+        )
         cell_stats = rehydrate_table_cell_media_and_grids(bundle_dir, doc, docx_zf, md_targets)
         stats["diagrams_extracted"] += cell_stats["cell_diagrams_injected"]
         stats["stacked_tables_expanded"] += cell_stats["tables_unfolded_2up"]
@@ -656,16 +675,19 @@ def rehydrate_standard_visual_fidelity(
                     flags=re.M,
                 )
             md_parent = md_p.parent
+
+            def _fix_rel_tbl_link(m: re.Match[str], _parent: Path = md_parent) -> str:
+                return m.group(0) if (_parent / m.group(0)[2:-1]).exists() else "](../tables/)"
+
             text = re.sub(
                 r"\]\(\.\./tables/phu_luc_[a-z0-9_]+/?\)",
-                lambda m, _parent=md_parent: (
-                    m.group(0) if (_parent / m.group(0)[2:-1]).exists() else "](../tables/)"
-                ),
+                _fix_rel_tbl_link,
                 text,
             )
 
-            # 3E. Expand stacked `<br>` symbol glossary tables, detach trapped footnotes & fix notes
+            # 3E. Expand stacked `<br>` symbol glossary tables, coalesce dup headers, detach notes
             text = _expand_stacked_symbol_tables(text)
+            text, _coal_cnt = coalesce_markdown_duplicate_header_tables_v25(text)
             text, fn_cnt = _detach_trapped_table_footnotes_md(text)
             stats["footnotes_detached"] += fn_cnt
             text = _dedupe_consecutive_note_blockquotes(text)

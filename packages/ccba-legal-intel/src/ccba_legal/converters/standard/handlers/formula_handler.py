@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from ccba_legal.converters.omml import omml_to_latex
-from ccba_legal.converters.standard.handlers.table_handler import clean_formula_latex
 from ccba_legal.converters.standard.models import HierarchyState
+from ccba_legal.converters.technical_formulas import clean_formula_latex
 from ccba_legal.figure_extractor import render_markdown_figure_card
 
 __all__ = [

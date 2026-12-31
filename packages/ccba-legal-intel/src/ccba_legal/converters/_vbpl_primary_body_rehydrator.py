@@ -15,12 +15,9 @@ import base64
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any
 
-import yaml
 from docx import Document
 
-from ccba_legal.constants import CURRENT_OKF_SPEC, FIGURES_CATALOG_SCHEMA_VERSION
 from ccba_legal.converters._vbpl_appendix_renderer import _render_table_to_gfm
 from ccba_legal.converters._vbpl_openxml_helpers import (
     QN_W_P,
@@ -37,24 +34,13 @@ _BASE64_MD_IMG_RE = re.compile(
 
 
 def ensure_minimal_figures_catalog(bundle_dir: Path) -> None:
-    """Create a valid minimal OKF v2.5 `figures/figures_catalog.yaml` if `figures/` lacks one."""
+    """Ensure and synchronize OKF v2.5 `figures/figures_catalog.yaml` whenever `figures/` exists."""
     figures_dir = bundle_dir / "figures"
     if not figures_dir.is_dir():
         return
-    cat_path = figures_dir / "figures_catalog.yaml"
-    if cat_path.is_file():
-        return
-    payload: dict[str, Any] = {
-        "schema_version": FIGURES_CATALOG_SCHEMA_VERSION,
-        "okf_spec": CURRENT_OKF_SPEC,
-        "doc_id": bundle_dir.name,
-        "total_figures": 0,
-        "figures": [],
-    }
-    cat_path.write_text(
-        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False, indent=2),
-        encoding="utf-8",
-    )
+    from ccba_legal.packager.compartment_catalogs_v25 import sync_bundle_figures_catalog_v25
+
+    sync_bundle_figures_catalog_v25(bundle_dir)
 
 
 def _norm_table_token(text: str) -> str:

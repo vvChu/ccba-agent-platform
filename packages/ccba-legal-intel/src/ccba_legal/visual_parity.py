@@ -266,3 +266,21 @@ def audit_visual_parity(legal_docs_root: Path | str = Path("legal_docs")) -> int
     print("✅ PASSED: 100% Visual Parity, Clean Lists & Footnotes Verified!")
     print("=================================================================\n")
     return 0
+
+
+def scan_docx_table_units_and_dom(
+    docx_path: Path,
+    bundle_dir: Path,
+) -> tuple[dict[str, str], dict[str, list[tuple[list[int], list[int]]]]]:
+    """Public seam scanning DOCX table units and DOM paragraph/line-break counts per cell."""
+    from ccba_legal.converters._standard_dom_rehydrator import _scan_docx_table_units_and_dom
+
+    return _scan_docx_table_units_and_dom(docx_path, bundle_dir)
+
+
+__all__ = [
+    "VisualParityAuditor",
+    "audit_visual_parity",
+    "lint_document",
+    "scan_docx_table_units_and_dom",
+]
