@@ -579,7 +579,7 @@ def test_a2_single_writer_and_pr1080_progress_sanitization(
     )
 
     for tag in (
-        "[PEER-LOCAL-GUARD] Skipping local models: target_files 200000 B > 160000 B.",
+        "[PEER-LOCAL-GUARD] Skipping local models: target_files 400000 B > 384000 B.",
         "[PEER-CROSS-PROVIDER-FORK] Skipping claude-* for non-Claude resumed session abc (parent=grok-4.7).",
         "[PREFLIGHT-OVERWRITE-PARENT] Refusing to overwrite existing verdict 'v.md' (existing request_id='req-1', session_id='sid-1')",
         "[PREFLIGHT-ENVELOPE-ERROR] Prompt 'p.md': field to_agent invalid pydantic detail",
@@ -1527,6 +1527,88 @@ def test_compute_target_files_bytes_skips_excluded_artifacts_only(tmp_path: Path
         tmp_path,
     )
     assert total == 250
+
+    # Append-only LLM-Wiki logs/catalogs are skipped in target_files budget ONLY
+    # while remaining visible to is_excluded_peer_artifact_path (auto-diff preserved)
+    from ccba_harness._peer_refusal_guard import (
+        DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES,
+        _apply_local_size_guard,
+        is_excluded_target_budget_path,
+    )
+
+    assert DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES == 384_000
+    (tmp_path / ".md" / "knowledge" / "reports").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".md" / "knowledge" / "archive").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".md" / "knowledge" / "log.md").write_bytes(b"L" * 375_000)
+    (tmp_path / ".md" / "knowledge" / "index.md").write_bytes(b"I" * 82_000)
+    (tmp_path / ".md" / "knowledge" / "reports" / "walkthrough.md").write_bytes(b"W" * 90_000)
+    (tmp_path / ".md" / "knowledge" / "archive" / "old.md").write_bytes(b"A" * 50_000)
+    (tmp_path / ".md" / "knowledge" / "decisions").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".md" / "knowledge" / "decisions" / "d1.md").write_bytes(b"D" * 100)
+
+    for wiki_rel in (
+        ".md/knowledge/log.md",
+        "./.md/knowledge/index.md",
+        ".md\\knowledge\\reports\\walkthrough.md",
+        ".md/knowledge/archive/old.md",
+    ):
+        assert is_excluded_target_budget_path(wiki_rel) is True
+        assert is_excluded_peer_artifact_path(wiki_rel) is False
+
+    assert is_excluded_target_budget_path(".md/knowledge/decisions/d1.md") is False
+    assert (
+        compute_target_files_bytes(
+            [
+                "src/app.py",
+                ".md/knowledge/log.md",
+                ".md/knowledge/index.md",
+                ".md/knowledge/reports/walkthrough.md",
+                ".md/knowledge/archive/old.md",
+                ".md/knowledge/decisions/d1.md",
+            ],
+            tmp_path,
+        )
+        == 220
+    )
+
+    # Boundary 384,000 kept vs 384,001 dropped, and signoff_diff exemption
+    (tmp_path / "src" / "edge.py").write_bytes(b"x" * 384_000)
+    assert _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=1000,
+        explicit_model=False,
+        cwd=tmp_path,
+        target_files=["src/edge.py"],
+        profile="code_review",
+    ) == ["local-coder", "copilot-gpt-4-1"]
+
+    (tmp_path / "src" / "over.py").write_bytes(b"x" * 384_001)
+    assert _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=1000,
+        explicit_model=False,
+        cwd=tmp_path,
+        target_files=["src/over.py"],
+        profile="code_review",
+    ) == ["copilot-gpt-4-1"]
+
+    # signoff_diff exempts target_files > 384 KB while still enforcing prompt_bytes cap
+    assert _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=1000,
+        explicit_model=False,
+        cwd=tmp_path,
+        target_files=["src/over.py"],
+        profile="signoff_diff",
+    ) == ["local-coder", "copilot-gpt-4-1"]
+    assert _apply_local_size_guard(
+        ["local-coder", "copilot-gpt-4-1"],
+        prompt_bytes=50_000,
+        explicit_model=False,
+        cwd=tmp_path,
+        target_files=["src/over.py"],
+        profile="signoff_diff",
+    ) == ["copilot-gpt-4-1"]
 
 
 def test_masked_account_forbidden_under_429_cooldown_and_3s_abort(

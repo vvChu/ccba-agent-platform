@@ -53,6 +53,15 @@ def default_peer_runtime_dir() -> Path:
     return (base / "ccba-peer" / "runtime").resolve()
 
 
+def _implicit_runtime_dir() -> Path | None:
+    """Return active runtime dir, isolating pytest from the host's live runtime worktree."""
+    if override := _clean_env_path("CCBA_PEER_RUNTIME_DIR"):
+        return override
+    if os.getenv("PYTEST_CURRENT_TEST") and _clean_env_path("XDG_STATE_HOME") is None:
+        return None
+    return default_peer_runtime_dir()
+
+
 def _run_git(
     args: list[str], cwd: Path, *, timeout: float = 20.0
 ) -> subprocess.CompletedProcess[str]:
@@ -105,8 +114,8 @@ def resolve_peer_runtime_src(package_src_dir: Path) -> Path:
     if explicit_src := _clean_env_path("CCBA_PEER_RUNTIME_SRC"):
         if _is_valid_harness_src(explicit_src):
             return explicit_src
-    runtime_src = default_peer_runtime_dir() / _RUNTIME_SRC_REL
-    if _is_valid_harness_src(runtime_src):
+    rt_dir = _implicit_runtime_dir()
+    if rt_dir is not None and _is_valid_harness_src(runtime_src := rt_dir / _RUNTIME_SRC_REL):
         return runtime_src
     return package_src_dir
 
@@ -125,8 +134,8 @@ def _ensure_private_parent(parent: Path) -> None:
 @contextlib.contextmanager
 def acquire_runtime_active_lease(runtime_dir: Path | None = None) -> Iterator[None]:
     """Hold a cross-process shared lock (POSIX LOCK_SH) while a peer-mcp subprocess runs."""
-    target = runtime_dir or default_peer_runtime_dir()
-    if fcntl is None or not target.exists():
+    target = runtime_dir if runtime_dir is not None else _implicit_runtime_dir()
+    if fcntl is None or target is None or not target.exists():
         yield
         return
     lock_path = _sibling_lock_path(target, "active.lock")
@@ -303,8 +312,8 @@ def maybe_auto_sync_runtime(package_src_dir: Path) -> bool:
     mode = os.environ.get("CCBA_PEER_RUNTIME_MODE", "").strip().lower()
     if mode == "workspace" or _clean_env_path("CCBA_PEER_RUNTIME_SRC") is not None:
         return False
-    runtime_dir = default_peer_runtime_dir()
-    if not runtime_dir.exists():
+    runtime_dir = _implicit_runtime_dir()
+    if runtime_dir is None or not runtime_dir.exists():
         return False
     try:
         res = sync_peer_runtime(
