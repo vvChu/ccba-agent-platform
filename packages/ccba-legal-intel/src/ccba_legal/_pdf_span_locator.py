@@ -474,6 +474,7 @@ def locate_clause_spans_v25(
 
     out_spans: list[tuple[int | None, int | None]] = [(None, None)] * len(clauses)
     total = index.total_pages
+    annex_min_floor_idx = 0
 
     for sf, idxs in by_file.items():
         file_floor_idx = 0
@@ -491,8 +492,9 @@ def locate_clause_spans_v25(
                 if m_pl
                 else None
             )
-            best_ap, best_as = 0, 0.0
-            for p_i in range(total):
+            search_lo = min(annex_min_floor_idx, max(0, total - 1))
+            best_ap, best_as = search_lo, 0.0
+            for p_i in range(search_lo, total):
                 if index.is_toc_page[p_i]:
                     continue
                 sc = index.score_page(p_i, fv3, fa3, fv2)
@@ -500,8 +502,7 @@ def locate_clause_spans_v25(
                     sc += 12.0
                 if sc > best_as:
                     best_as, best_ap = sc, p_i
-            if best_as >= 6.0:
-                file_floor_idx = best_ap
+            file_floor_idx = best_ap if best_as >= 6.0 else search_lo
 
         score_matrix: list[list[float]] = []
         expected_spans: list[int] = []
@@ -554,10 +555,15 @@ def locate_clause_spans_v25(
             nxt_t = str(clauses[idxs[pos + 1]].get("title") or "") if pos + 1 < n_f else ""
             pe = _compute_content_verified_end_page(index, ps, nxt_s, cleans[pos], next_title=nxt_t)
             out_spans[c_idx] = (ps, pe)
+            if isinstance(ps, int) and ps >= 1:
+                annex_min_floor_idx = max(annex_min_floor_idx, ps - 1)
 
     return out_spans
 
 
+from ccba_legal._pdf_compartment_locators import (
+    _table_natural_sort_key as _table_natural_sort_key,
+)
 from ccba_legal._pdf_compartment_locators import (
     locate_figure_spans_v25 as locate_figure_spans_v25,
 )
