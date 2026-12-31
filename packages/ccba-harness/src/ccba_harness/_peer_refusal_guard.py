@@ -448,14 +448,14 @@ def _exceeds_local_safety_limits(
     cwd: Path | None,
     target_files: Sequence[str] | None,
     profile: str | None = None,
-) -> tuple[bool, bool, int, int]:
-    """Evaluate prompt, resume-context, and target_files byte predicates for local guard."""
+) -> str | None:
+    """Return a skip reason when prompt, resume-context, or target_files exceed local guard."""
     max_bytes = int(
         _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
     )
-    over_prompt = prompt_bytes is not None and prompt_bytes > max_bytes
-    over_resume = False
-    if not over_prompt and resume_session_id:
+    if prompt_bytes is not None and prompt_bytes > max_bytes:
+        return f"prompt {prompt_bytes} B > {max_bytes} B"
+    if resume_session_id:
         max_resume_tokens = int(
             _env_float("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", float(DEFAULT_LOCAL_RESUME_MAX_TOKENS))
         )
@@ -468,20 +468,20 @@ def _exceeds_local_safety_limits(
                 cwd=cwd,
                 for_local_cross_model=True,
             )
-            over_resume = est is not None and est > max_resume_tokens
+            if est is not None and est > max_resume_tokens:
+                sid_short = str(resume_session_id).strip()[:8]
+                return f"resumed session {sid_short} context ~{est} > {max_resume_tokens} tokens"
     max_target_bytes = int(
         _env_float(
             "CCBA_PEER_LOCAL_TARGET_FILES_MAX_BYTES", float(DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES)
         )
     )
     is_signoff = str(profile or "").strip().lower() == "signoff_diff"
-    target_bytes = (
-        compute_target_files_bytes(target_files, cwd)
-        if (not is_signoff and max_target_bytes > 0 and target_files and cwd is not None)
-        else 0
-    )
-    over_targets = not is_signoff and max_target_bytes > 0 and target_bytes > max_target_bytes
-    return (over_prompt or over_resume), over_targets, target_bytes, max_target_bytes
+    if not is_signoff and max_target_bytes > 0 and target_files and cwd is not None:
+        target_bytes = compute_target_files_bytes(target_files, cwd)
+        if target_bytes > max_target_bytes:
+            return f"target_files {target_bytes} B > {max_target_bytes} B"
+    return None
 
 
 def _apply_local_size_guard(
@@ -499,7 +499,7 @@ def _apply_local_size_guard(
     """Drop local models when prompt, target_files, or parent context exceed local safety limits."""
     if not candidates or explicit_model:
         return list(candidates)
-    over_base, over_targets, target_bytes, max_target_bytes = _exceeds_local_safety_limits(
+    reason = _exceeds_local_safety_limits(
         prompt_bytes=prompt_bytes,
         resume_session_id=resume_session_id,
         session_root=session_root,
@@ -507,13 +507,11 @@ def _apply_local_size_guard(
         target_files=target_files,
         profile=profile,
     )
-    if over_base or over_targets:
+    if reason is not None:
         filtered = [c for c in candidates if not is_local_model(c)]
         if filtered:
-            if emit_log and over_targets and not over_base and len(filtered) < len(candidates):
-                sys.stderr.write(
-                    f"[PEER-LOCAL-GUARD] Skipping local models: target_files {target_bytes} B > {max_target_bytes} B.\n"
-                )
+            if emit_log and len(filtered) < len(candidates):
+                sys.stderr.write(f"[PEER-LOCAL-GUARD] Skipping local models: {reason}.\n")
                 sys.stderr.flush()
             return filtered
     return list(candidates)
