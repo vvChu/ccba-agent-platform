@@ -4,6 +4,11 @@
 
 > **Nhật ký Đột biến:** Xem lịch sử cập nhật chi tiết tại [log.md](log.md) hoặc tra cứu cấu trúc qua [index.md](index.md).
 
+## [2026-12-31] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q2`) & Pre-Impl `0` Blocking — Hiệu Chỉnh `[PEER-LOCAL-GUARD]` `target_files` Budget (`160K → 384K`) & Khép Kín Parity `--dry-run` (`fix/peer-local-target-budget`, `AWAITING_PROCEED`)
+- **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
+- **Affected Files**: [decisions/2026-12-31_peer_local_target_budget_grilling_resolution.md](decisions/2026-12-31_peer_local_target_budget_grilling_resolution.md), [index.md](index.md), [log.md](log.md)
+- **Summary**: Hoàn tất Grilling `Q1`–`Q2` và Pre-Impl `audit_plan` (`local-coder` `e9ef3014`, `APPROVE_WITH_CONDITIONS`, Risk `2`, **`0` blocking / `4` advisory** `[ADOPT_AS_IS]`, `$0.00`; `ADR-0061` receipt `68cc9aa7` → `peer_dispatch.v1`): (`Q1`) tách `is_excluded_target_budget_path` loại trừ `.md/knowledge/{log.md,index.md,reports/walkthrough.md,archive/*}` riêng trong `compute_target_files_bytes` (bảo toàn auto-diff), miễn kiểm tra `target_files` cho `signoff_diff` (đã có `parent_ctx <= 64K`), và nâng `DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES 160_000 → 384_000`; (`Q2`) truyền đủ `target_files`, `profile` & `peer_dir` ở cả runtime (`_peer_failover.py`) lẫn `--dry-run` (`peer-dispatch` & `peer-co-review` tại `cli/commands/peer.py`) và đồng bộ `PEER_HANDSHAKE.md`. Dừng chờ `proceed`.
+
 ## [2026-12-30] [adr] | Chốt `/ccba-grilling` (`Q1`–`Q4`) & Triển Khai Nén `execution_coordination_guardrails.md` + Vá `Escaped-From-PR` False Zero (`fix/guardrails-diet-and-escaped-pr-audit`)
 - **Author / Agent**: Kỹ sư trưởng & Antigravity (`/ccba-grilling` Nhánh A + `ccba-peer` — `ONE_WAY_DOOR`)
 - **Affected Files**: [decisions/2026-12-30_post_upgrade_guardrails_diet_and_escaped_pr_grilling_resolution.md](decisions/2026-12-30_post_upgrade_guardrails_diet_and_escaped_pr_grilling_resolution.md), [index.md](index.md), [log.md](log.md)

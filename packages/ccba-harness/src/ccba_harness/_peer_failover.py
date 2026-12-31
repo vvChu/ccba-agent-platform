@@ -321,13 +321,12 @@ def _select_dispatch_candidates(
     )
     from ._peer_session_discovery import filter_high_risk_signoff_non_reasoning  # noqa: PLC0415
 
-    peer_dir = prompt_path.parent if prompt_path is not None else None
     risk_filtered = filter_high_risk_signoff_non_reasoning(
         fork_filtered,
         eff_resume,
         profile=profile,
         explicit_model=explicit_model,
-        peer_dir=peer_dir,
+        peer_dir=prompt_path.parent if prompt_path is not None else None,
         cwd=cwd,
         emit_log=True,
     )
@@ -339,6 +338,7 @@ def _select_dispatch_candidates(
         cwd=cwd,
         target_files=target_files,
         emit_log=True,
+        profile=profile,
     )
     _emit_cooldown_logs(sized, explicit_model=explicit_model, profile=profile)
     cands = filter_candidates_for_dispatch(
@@ -350,10 +350,9 @@ def _select_dispatch_candidates(
         profile=profile,
         target_files=target_files,
     )
-    selected, _ = apply_session_sticky_affinity(
+    return apply_session_sticky_affinity(
         cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd, profile=profile
-    )
-    return selected
+    )[0]
 
 
 def prepare_invoke_context(
@@ -612,6 +611,7 @@ def filter_candidates_for_dispatch(
         cwd=cwd,
         target_files=target_files,
         emit_log=False,
+        profile=profile,
     )
     if not sized or explicit_model or is_cooldown_ignored():
         return sized

@@ -969,6 +969,18 @@ def test_peer_runtime_src_precedence_and_fail_open(
     monkeypatch.setenv("CCBA_PEER_RUNTIME_MODE", "workspace")
     assert resolve_peer_runtime_src(ws_src) == ws_src
 
+    # 6. Incident-to-Eval (#1205): under PYTEST_CURRENT_TEST without XDG/CCBA_PEER_RUNTIME_DIR
+    # override, host ~/.local/state/ccba-peer/runtime is isolated even if present on host
+    from ccba_harness._peer_runtime import _implicit_runtime_dir
+
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_MODE", raising=False)
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_SRC", raising=False)
+    monkeypatch.delenv("CCBA_PEER_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_peer_mcp.py::hermetic")
+    assert _implicit_runtime_dir() is None
+    assert resolve_peer_runtime_src(ws_src) == ws_src
+
 
 def test_sync_peer_runtime_detached_sparse_worktree_lifecycle_and_guards(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
