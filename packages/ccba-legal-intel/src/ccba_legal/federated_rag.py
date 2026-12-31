@@ -14,6 +14,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ccba_legal._rag_surrogates import (
+    ASSET_INTENT_KEYWORDS as _ASSET_INTENT_KEYWORDS,
+)
+from ccba_legal._rag_surrogates import (
+    build_bundle_surrogate_chunks,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,7 +151,7 @@ class FederatedLegalEngine:
         """Load corpus chunks from bundles."""
         import yaml
 
-        all_text = ""
+        hash_records: list[str] = []
         for bundle_dir in self._corpus_paths:
             if bundle_dir.is_symlink():
                 continue
@@ -254,6 +261,8 @@ class FederatedLegalEngine:
 
                     self._chunks.append(
                         {
+                            "chunk_type": "clause",
+                            "asset_id": clause.get("clause_id", ""),
                             "clause_id": clause.get("clause_id", ""),
                             "document_id": doc_id,
                             "article_num": clause.get("title", ""),
@@ -271,11 +280,30 @@ class FederatedLegalEngine:
                             "hierarchy_level": hierarchy_level,
                         }
                     )
-                    all_text += text
+                    hash_records.append(f"clause\x1f{text}")
+
+                sur_chunks, sur_hashes = build_bundle_surrogate_chunks(
+                    bundle_dir,
+                    bundle_resolved,
+                    {
+                        "doc_id": str(doc_id),
+                        "common": {
+                            "citation_url": citation_url,
+                            "status": doc_status,
+                            "effective_date": effective_date,
+                            "expiration_date": expiration_date,
+                            "domain": meta.get("category", ""),
+                            "territory": territory,
+                            "hierarchy_level": hierarchy_level,
+                        },
+                    },
+                )
+                self._chunks.extend(sur_chunks)
+                hash_records.extend(sur_hashes)
             except Exception as e:
                 logger.error("Error loading bundle %s: %s", bundle_dir, e)
 
-        self._corpus_hash = hashlib.sha256(all_text.encode("utf-8")).hexdigest()
+        self._corpus_hash = hashlib.sha256("\x1e".join(hash_records).encode("utf-8")).hexdigest()
 
     def _tokenize(self, text: str) -> list[str]:
         """Tokenize text into unigrams and bigrams."""
@@ -396,6 +424,8 @@ class FederatedLegalEngine:
     def _format_chunk_result(self, chunk: dict[str, Any], score: float) -> dict[str, Any]:
         raw_level = str(chunk.get("hierarchy_level", "national")).upper()
         return {
+            "chunk_type": chunk.get("chunk_type", "clause"),
+            "asset_id": chunk.get("asset_id", chunk.get("clause_id", "")),
             "clause_id": chunk.get("clause_id", ""),
             "document_id": chunk.get("document_id", ""),
             "article_num": chunk.get("title", ""),
@@ -418,6 +448,7 @@ class FederatedLegalEngine:
         top_k: int = 5,
         k_local_min: int | None = None,
         include_expired: bool = False,
+        scope: str = "all",
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         """Query the ground-truth engine with Dual-Pool Partitioned Retrieval and Geofencing (ADR 0050)."""
@@ -426,10 +457,22 @@ class FederatedLegalEngine:
 
         if "k" in kwargs and kwargs["k"] is not None:
             top_k = int(kwargs["k"])
+        norm_scope = (scope or "all").strip().lower()
+        scope_type_map = {
+            "clauses": {"clause"},
+            "clause": {"clause"},
+            "templates": {"template"},
+            "template": {"template"},
+            "tables": {"table"},
+            "table": {"table"},
+        }
+        allowed_types = scope_type_map.get(norm_scope)
 
         from ccba_legal.jurisdiction import expand_jurisdiction_queries, normalize_jurisdiction
 
         def _is_allowed_chunk(chk: dict[str, Any]) -> bool:
+            if allowed_types is not None and chk.get("chunk_type", "clause") not in allowed_types:
+                return False
             if as_of_date:
                 eff = str(chk.get("effective_date", "")).strip()
                 exp = str(chk.get("expiration_date", "")).strip()
@@ -461,11 +504,36 @@ class FederatedLegalEngine:
         )
         effective_query = " ".join(expanded_queries[:2])
 
-        candidate_multiplier = max(top_k * 4, 20)
+        candidate_multiplier = (
+            max(top_k * 12, 60)
+            if allowed_types in ({"template"}, {"table"})
+            else max(top_k * 4, 20)
+        )
         bm25_results = self._search_bm25(effective_query, candidate_multiplier)
         emb_results = self._search_embedding(effective_query, candidate_multiplier)
 
-        fused = self._rrf_fusion(bm25_results, emb_results)
+        raw_fused = self._rrf_fusion(bm25_results, emb_results)
+        q_low = query_text.lower()
+        has_asset_intent = any(kw in q_low for kw in _ASSET_INTENT_KEYWORDS)
+        asset_factor = 1.05 if has_asset_intent else 0.78
+        if norm_scope == "all":
+            fused = sorted(
+                (
+                    (
+                        idx,
+                        sc
+                        * (
+                            asset_factor
+                            if self._chunks[idx].get("chunk_type", "clause") != "clause"
+                            else 1.0
+                        ),
+                    )
+                    for idx, sc in raw_fused
+                ),
+                key=lambda x: (-round(x[1], 8), x[0]),
+            )
+        else:
+            fused = raw_fused
 
         if is_wildcard:
             # Unconstrained search across all territories

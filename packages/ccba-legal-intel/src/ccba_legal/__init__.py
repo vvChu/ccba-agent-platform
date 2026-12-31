@@ -44,6 +44,7 @@ if TYPE_CHECKING:
         load_manifest,
     )
     from .constants import (
+        ANNEXES_CATALOG_SCHEMA_VERSION,
         AST_CLAUSES_SCHEMA_VERSION,
         CURRENT_CONVERTER_VERSION,
         CURRENT_OKF_SCHEMA_URI,
@@ -73,11 +74,13 @@ if TYPE_CHECKING:
         iter_raw_math_spans,
         load_bundle_formula_overrides,
         normalize_latex_nfc,
+        normalize_staged_tables_json_v25,
         omml_to_latex,
         rehydrate_standard_visual_fidelity,
         rehydrate_table_cell_media_and_grids,
         rehydrate_vbpl_primary_markdown,
         unfold_two_up_parallel_table,
+        write_table_json_v25,
         write_tables_catalog_v25,
         write_templates_catalog_v25,
     )
@@ -198,7 +201,12 @@ if TYPE_CHECKING:
     from .packager import (
         OKFBundlePackager,
         build_agent_index_md,
+        ensure_bundle_templates_frontmatter_v25,
+        normalize_bundle_markdown_anchors_v25,
+        rewrite_modular_annex_fragments,
         sanitize_slug,
+        sync_bundle_figures_catalog_v25,
+        write_annexes_catalog_v25,
     )
     from .provenance import (
         check_structure_alignment,
@@ -240,6 +248,7 @@ if TYPE_CHECKING:
         VisualParityAuditor,
         audit_visual_parity,
         lint_document,
+        scan_docx_table_units_and_dom,
     )
 
 __all__ = [
@@ -261,6 +270,11 @@ __all__ = [
     "ManifestGenerator",
     "OKFBundlePackager",
     "build_agent_index_md",
+    "normalize_bundle_markdown_anchors_v25",
+    "rewrite_modular_annex_fragments",
+    "sync_bundle_figures_catalog_v25",
+    "ensure_bundle_templates_frontmatter_v25",
+    "write_annexes_catalog_v25",
     "sanitize_slug",
     "OKFStructureProcessor",
     "extract_parent_metadata",
@@ -289,6 +303,7 @@ __all__ = [
     "VisualParityAuditor",
     "audit_visual_parity",
     "lint_document",
+    "scan_docx_table_units_and_dom",
     # === Core DTOs & Domain Models ===
     "ASTNode",
     "DeltaPatch",
@@ -349,6 +364,7 @@ __all__ = [
     "PATCH_MANIFEST_VERSION",
     "TABLES_CATALOG_SCHEMA_VERSION",
     "FIGURES_CATALOG_SCHEMA_VERSION",
+    "ANNEXES_CATALOG_SCHEMA_VERSION",
     "AST_CLAUSES_SCHEMA_VERSION",
     "QA_BENCHMARK_SCHEMA_VERSION",
     # === DOCX Conversion & Classification ===
@@ -373,6 +389,8 @@ __all__ = [
     "normalize_docx_markdown",
     "normalize_clause_numbers",
     "classify_and_extract_tables",
+    "normalize_staged_tables_json_v25",
+    "write_table_json_v25",
     "write_tables_catalog_v25",
     "write_templates_catalog_v25",
     "validate_template_and_table_integrity",
@@ -440,6 +458,7 @@ _LAZY_EXPORTS = {
     "PatchItem": "ccba_legal.consolidator",
     "PatchManifest": "ccba_legal.consolidator",
     "load_manifest": "ccba_legal.consolidator",
+    "ANNEXES_CATALOG_SCHEMA_VERSION": "ccba_legal.constants",
     "AST_CLAUSES_SCHEMA_VERSION": "ccba_legal.constants",
     "CURRENT_CONVERTER_VERSION": "ccba_legal.constants",
     "CURRENT_OKF_SCHEMA_URI": "ccba_legal.constants",
@@ -472,6 +491,8 @@ _LAZY_EXPORTS = {
     "rehydrate_table_cell_media_and_grids": "ccba_legal.converters",
     "rehydrate_vbpl_primary_markdown": "ccba_legal.converters",
     "unfold_two_up_parallel_table": "ccba_legal.converters",
+    "normalize_staged_tables_json_v25": "ccba_legal.converters",
+    "write_table_json_v25": "ccba_legal.converters",
     "write_tables_catalog_v25": "ccba_legal.converters",
     "write_templates_catalog_v25": "ccba_legal.converters",
     "LegalIntelPipeline": "ccba_legal.coordinator",
@@ -560,6 +581,11 @@ _LAZY_EXPORTS = {
     "normalize_chunk_text": "ccba_legal.normalizers",
     "OKFBundlePackager": "ccba_legal.packager",
     "build_agent_index_md": "ccba_legal.packager",
+    "normalize_bundle_markdown_anchors_v25": "ccba_legal.packager",
+    "rewrite_modular_annex_fragments": "ccba_legal.packager",
+    "sync_bundle_figures_catalog_v25": "ccba_legal.packager",
+    "ensure_bundle_templates_frontmatter_v25": "ccba_legal.packager",
+    "write_annexes_catalog_v25": "ccba_legal.packager",
     "sanitize_slug": "ccba_legal.packager",
     "check_structure_alignment": "ccba_legal.provenance",
     "classify_pdf_origin": "ccba_legal.provenance",
@@ -590,6 +616,7 @@ _LAZY_EXPORTS = {
     "VisualParityAuditor": "ccba_legal.visual_parity",
     "audit_visual_parity": "ccba_legal.visual_parity",
     "lint_document": "ccba_legal.visual_parity",
+    "scan_docx_table_units_and_dom": "ccba_legal.visual_parity",
 }
 
 

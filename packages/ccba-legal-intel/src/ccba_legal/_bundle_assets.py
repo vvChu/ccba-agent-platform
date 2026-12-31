@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
 from ccba_legal.packager.slug_utils import sanitize_slug
 
 if TYPE_CHECKING:
@@ -95,12 +97,16 @@ def enrich_clause_with_v25_context(
                 "tables": [],
                 "templates": [],
                 "annexes": [],
+                "formulas": [],
+                "figures": [],
                 "internal_refs": [],
                 "external_refs": [],
             },
         )
         if isinstance(clause_payload["adjacency"], dict):
             clause_payload["adjacency"].setdefault("annexes", [])
+            clause_payload["adjacency"].setdefault("formulas", [])
+            clause_payload["adjacency"].setdefault("figures", [])
     else:
         clause_payload.setdefault("breadcrumb", "")
         clause_payload.setdefault("pdf_page_start", None)
@@ -111,6 +117,8 @@ def enrich_clause_with_v25_context(
                 "tables": [],
                 "templates": [],
                 "annexes": [],
+                "formulas": [],
+                "figures": [],
                 "internal_refs": [],
                 "external_refs": [],
             },
@@ -289,30 +297,63 @@ def get_annex_asset(
         return None
 
     norm_probe = clean_anx_id.lower().replace("-", "_")
+    matched_entry: dict[str, Any] | None = None
+    cat_path = annexes_dir / "annexes_catalog.json"
+    if cat_path.is_symlink():
+        raise ValueError("Symlink annexes_catalog.json rejected")
+    if cat_path.is_file():
+        safe_cat = assert_safe_contained_path(cat_path, bundle_dir)
+        try:
+            loaded = json.loads(safe_cat.read_text(encoding="utf-8"))
+            items = loaded.get("annexes", []) if isinstance(loaded, dict) else []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                a_id = str(item.get("annex_id") or "").lower()
+                code_slug = sanitize_slug(str(item.get("code") or ""), max_len=24)
+                if norm_probe in (a_id, code_slug) or a_id.startswith(f"{norm_probe}_"):
+                    matched_entry = item
+                    break
+        except (OSError, json.JSONDecodeError):
+            matched_entry = None
+
     target_md: Path | None = None
-    for md_cand in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
-        safe_md = assert_safe_contained_path(md_cand, bundle_dir)
-        stem_low = safe_md.stem.lower()
-        if stem_low == norm_probe or stem_low.startswith(f"{norm_probe}_"):
+    if matched_entry and matched_entry.get("rel_path"):
+        rel_str = str(matched_entry["rel_path"]).replace("\\", "/").lstrip("/")
+        safe_md = assert_safe_contained_path(bundle_dir / rel_str, bundle_dir)
+        if safe_md.is_file():
             target_md = safe_md
-            break
+
+    if target_md is None:
+        for md_cand in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
+            safe_md = assert_safe_contained_path(md_cand, bundle_dir)
+            stem_low = safe_md.stem.lower()
+            if stem_low == norm_probe or stem_low.startswith(f"{norm_probe}_"):
+                target_md = safe_md
+                break
 
     if target_md is None:
         return None
 
     rel_out = str(target_md.relative_to(bundle_dir.resolve())).replace("\\", "/")
     content = target_md.read_text(encoding="utf-8")
-    title = target_md.stem
-    for line in content.splitlines()[:20]:
-        if line.lstrip().startswith("# "):
-            title = line.lstrip("# ").strip()
-            break
+    title = str((matched_entry or {}).get("title") or target_md.stem)
+    if title == target_md.stem:
+        for line in content.splitlines()[:25]:
+            if line.lstrip().startswith("#"):
+                title = line.lstrip("# ").strip()
+                break
 
     return {
         "doc_id": bundle_dir.name,
-        "annex_id": target_md.stem,
+        "annex_id": str((matched_entry or {}).get("annex_id") or target_md.stem),
+        "code": str((matched_entry or {}).get("code") or target_md.stem),
         "title": title,
+        "normative_status": (matched_entry or {}).get("normative_status", "quy_dinh"),
         "rel_path": rel_out,
+        "pdf_page_start": (matched_entry or {}).get("pdf_page_start"),
+        "pdf_page_end": (matched_entry or {}).get("pdf_page_end"),
+        "referenced_by_clauses": (matched_entry or {}).get("referenced_by_clauses", []),
         "content": content,
     }
 
@@ -383,12 +424,52 @@ def list_bundle_assets_summary(
         except (OSError, json.JSONDecodeError):
             pass
 
-    annex_files: list[str] = []
+    annex_files: list[Any] = []
     annexes_dir = bundle_dir / "annexes"
     if annexes_dir.exists() and not annexes_dir.is_symlink() and annexes_dir.is_dir():
-        for af in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
-            safe_af = assert_safe_contained_path(af, bundle_dir)
-            annex_files.append(f"annexes/{safe_af.name}")
+        anx_cat = annexes_dir / "annexes_catalog.json"
+        if anx_cat.exists() and not anx_cat.is_symlink() and anx_cat.is_file():
+            safe_ac = assert_safe_contained_path(anx_cat, bundle_dir)
+            try:
+                ac_data = json.loads(safe_ac.read_text(encoding="utf-8"))
+                for a_it in ac_data.get("annexes", []) if isinstance(ac_data, dict) else []:
+                    if isinstance(a_it, dict):
+                        annex_files.append(
+                            {
+                                "annex_id": a_it.get("annex_id"),
+                                "code": a_it.get("code"),
+                                "title": a_it.get("title"),
+                                "normative_status": a_it.get("normative_status"),
+                                "rel_path": a_it.get("rel_path"),
+                                "pdf_page_start": a_it.get("pdf_page_start"),
+                            }
+                        )
+            except (OSError, json.JSONDecodeError):
+                pass
+        if not annex_files:
+            for af in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
+                safe_af = assert_safe_contained_path(af, bundle_dir)
+                annex_files.append(f"annexes/{safe_af.name}")
+
+    figures_summary: list[dict[str, Any]] = []
+    fig_cat = bundle_dir / "figures" / "figures_catalog.yaml"
+    if fig_cat.exists() and not fig_cat.is_symlink():
+        safe_fc = assert_safe_contained_path(fig_cat, bundle_dir)
+        try:
+            fc_data = yaml.safe_load(safe_fc.read_text(encoding="utf-8"))
+            for f_it in fc_data.get("figures", []) if isinstance(fc_data, dict) else []:
+                if isinstance(f_it, dict):
+                    figures_summary.append(
+                        {
+                            "figure_id": f_it.get("figure_id") or f_it.get("id"),
+                            "tag": f_it.get("tag"),
+                            "role": f_it.get("role", "standalone_figure"),
+                            "title": f_it.get("title"),
+                            "image_relpath": f_it.get("image_relpath"),
+                        }
+                    )
+        except Exception:
+            pass
 
     lookup_id = str(meta.get("id") or meta.get("document_number") or bundle_dir.name)
     lifecycle = engine.registry_mgr.get_lifecycle(lookup_id)
@@ -405,5 +486,6 @@ def list_bundle_assets_summary(
         "tables": tables_summary,
         "templates": templates_summary,
         "annexes": annex_files,
+        "figures": figures_summary,
         "index_md": index_content,
     }

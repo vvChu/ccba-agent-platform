@@ -203,7 +203,7 @@ class MathEquationConverter:
 
     @staticmethod
     def convert_numbered_equations(markdown_text: str) -> str:
-        """Finds standalone formulas with equation numbers and wraps in $$ ... \\tag{...} $$."""
+        """Finds standalone formulas with equation numbers and wraps in $$ ... \\qquad (...) $$."""
         lines = markdown_text.splitlines()
         converted_lines: list[str] = []
 
@@ -213,7 +213,7 @@ class MathEquationConverter:
             if m and not stripped.startswith(("#", "|", ">", "$$")) and "=" in stripped:
                 eq_body = m.group(1).strip().strip("$")
                 eq_tag = m.group(2).strip()
-                converted_lines.append(f"$$\n{eq_body} \\tag{{{eq_tag}}}\n$$\n")
+                converted_lines.append(f"$$\n{eq_body} \\qquad ({eq_tag})\n$$\n")
             else:
                 converted_lines.append(line)
 

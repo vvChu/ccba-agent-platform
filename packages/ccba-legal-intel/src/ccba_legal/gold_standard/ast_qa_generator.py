@@ -9,8 +9,17 @@ from typing import Any
 
 import yaml
 
+from ccba_legal._pdf_span_locator import (
+    PdfPageIndex,
+    locate_clause_spans_v25,
+    locate_pdf_page_spans_v25,
+    locate_table_spans_v25,
+    locate_template_spans_v25,
+    norm_vi_tokens,
+    sort_annex_paths_v25,
+)
 from ccba_legal.packager.slug_utils import sanitize_slug
-from ccba_legal.provenance import classify_pdf_origin, locate_pdf_page_spans
+from ccba_legal.provenance import classify_pdf_origin
 
 _PART_OR_CHAPTER_RE = re.compile(
     r"^(?:PHẦN|CHƯƠNG|PHỤ\s+LỤC)\s+[IVXLCDM0-9A-Z]+\b|^[0-9]+\.\s+[A-ZÀ-ỸĐ]{2,}",
@@ -37,6 +46,56 @@ _EXTERNAL_DOC_REF_RE = re.compile(
     r"\b(\d{1,4}/\d{4}/(?:QH\d+|NĐ-CP|TT-[A-ZĐ]+|QĐ-TTg|NQ-CP|UBTVQH\d+))\b"
     r"|\b((?:QCVN|TCVN)\s+\d+(?:[\-:]\d+)?(?:/[A-Z]+)?)\b",
 )
+_ASSET_ANCHOR_ID_RE = re.compile(r"^(?:formula|hinh|bang)-", re.IGNORECASE)
+_VBHN_AMEND_MARKER_RE = re.compile(
+    r"[\[(](?:Sửa\s+đổi|SĐ\s+\d|Bổ\s+sung|Bãi\s+bỏ|Thay\s+thế)[^\]\)]*[\])]",
+    re.IGNORECASE,
+)
+
+
+def _attach_vbhn_amendment_pdf_spans(
+    out_dir: Path, clauses: list[dict[str, Any]], clause_slices: list[str]
+) -> None:
+    """Link VBHN amended clauses to `sources/sd*_*.pdf` page spans when available."""
+    sources_dir = out_dir / "sources"
+    if not sources_dir.is_dir():
+        return
+    amend_pdfs = sorted(
+        (p for p in sources_dir.glob("sd*_*.pdf") if not p.name.endswith("_raw_scan.pdf")),
+        key=lambda p: p.name,
+    )
+    if not amend_pdfs:
+        return
+    amend_pdf = amend_pdfs[0]
+    amend_idx = PdfPageIndex.from_pdf(amend_pdf)
+    rel_pdf = f"sources/{amend_pdf.name}"
+    target_indices: list[int] = []
+    queries: list[str] = []
+    for idx, (clause, sl) in enumerate(zip(clauses, clause_slices, strict=True)):
+        title = str(clause.get("title") or "")
+        if _VBHN_AMEND_MARKER_RE.search(title) or _VBHN_AMEND_MARKER_RE.search(sl):
+            target_indices.append(idx)
+            queries.append(f"{title}\n{sl[:500]}")
+    if not queries:
+        return
+    if amend_idx is None:
+        for c_idx in target_indices:
+            clauses[c_idx]["amendment_pdf_path"] = rel_pdf
+            clauses[c_idx]["amendment_pdf_pages"] = []
+        return
+    spans = locate_pdf_page_spans_v25(
+        None,
+        queries,
+        normalize_fn=lambda s: " ".join(norm_vi_tokens(s)),
+        monotonic=False,
+        preloaded_pages=amend_idx.raw_pages,
+    )
+    for c_idx, (a_start, a_end) in zip(target_indices, spans, strict=True):
+        if a_start is not None:
+            clauses[c_idx]["amendment_pdf_path"] = rel_pdf
+            clauses[c_idx]["amendment_pdf_pages"] = (
+                [a_start] if (a_end is None or a_end == a_start) else [a_start, a_end]
+            )
 
 
 def _clean_markdown_syntax(text: str) -> str:
@@ -191,7 +250,7 @@ def generate_bundle_ast_and_qa(
     )
     annexes_dir = target_bundle / "annexes"
     annex_files = (
-        sorted(annexes_dir.glob("*.md"), key=lambda p: p.name) if annexes_dir.exists() else []
+        sort_annex_paths_v25(list(annexes_dir.glob("*.md"))) if annexes_dir.exists() else []
     )
     all_files = core_files + annex_files
 
@@ -199,7 +258,7 @@ def generate_bundle_ast_and_qa(
     clauses: list[dict[str, Any]] = []
     clause_slices: list[str] = []
     qa_list: list[dict[str, Any]] = []
-    anchor_pattern = re.compile(r'<a\s+(?:id|name)="([^"]+)"')
+    anchor_pattern = re.compile(r'<a\s+[^>]*?\b(?:id|name)=["\']([^"\']+)["\']', re.IGNORECASE)
     title_prefix = doc_title or target_bundle.name
     clean_prefix = _clean_markdown_syntax(title_prefix)
 
@@ -219,7 +278,8 @@ def generate_bundle_ast_and_qa(
         cur_muc = ""
         cur_art = ""
 
-        file_anchors: list[tuple[int, str, str]] = []
+        file_anchors: list[tuple[int, str, str, list[str]]] = []
+        file_asset_anchors: list[tuple[int, str, str]] = []
         for idx, line in enumerate(lines, 1):
             stripped = line.strip()
             if idx == 1 and stripped == "---":
@@ -229,10 +289,13 @@ def generate_bundle_ast_and_qa(
                 if stripped == "---":
                     in_fm = False
                 continue
-            if "## MỤC LỤC" in stripped:
+            if re.match(r"^##\s+MỤC\s+LỤC\s*$", stripped, re.IGNORECASE):
                 in_toc = True
                 continue
-            if in_toc and stripped.startswith("## ") and "MỤC LỤC" not in stripped:
+            if in_toc and (
+                (stripped.startswith("#") and "MỤC LỤC" not in stripped.upper())
+                or anchor_pattern.search(stripped)
+            ):
                 in_toc = False
             if in_toc:
                 continue
@@ -253,27 +316,58 @@ def generate_bundle_ast_and_qa(
             line_muc[idx] = cur_muc
             line_article[idx] = cur_art
 
-            m_anc = anchor_pattern.search(stripped)
-            if m_anc:
+            line_norm_ancs: list[str] = []
+            for m_anc in anchor_pattern.finditer(stripped):
                 anc_id = m_anc.group(1)
+                if _ASSET_ANCHOR_ID_RE.match(anc_id):
+                    file_asset_anchors.append((idx, anc_id, stripped))
+                    continue
                 if anc_id in seen_anchors:
                     continue
                 seen_anchors.add(anc_id)
-                file_anchors.append((idx, anc_id, stripped))
+                line_norm_ancs.append(anc_id)
+            if line_norm_ancs:
+                file_anchors.append((idx, line_norm_ancs[0], stripped, line_norm_ancs[1:]))
 
-        for idx, anc_id, stripped in file_anchors:
-            line_end = num_lines
-            for next_idx in range(idx + 1, num_lines + 1):
+        if not file_anchors and file_asset_anchors:
+            synth_id = f"annex-{md_path.stem.replace('_', '-')}"
+            if synth_id not in seen_anchors:
+                seen_anchors.add(synth_id)
+                first_heading = next(
+                    (ln.strip() for ln in lines[:30] if ln.strip().startswith("#")),
+                    md_path.stem,
+                )
+                file_anchors.append((1, synth_id, first_heading, []))
+
+        child_asset_anchors = list(file_asset_anchors)
+
+        for f_pos, (idx, anc_id, stripped, same_line_aliases) in enumerate(file_anchors):
+            next_norm_idx = (
+                file_anchors[f_pos + 1][0] if (f_pos + 1 < len(file_anchors)) else (num_lines + 1)
+            )
+            line_end = next_norm_idx - 1
+            for next_idx in range(idx + 1, next_norm_idx):
                 cur_line = lines[next_idx - 1].strip()
-                if anchor_pattern.search(cur_line):
-                    line_end = next_idx - 1
-                    break
                 if next_idx > idx + 1 and (cur_line.startswith("# ") or cur_line.startswith("## ")):
                     line_end = next_idx - 1
                     break
 
             while line_end > idx and not lines[line_end - 1].strip():
                 line_end -= 1
+
+            asset_low_bound = 1 if f_pos == 0 else idx
+            enclosed_formulas: list[str] = []
+            enclosed_figures: list[str] = []
+            enclosed_table_anchors: list[str] = []
+            for a_idx, a_id, _a_str in child_asset_anchors:
+                if asset_low_bound <= a_idx < next_norm_idx:
+                    low_aid = a_id.lower()
+                    if low_aid.startswith("formula-"):
+                        enclosed_formulas.append(a_id)
+                    elif low_aid.startswith("hinh-"):
+                        enclosed_figures.append(a_id)
+                    elif low_aid.startswith("bang-"):
+                        enclosed_table_anchors.append(a_id)
 
             clean_title = _clean_markdown_syntax(stripped)
             if not clean_title:
@@ -324,10 +418,15 @@ def generate_bundle_ast_and_qa(
                     "tables": [],
                     "templates": [],
                     "annexes": [],
+                    "formulas": sorted(dict.fromkeys(enclosed_formulas)),
+                    "figures": sorted(dict.fromkeys(enclosed_figures)),
+                    "_table_anchors": sorted(dict.fromkeys(enclosed_table_anchors)),
                     "internal_refs": [],
                     "external_refs": [],
                 },
             }
+            if same_line_aliases:
+                clause_item["aliases"] = list(same_line_aliases)
             if cong_bao_number:
                 clause_item["cong_bao_number"] = cong_bao_number
             clauses.append(clause_item)
@@ -342,14 +441,10 @@ def generate_bundle_ast_and_qa(
                 }
             )
 
-    # Pass 2A: Ground PDF page spans across vector-layer PDFs
+    # Pass 2A: Ground 1:1 PDF page spans across vector/OCR-text PDFs
     pdf_path, pdf_origin = _load_bundle_pdf_info(target_bundle, meta_dict)
-    clause_queries = [
-        f"{c['title']} {s[:100]}" for c, s in zip(clauses, clause_slices, strict=True)
-    ]
-    clause_page_spans = locate_pdf_page_spans(
-        pdf_path, clause_queries, pdf_origin=pdf_origin, monotonic=True
-    )
+    pdf_index = PdfPageIndex.from_pdf(pdf_path, pdf_origin=pdf_origin)
+    clause_page_spans = locate_clause_spans_v25(pdf_index, clauses, clause_slices)
     for c_item, (p_start, p_end) in zip(clauses, clause_page_spans, strict=True):
         c_item["pdf_page_start"] = p_start
         c_item["pdf_page_end"] = p_end
@@ -424,30 +519,49 @@ def generate_bundle_ast_and_qa(
             if resolved_doc != self_doc_id and ext_num != doc_short:
                 external_refs.add(resolved_doc)
 
+        prev_adj = c_item.get("adjacency") or {}
+        enc_formulas = list(prev_adj.get("formulas") or [])
+        enc_figures = list(prev_adj.get("figures") or [])
+        for raw_ta in prev_adj.get("_table_anchors") or []:
+            ta_clean = str(raw_ta).lower()
+            ta_stem = ta_clean.removeprefix("bang-").replace("-", "_")
+            resolved_ta = (
+                table_lookup.get(ta_clean)
+                or table_lookup.get(ta_stem)
+                or table_lookup.get(f"bang_{ta_stem}")
+                or str(raw_ta)
+            )
+            adj_tables.add(resolved_ta)
+            if resolved_ta != str(raw_ta):
+                adj_tables.add(str(raw_ta))
+            table_rev_refs.setdefault(resolved_ta, set()).add(cid)
+
         c_item["adjacency"] = {
             "tables": sorted(adj_tables),
             "templates": sorted(adj_templates),
             "annexes": sorted(adj_annexes),
+            "formulas": sorted(set(enc_formulas)),
+            "figures": sorted(set(enc_figures)),
             "internal_refs": sorted(internal_refs),
             "external_refs": sorted(external_refs),
         }
 
-    # Write reverse `referenced_by_clauses` + `pdf_page_start/end` back to catalogs
+    # Write reverse `referenced_by_clauses` + 1:1 `pdf_page_start/end` back to catalogs
     if out_dir.exists():
+        tbl_items: list[dict[str, Any]] = []
         if tables_payload is not None and (out_dir / "tables" / "tables_catalog.json").is_file():
             tbl_items = [t for t in tables_payload["tables"] if isinstance(t, dict)]
-            tbl_spans = locate_pdf_page_spans(
-                pdf_path,
-                [str(t.get("title") or t.get("table_id") or "") for t in tbl_items],
-                pdf_origin=pdf_origin,
-                monotonic=False,
-            )
-            for t_obj, (ps, pe) in zip(tbl_items, tbl_spans, strict=True):
+            for t_obj in tbl_items:
                 tid = str(t_obj.get("table_id") or "")
                 t_obj["referenced_by_clauses"] = sorted(table_rev_refs.get(tid, set()))
-                if t_obj.get("pdf_page_start") is None:
+            tbl_spans = locate_table_spans_v25(pdf_index, out_dir, tbl_items, clauses)
+            for t_obj, (ps, pe) in zip(tbl_items, tbl_spans, strict=True):
+                if ps is not None:
                     t_obj["pdf_page_start"] = ps
                     t_obj["pdf_page_end"] = pe
+                else:
+                    t_obj.setdefault("pdf_page_start", None)
+                    t_obj.setdefault("pdf_page_end", None)
             (out_dir / "tables" / "tables_catalog.json").write_text(
                 json.dumps(tables_payload, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
@@ -458,22 +572,23 @@ def generate_bundle_ast_and_qa(
             and (out_dir / "templates" / "templates_catalog.json").is_file()
         ):
             tpl_items = [t for t in templates_payload["templates"] if isinstance(t, dict)]
-            tpl_spans = locate_pdf_page_spans(
-                pdf_path,
-                [f"{t.get('code', '')} {t.get('title', '')}" for t in tpl_items],
-                pdf_origin=pdf_origin,
-                monotonic=False,
-            )
-            for tp_obj, (ps, pe) in zip(tpl_items, tpl_spans, strict=True):
+            for tp_obj in tpl_items:
                 tpid = str(tp_obj.get("template_id") or "")
                 tp_obj["referenced_by_clauses"] = sorted(template_rev_refs.get(tpid, set()))
-                if tp_obj.get("pdf_page_start") is None:
+            tpl_spans = locate_template_spans_v25(pdf_index, out_dir, tpl_items)
+            for tp_obj, (ps, pe) in zip(tpl_items, tpl_spans, strict=True):
+                if ps is not None:
                     tp_obj["pdf_page_start"] = ps
                     tp_obj["pdf_page_end"] = pe
+                else:
+                    tp_obj.setdefault("pdf_page_start", None)
+                    tp_obj.setdefault("pdf_page_end", None)
             (out_dir / "templates" / "templates_catalog.json").write_text(
                 json.dumps(templates_payload, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
+
+        _attach_vbhn_amendment_pdf_spans(out_dir, clauses, clause_slices)
 
         (out_dir / "clauses.json").write_text(
             json.dumps(clauses, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -481,12 +596,30 @@ def generate_bundle_ast_and_qa(
         (out_dir / "qa_benchmark.json").write_text(
             json.dumps(qa_list, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
+        from ccba_legal.packager.compartment_catalogs_v25 import (
+            sync_bundle_figures_catalog_v25,
+            write_annexes_catalog_v25,
+        )
+
+        write_annexes_catalog_v25(
+            out_dir,
+            clauses=clauses,
+            pdf_path=pdf_path,
+            pdf_origin=pdf_origin,
+            pdf_index=pdf_index,
+        )
+        sync_bundle_figures_catalog_v25(
+            out_dir,
+            clauses=clauses,
+            tables_list=tbl_items,
+            pdf_index=pdf_index,
+        )
     return clauses, qa_list
 
 
 def generate_clauses_ast(text: str) -> list[dict[str, Any]]:
     """Extract AST clauses list from anchored Markdown text."""
-    anchor_pattern = re.compile(r'<a\s+(?:id|name)="([^"]+)"')
+    anchor_pattern = re.compile(r'<a\s+[^>]*?\b(?:id|name)=["\']([^"\']+)["\']', re.IGNORECASE)
     lines = text.splitlines()
     num_lines = len(lines)
     clauses: list[dict[str, Any]] = []
@@ -496,7 +629,7 @@ def generate_clauses_ast(text: str) -> list[dict[str, Any]]:
         m = anchor_pattern.search(line)
         if m:
             anc_id = m.group(1)
-            if anc_id in seen:
+            if _ASSET_ANCHOR_ID_RE.match(anc_id) or anc_id in seen:
                 continue
             seen.add(anc_id)
             file_anchors.append((idx, anc_id, line.strip()))
@@ -505,7 +638,8 @@ def generate_clauses_ast(text: str) -> list[dict[str, Any]]:
         line_end = num_lines
         for next_idx in range(idx + 1, num_lines + 1):
             cur_line = lines[next_idx - 1].strip()
-            if anchor_pattern.search(cur_line):
+            m_next = anchor_pattern.search(cur_line)
+            if m_next and not _ASSET_ANCHOR_ID_RE.match(m_next.group(1)):
                 line_end = next_idx - 1
                 break
             if next_idx > idx + 1 and (cur_line.startswith("# ") or cur_line.startswith("## ")):

@@ -451,3 +451,160 @@ def build_agent_index_md(
         lines.extend(rel_lines)
 
     return "\n".join(lines[:118]).rstrip() + "\n"
+
+
+_ANCHOR_DEF_RE = re.compile(r'<a\s+[^>]*?\b(?:id|name)=["\']([^"\']+)["\']', re.IGNORECASE)
+_MD_LINK_FRAGMENT_RE = re.compile(r"(?<!!)(\[[^\]]*\]\()([^)#\s]*)(#([A-Za-z0-9_\-.]+))(\))")
+_MAMMOTH_RAW_FRAG_RE = re.compile(
+    r"\[([^\]]*)\]\(\s*#_(?:ftn|edn|Toc|Ref|Hlk|Bmk)[^)]*\)",
+    re.IGNORECASE,
+)
+
+
+def _collect_bundle_anchor_map(bundle_dir: Path) -> tuple[set[str], dict[str, str]]:
+    """Return `(primary_anchor_ids, annex_anchor_to_rel_file)` for `bundle_dir`."""
+    primary_md = bundle_dir / f"{bundle_dir.name}.md"
+    primary_ids: set[str] = set()
+    if primary_md.is_file():
+        primary_ids.update(_ANCHOR_DEF_RE.findall(primary_md.read_text(encoding="utf-8")))
+
+    annex_map: dict[str, str] = {}
+    annexes_dir = bundle_dir / "annexes"
+    if annexes_dir.is_dir():
+        for af in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
+            rel_af = f"annexes/{af.name}"
+            for aid in _ANCHOR_DEF_RE.findall(af.read_text(encoding="utf-8")):
+                annex_map.setdefault(aid, rel_af)
+    return primary_ids, annex_map
+
+
+def _match_anchor_id(frag: str, id_set: set[str]) -> str | None:
+    """Resolve `frag` against `id_set` with exact, case-insensitive, and `bang-bang-` fallback."""
+    if frag in id_set:
+        return frag
+    frag_low = frag.lower()
+    lower_map = {aid.lower(): aid for aid in sorted(id_set)}
+    if frag_low in lower_map:
+        return lower_map[frag_low]
+    if frag_low.startswith("bang-") and not frag_low.startswith("bang-bang-"):
+        alt = f"bang-{frag_low}"
+        if alt in lower_map:
+            return lower_map[alt]
+    if re.search(r"\d[a-z]$", frag_low) and frag_low[:-1] in lower_map:
+        return lower_map[frag_low[:-1]]
+    return None
+
+
+def _match_annex_anchor(frag: str, annex_map: dict[str, str]) -> tuple[str, str] | None:
+    """Resolve `frag` against `annex_map` returning `(rel_annex_file, exact_anchor_id)`."""
+    if frag in annex_map:
+        return annex_map[frag], frag
+    frag_low = frag.lower()
+    lower_map = {aid.lower(): (rel_p, aid) for aid, rel_p in sorted(annex_map.items())}
+    if frag_low in lower_map:
+        return lower_map[frag_low]
+    if frag_low.startswith("bang-") and not frag_low.startswith("bang-bang-"):
+        alt = f"bang-{frag_low}"
+        if alt in lower_map:
+            return lower_map[alt]
+    m_muc = re.match(r"^muc-([a-z0-9]+)-(.+)$", frag_low)
+    if m_muc:
+        alt_pl = f"phu-luc-{m_muc.group(1)}-muc-{m_muc.group(2)}"
+        if alt_pl in lower_map:
+            return lower_map[alt_pl]
+    if re.search(r"\d[a-z]$", frag_low) and frag_low[:-1] in lower_map:
+        return lower_map[frag_low[:-1]]
+    return None
+
+
+def rewrite_modular_annex_fragments(bundle_dir: Path) -> int:
+    """Rewrite dangling `#_ftn`/`#_Toc` bookmarks and remap modular annex `#fragment` targets."""
+    if not bundle_dir.is_dir():
+        return 0
+    primary_ids, annex_map = _collect_bundle_anchor_map(bundle_dir)
+    external_cache: dict[Path, tuple[set[str], dict[str, str]]] = {}
+
+    md_candidates = sorted(
+        (
+            p
+            for p in bundle_dir.rglob("*.md")
+            if p.name not in {"index.md", "log.md", "dead_ends.md", "bang_so_sanh_thay_doi.md"}
+            and "sources" not in p.relative_to(bundle_dir).parts
+        ),
+        key=lambda p: str(p),
+    )
+
+    edits_made = 0
+    for md_p in md_candidates:
+        raw = md_p.read_text(encoding="utf-8")
+        cleaned = _MAMMOTH_RAW_FRAG_RE.sub(r"\1", raw)
+        rel_depth = len(md_p.relative_to(bundle_dir).parts) - 1
+        prefix_to_root = "../" * rel_depth
+
+        def _remap_link(
+            m: re.Match[str],
+            _md_p: Path = md_p,
+            _cleaned: str = cleaned,
+            _pref_root: str = prefix_to_root,
+        ) -> str:
+            open_p, path_part, _hash_full, frag, close_p = (
+                m.group(1),
+                m.group(2),
+                m.group(3),
+                m.group(4),
+                m.group(5),
+            )
+            if path_part.startswith(("http://", "https://", "mailto:")):
+                return m.group(0)
+            if not path_part:
+                local_ids = (
+                    primary_ids
+                    if _md_p.parent == bundle_dir and _md_p.name == f"{bundle_dir.name}.md"
+                    else set(_ANCHOR_DEF_RE.findall(_cleaned))
+                )
+                local_hit = _match_anchor_id(frag, local_ids)
+                if local_hit is not None:
+                    return f"{open_p}#{local_hit}{close_p}"
+                annex_hit = _match_annex_anchor(frag, annex_map)
+                if annex_hit is not None:
+                    target_rel = f"{_pref_root}{annex_hit[0]}"
+                    return f"{open_p}{target_rel}#{annex_hit[1]}{close_p}"
+                if _md_p.parent != bundle_dir:
+                    prim_hit = _match_anchor_id(frag, primary_ids)
+                    if prim_hit is not None:
+                        return f"{open_p}{_pref_root}{bundle_dir.name}.md#{prim_hit}{close_p}"
+                return m.group(0)
+
+            target_file = (_md_p.parent / path_part).resolve()
+            if not target_file.is_file() or target_file.suffix.lower() != ".md":
+                return m.group(0)
+            target_bundle = (
+                target_file.parent.parent
+                if target_file.parent.name == "annexes"
+                else target_file.parent
+            )
+            if target_bundle not in external_cache:
+                external_cache[target_bundle] = _collect_bundle_anchor_map(target_bundle)
+            ext_primary_ids, ext_annex_map = external_cache[target_bundle]
+            target_local_ids = (
+                ext_primary_ids
+                if target_file == target_bundle / f"{target_bundle.name}.md"
+                else set(_ANCHOR_DEF_RE.findall(target_file.read_text(encoding="utf-8")))
+            )
+            local_ext_hit = _match_anchor_id(frag, target_local_ids)
+            if local_ext_hit is not None:
+                return f"{open_p}{path_part}#{local_ext_hit}{close_p}"
+            if target_file.parent == target_bundle:
+                ext_annex_hit = _match_annex_anchor(frag, ext_annex_map)
+                if ext_annex_hit is not None:
+                    parent_rel = str(Path(path_part).parent).replace("\\", "/")
+                    base_pref = "" if parent_rel in ("", ".") else f"{parent_rel}/"
+                    return f"{open_p}{base_pref}{ext_annex_hit[0]}#{ext_annex_hit[1]}{close_p}"
+            return m.group(0)
+
+        updated = _MD_LINK_FRAGMENT_RE.sub(_remap_link, cleaned)
+        if updated != raw:
+            md_p.write_text(updated, encoding="utf-8")
+            edits_made += 1
+
+    return edits_made

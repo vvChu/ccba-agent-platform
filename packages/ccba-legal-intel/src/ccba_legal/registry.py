@@ -73,12 +73,29 @@ class LegalRegistryManager:
                 else discover_master_registry_path()
             )
         self._inverted_replacements: dict[str, dict[str, Any]] = {}
+        self._cached_data: dict[str, Any] | None = None
+        self._cached_stat_sig: tuple[int, int] | None = None
+
+    def _current_stat_sig(self) -> tuple[int, int] | None:
+        try:
+            st = self.registry_path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _get_cached_data(self) -> dict[str, Any]:
+        sig = self._current_stat_sig()
+        if self._cached_data is not None and sig is not None and sig == self._cached_stat_sig:
+            return self._cached_data
+        return self.load()
 
     def load(self) -> dict[str, Any]:
         """Load the legal document registry from YAML."""
         loaded = load_registry_yaml(self.registry_path)
         self._inverted_replacements.clear()
         self._inverted_replacements.update(build_inverted_replacements(loaded))
+        self._cached_data = loaded
+        self._cached_stat_sig = self._current_stat_sig()
         return loaded
 
     def save(self, data: dict[str, Any], max_retries: int = 3, retry_delay: float = 0.1) -> None:
@@ -86,6 +103,7 @@ class LegalRegistryManager:
         save_registry_yaml(
             self.registry_path, data, max_retries=max_retries, retry_delay=retry_delay
         )
+        self._cached_stat_sig = None
 
     def register_document(self, doc_id: str, doc_data: dict[str, Any]) -> None:
         """Register or update a document in the registry."""
@@ -144,12 +162,11 @@ class LegalRegistryManager:
 
     def find_doc(self, identifier: str) -> dict[str, Any] | None:
         """Find a document by ID, document_number, or short_name (case/punctuation insensitive)."""
-        return find_doc_in_data(self.load(), identifier)
+        return find_doc_in_data(self._get_cached_data(), identifier)
 
     def get_lifecycle(self, identifier: str) -> dict[str, Any]:
         """Resolve full lifecycle information, validity status, and replacement warnings (ADR 0050)."""
-        if not self._inverted_replacements:
-            self.load()
+        self._get_cached_data()
         return resolve_document_lifecycle(self.find_doc, self._inverted_replacements, identifier)
 
     def get_markdown_path_for_doc(self, doc_metadata: dict[str, Any]) -> Path | None:

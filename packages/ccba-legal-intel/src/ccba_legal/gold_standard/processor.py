@@ -15,11 +15,11 @@ from ccba_legal.gold_standard.sanitizers import normalize_notes_and_lists
 
 
 class GoldStandardProcessor:
-    """High-level Facade for OKF v2.2 Gold Standard document processing."""
+    """High-level Facade for OKF v2.5 Gold Standard document processing."""
 
     @staticmethod
     def process_bundle(bundle_dir: Path, doc_type: str | None = None) -> dict[str, Any]:
-        """Process an OKF bundle directory to meet Gold Standard OKF v2.2."""
+        """Process an OKF bundle directory to meet Gold Standard OKF v2.5."""
         if not bundle_dir.exists() or not bundle_dir.is_dir():
             return {
                 "status": "error",

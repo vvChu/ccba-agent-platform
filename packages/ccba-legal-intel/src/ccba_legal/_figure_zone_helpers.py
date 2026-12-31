@@ -533,18 +533,18 @@ def render_figure_zone_png(
         for _, c in loaded
         if c
     ]
-    max_iw = max(im.width for im, _ in loaded)
+    max_iw = max(img_el.width for img_el, _ in loaded)
     has_caps = any(c for _, c in loaded)
     canvas_w = int(max(max_iw, max(txt_ws, default=0), 660 if has_caps else max_iw)) + (
         80 if has_caps else 32
     )
-    total_h = 20 + sum(im.height + (40 if c else 20) for im, c in loaded)
+    total_h = 20 + sum(img_el.height + (40 if c else 20) for img_el, c in loaded)
     comp = Image.new("RGB", (canvas_w, total_h), color=(255, 255, 255))
     draw = ImageDraw.Draw(comp)
     curr_y = 20
-    for im, cap in loaded:
-        comp.paste(im, ((canvas_w - im.width) // 2, curr_y))
-        curr_y += im.height + 8
+    for img_el, cap in loaded:
+        comp.paste(img_el, ((canvas_w - img_el.width) // 2, curr_y))
+        curr_y += img_el.height + 8
         if cap:
             bbox = draw.textbbox((0, 0), cap, font=font_bold)
             tx = max(15, (canvas_w - (bbox[2] - bbox[0])) // 2)
