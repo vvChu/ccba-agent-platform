@@ -83,5 +83,5 @@ f_u = L / 250 (G.1)
 """
 
     converted = MathEquationConverter.convert_numbered_equations(raw_md)
-    assert "$$\nV(z) = 0.68 * V0 * (z/10)^alpha \\tag{F.2}\n$$" in converted
-    assert "$$\nf_u = L / 250 \\tag{G.1}\n$$" in converted
+    assert "$$\nV(z) = 0.68 * V0 * (z/10)^alpha \\qquad (F.2)\n$$" in converted
+    assert "$$\nf_u = L / 250 \\qquad (G.1)\n$$" in converted

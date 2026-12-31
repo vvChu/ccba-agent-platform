@@ -249,3 +249,77 @@ class TestProvenanceEngine(unittest.TestCase):
             mock_extract.assert_called_once_with(Path("sample.pdf"), suppress_errors=True)
             self.assertEqual(pages, 2)
             self.assertEqual(text, "Trang 1\nTrang 2\n")
+
+    def test_viterbi_pdf_page_locator_skips_toc_and_form_dirs_and_matches_ascii_ocr(
+        self,
+    ) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from ccba_legal._pdf_span_locator import (
+            PdfPageIndex,
+            locate_clause_spans_v25,
+            locate_template_spans_v25,
+        )
+
+        mock_pages = [
+            "TIÊU CHUẨN QUỐC GIA TCVN 9999:2026\nLời nói đầu tiêu chuẩn thiết kế kết cấu xây dựng công trình dân dụng.",
+            "MỤC LỤC\n1 Phạm vi áp dụng ........ 3\n2 Tài liệu viện dẫn ........ 3\n8.1 Yêu cầu chung ........ 4\n8.2 Tính toán độ bền ........ 4",
+            "1 Phạm vi áp dụng\nTiêu chuẩn này áp dụng để thiết kế kết cấu thép công trình xây dựng.\n2 Tài liệu viện dẫn\nCác tài liệu viện dẫn sau rất cần thiết.",
+            "8.1 Yêu cầu chung\nKhi tính toán cấu kiện chịu uốn phải kiểm tra độ bền và ổn định tổng thể.\n8.2 Tính toán độ bền\nỨng suất pháp lớn nhất không vượt quá cường độ tính toán.",
+            "CHƯƠNG III. BIỂU MẪU\n1. Mẫu số 01: Văn bản đăng ký\n2. Mẫu số 02: Giấy ủy quyền\n3. Mẫu số 03: Thỏa thuận liên danh\n4. Mẫu số 04: Thông tin nhà đầu tư",
+            "CÔNG BÁO/Số 435\nMẫu số 01\nVĂN BẢN ĐĂNG KÝ THỰC HIỆN DỰ ÁN\nKính gửi bên mời quan tâm dự án đầu tư có sử dụng đất tại địa phương.",
+            "Nội dung tiếp theo của Mẫu số 01 cam kết chịu mọi trách nhiệm trước pháp luật về tính chính xác của hồ sơ.",
+            "CÔNG BÁO/Số 435\nMẫu số 02\nGIẤY ỦY QUYỀN\nHôm nay tại trụ sở công ty chúng tôi lập giấy ủy quyền cho người đại diện hợp pháp.",
+            "Dieu 15. Quy dinh chuyen tiep doi voi ho so thiet ke co so da trinh co quan chuyen mon ve xay dung.",
+        ]
+        idx = PdfPageIndex.from_pdf(None, preloaded_pages=mock_pages)
+        self.assertIsNotNone(idx)
+
+        clauses = [
+            {"clause_id": "muc-1", "title": "1 Phạm vi áp dụng", "source_file": "doc.md"},
+            {"clause_id": "muc-8-1", "title": "8.1 Yêu cầu chung", "source_file": "doc.md"},
+            {
+                "clause_id": "dieu-15",
+                "title": "Điều 15. Quy định chuyển tiếp",
+                "source_file": "doc.md",
+            },
+        ]
+        slices = [
+            "1 Phạm vi áp dụng\nTiêu chuẩn này áp dụng để thiết kế kết cấu thép công trình xây dựng.",
+            "8.1 Yêu cầu chung\nKhi tính toán cấu kiện chịu uốn phải kiểm tra độ bền và ổn định tổng thể.",
+            "Điều 15. Quy định chuyển tiếp đối với hồ sơ thiết kế cơ sở đã trình cơ quan chuyên môn về xây dựng.",
+        ]
+        c_spans = locate_clause_spans_v25(idx, clauses, slices)
+        self.assertEqual(c_spans[0], (3, 3))
+        self.assertEqual(c_spans[1], (4, 4))  # Must NOT match TOC on page 2!
+        self.assertEqual(c_spans[2], (9, 9))  # Must match ASCII OCR text layer on page 9!
+
+        with tempfile.TemporaryDirectory() as td:
+            bdir = Path(td)
+            (bdir / "templates").mkdir()
+            (bdir / "templates" / "m1.md").write_text(
+                "Mẫu số 01\nVĂN BẢN ĐĂNG KÝ THỰC HIỆN DỰ ÁN\nKính gửi bên mời quan tâm dự án đầu tư có sử dụng đất.\nNội dung tiếp theo của Mẫu số 01 cam kết chịu mọi trách nhiệm trước pháp luật.",
+                encoding="utf-8",
+            )
+            (bdir / "templates" / "m2.md").write_text(
+                "Mẫu số 02\nGIẤY ỦY QUYỀN\nHôm nay tại trụ sở công ty chúng tôi lập giấy ủy quyền cho người đại diện hợp pháp.",
+                encoding="utf-8",
+            )
+            tpls = [
+                {
+                    "template_id": "m1",
+                    "code": "Mẫu số 01",
+                    "title": "Văn bản đăng ký",
+                    "rel_path": "templates/m1.md",
+                },
+                {
+                    "template_id": "m2",
+                    "code": "Mẫu số 02",
+                    "title": "Giấy ủy quyền",
+                    "rel_path": "templates/m2.md",
+                },
+            ]
+            t_spans = locate_template_spans_v25(idx, bdir, tpls)
+            # Must skip directory page 5, give m1 exact pages (6, 7) without bleeding onto m2 on page 8!
+            self.assertEqual(t_spans, [(6, 7), (8, 8)])

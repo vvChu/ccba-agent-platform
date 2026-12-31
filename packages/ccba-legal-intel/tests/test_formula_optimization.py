@@ -11,17 +11,19 @@ from ccba_legal.converters.technical_formulas import (
     FORMULAS_MAP,
     GREEK_MAP,
     INLINE_SYMBOLS_MAP,
+    LEGACY_INLINE_SYMBOLS_MAP,
     MATH_OPERATORS_MAP,
     load_bundle_formula_overrides,
 )
 
 
 def test_backward_compatibility_exports():
-    """Verify that all public dictionary symbols remain importable."""
+    """Verify that all public dictionary symbols remain importable while global rId map is empty."""
     assert isinstance(GREEK_MAP, dict)
     assert "α" in GREEK_MAP
     assert isinstance(INLINE_SYMBOLS_MAP, dict)
-    assert "rId18" in INLINE_SYMBOLS_MAP
+    assert INLINE_SYMBOLS_MAP == {}
+    assert "rId18" in LEGACY_INLINE_SYMBOLS_MAP
     assert isinstance(MATH_OPERATORS_MAP, dict)
     assert "≤" in MATH_OPERATORS_MAP
     assert isinstance(FORMULAS_MAP, dict)
