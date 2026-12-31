@@ -1,3 +1,19 @@
+# Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Khép Kín Observability `[PEER-LOCAL-GUARD]` Cho `prompt_bytes` & `resumed_session_context` (`PR #1210`)
+## `fix(ccba-harness)`: Phát Thống Nhất Dòng `[PEER-LOCAL-GUARD]` Cho Cả 3 Nhánh Guard (`prompt`, `resumed session <sid[:8]>`, `target_files`)
+
+> **Pull Request Đã Hợp Nhất (`2026-12-31`):**
+> - [#1210](https://github.com/vvChu/ccba-agent-platform/pull/1210) (`3870fe4a`, `--squash` từ `be445b6a`, `3` files, `+99 / -20`, `PAVED_ROAD` Fast-Path ADR-0067 kèm `Tradeoff Card`; branch `fix/peer-local-guard-observability` & worktree đã xóa local & remote).
+>
+> **Hồ Sơ Kiểm Toán:** `/ccba-grilling` (`Q1`, `ADR-0061` receipt `68cc9aa7` → nhánh Fast-Path `PAVED_ROAD` `<= 3` files / `<= 200` LOC không đổi Public Seam); `door-triage --enforce-tradeoff-card` (`door_type: PAVED_ROAD`, `cumulative_streak: 1`, `tradeoff_card_valid: true`, `post_impl_review_required: false`); `audit_pr_comments.py --pr 1210` exit `0`.
+>
+> **Trạng thái kiểm chứng:** ✅ **PR `#1210` (`3870fe4a`) MERGED, `_peer_refusal_guard.py` giảm xuống `759/800` LOC (`fn <= 50L`), `verify-patch --preset ci` (`8/8 PASS`), `--preset code` (`3/3 PASS`), `--preset skill` (`4/4 PASS`), `sanitize_review_diff.py --check` (`PASS`), `pytest packages/ccba-harness/tests/` (`1,055 passed, 6 skipped, 0 failed`), Live Outside Check `OC-1` trên `usage.json` thật của phiên `1a849896` (`VvC_Notes`) phát đúng `[PEER-LOCAL-GUARD] Skipping local models: resumed session 1a849896 context ~67360 > 64000 tokens.` khớp `_PROGRESS_TAG_RE`, TRIHT Cổng 0.1–0.3 (`12/12` packages PASS `--all --stress`, `100% Hermetic`), Hub CI `8/8 PASS` (`Py 3.10/3.11/3.12`), runtime `/home/vvc/.local/state/ccba-peer/runtime` đã đồng bộ `3870fe4a`.**
+
+| Hạng mục | Tệp chính | Thay đổi & Kết quả |
+| :--- | :--- | :--- |
+| **Q1 — Observability `[PEER-LOCAL-GUARD]` Thống Nhất 3 Nhánh** | [`_peer_refusal_guard.py`](../../../packages/ccba-harness/src/ccba_harness/_peer_refusal_guard.py) (`759/800`), [`test_peer_review_hardening.py`](../../../packages/ccba-harness/tests/test_peer_review_hardening.py), [`test_peer_failover.py`](../../../packages/ccba-harness/tests/test_peer_failover.py) | Refactor `_exceeds_local_safety_limits()` trả về `str \| None` theo thứ tự ưu tiên `prompt` → `resumed session <sid[:8]>` → `target_files`, giúp `_apply_local_size_guard(..., emit_log=True)` phát thống nhất dòng `[PEER-LOCAL-GUARD]` đi qua `_PROGRESS_TAG_RE` vào `live_progress.log` của `peer-mcp`, đồng thời giữ nguyên fail-open và im lặng khi `emit_log=False`. |
+
+---
+
 # Báo Cáo Nghiệm Thu Hoàn Thành (Walkthrough) — Hiệu Chuẩn Ngân Sách `384K` `target_files` Local, Parity `--dry-run` & Cô Lập `pytest` Runtime (`PR #1208`)
 ## `fix(ccba-harness)`: Nâng Trần `384 KB` `local-coder`, Loại Trừ Append-Only Wiki Khỏi `compute_target_files_bytes`, Miễn `target_files` Cho `signoff_diff`, Parity `--dry-run` & Cô Lập `PYTEST_CURRENT_TEST`
 
