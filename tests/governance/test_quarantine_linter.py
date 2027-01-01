@@ -79,7 +79,7 @@ MOCK_RESTRICTIONS = {
 def test_quarantine_valid_marker_exemption() -> None:
     """Verify that a valid quarantine marker permits import and records active quarantine."""
     code = """
-import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2026-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
+import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2027-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
 """
     tree = ast.parse(code)
     visitor = DependencyASTVisitor(
@@ -123,7 +123,7 @@ import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_misma
 def test_quarantine_invalid_reason() -> None:
     """Verify that unsupported reason triggers QuarantineMarkerViolation."""
     code = """
-import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=too_lazy_to_refactor until=2026-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
+import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=too_lazy_to_refactor until=2027-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
 """
     tree = ast.parse(code)
     visitor = DependencyASTVisitor(
@@ -143,7 +143,7 @@ import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=too_lazy_to_re
 def test_quarantine_invalid_issue_format() -> None:
     """Verify that non-GitHub issue URLs trigger QuarantineMarkerViolation."""
     code = """
-import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2026-12-31 issue=https://gitlab.com/issue/123
+import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2027-12-31 issue=https://gitlab.com/issue/123
 """
     tree = ast.parse(code)
     visitor = DependencyASTVisitor(
@@ -185,7 +185,7 @@ def test_quarantine_mismatched_seam_forbidden_imports() -> None:
     """Verify that a quarantine marker for one card cannot be used to import forbidden modules of another."""
     # Attempting to use legal_markdown.v1 to exempt fitz
     code = """
-import fitz  # ccba:quarantine seam_id=legal_markdown.v1 reason=hardware_mismatch until=2026-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
+import fitz  # ccba:quarantine seam_id=legal_markdown.v1 reason=hardware_mismatch until=2027-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
 """
     tree = ast.parse(code)
     visitor = DependencyASTVisitor(
@@ -205,7 +205,7 @@ import fitz  # ccba:quarantine seam_id=legal_markdown.v1 reason=hardware_mismatc
 def test_quarantine_path_traversal_in_seam_id() -> None:
     """Verify that directory traversal in seam_id is rejected."""
     code = """
-import fitz  # ccba:quarantine seam_id=../../malicious reason=hardware_mismatch until=2026-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
+import fitz  # ccba:quarantine seam_id=../../malicious reason=hardware_mismatch until=2027-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
 """
     tree = ast.parse(code)
     visitor = DependencyASTVisitor(
@@ -246,7 +246,7 @@ import docx  # ccba:allow-raw-bypass (legacy comment)
 def test_quarantine_path_enforcement() -> None:
     """Verify that enforce_quarantine_path=True requires file to be in adapters/quarantine/."""
     code = """
-import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2026-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
+import fitz  # ccba:quarantine seam_id=pdf_preprocessor.v1 reason=hardware_mismatch until=2027-12-31 issue=https://github.com/vvChu/ccba-agent-platform/issues/439
 """
     tree = ast.parse(code)
 

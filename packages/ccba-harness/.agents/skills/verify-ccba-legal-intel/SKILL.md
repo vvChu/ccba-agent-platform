@@ -17,9 +17,9 @@ gpi:
 metadata:
   author: CCBA
   version: 1.0.0
-sync_commit: "d32f843414ae272fd823a67a4c2e308929fef898"
+sync_commit: "ed2f4bf2591556d547839e9f4656769e48439ae0"
 covered_sha256:
-  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "8b5a1b0d7d541a62286c2f045d2db76c79eaed8472ca1f2f36d4e7e013d953db"
+  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "a6dfeb2f65c449023768945eae51414919a6fc951648ac96990239fd0a608e62"
   packages/ccba-legal-intel/src/ccba_legal/ast_parser.py: "86fcd0a7631f8592e996e0d6661e5c7a7f42dd16f672cf159808afd3da67c2aa"
   packages/ccba-legal-intel/src/ccba_legal/currency_resolver.py: "5a6d4c1def2cc62c3da43948b094b27199a485ffacebfd92a47fbded16b15e3e"
   packages/ccba-legal-intel/src/ccba_legal/grounding.py: "0891436babc5d48f3334e85aff59cdd577d9ab0d7bea0ad803727d2686e5f5ce"
