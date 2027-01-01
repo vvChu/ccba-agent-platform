@@ -19,6 +19,106 @@ def slugify_vietnamese(text: str) -> str:
     return text[:45].rstrip("_")
 
 
+def compose_standard_clause_anchor(ctx: Any, raw_num: str) -> str:
+    """Compose collision-free anchor ID across `(multipart × annex)` namespaces (OKF v2.5)."""
+    part_prefix = (
+        f"{ctx.current_part}-"
+        if (getattr(ctx, "is_multipart_doc", False) and getattr(ctx, "current_part", None))
+        else ""
+    )
+    cleaned_parts: list[str] = []
+    for tok in re.split(r"[.\-_]+", raw_num.strip()):
+        if not tok:
+            continue
+        if tok.upper() == "Đ":
+            cleaned_parts.append("dd")
+        else:
+            cleaned_parts.append(slugify_vietnamese(tok).replace("_", "-").lower())
+    num_slug = "-".join(p for p in cleaned_parts if p)
+
+    target = str(getattr(ctx, "current_target", "main") or "main")
+    if target == "main":
+        return f"muc-{part_prefix}{num_slug}"
+
+    letter_slug = "dd" if target.upper() == "Đ" else slugify_vietnamese(target).lower()
+    lead_tok = raw_num.split(".")[0].strip()
+    lead_slug = "dd" if lead_tok.upper() == "Đ" else slugify_vietnamese(lead_tok).lower()
+    if lead_tok.isalpha() and lead_slug == letter_slug:
+        return f"muc-{part_prefix}{num_slug}"
+    return f"phu-luc-{letter_slug}-{part_prefix}muc-{num_slug}"
+
+
+_BOUNDARY_HDR_RE = re.compile(
+    r"^(?:Bảng|BẢNG|Phụ\s+lục|PHỤ\s+LỤC|Chương|CHƯƠNG|Điều|ĐIỀU|PHẦN|Phần)\b"
+)
+_FIG_CAP_HEAD_RE = re.compile(
+    r"^(?:Hình|HÌNH)\s+[0-9A-Za-zĐđ]+(?:\.[0-9A-Za-zĐđ]+)*\s*(?:[\-–—:]|\.\s+[A-ZÀ-ỸĐ]|\((?:tiếp|kết))"
+)
+_MULTICOL_CALLOUT_RE = re.compile(r"(?:\t+|\s{3,})(?=[0-9]{1,2}\s{1,3}[A-ZÀ-ỸĐ“‟\"\(])")
+FIGURE_LEGEND_SCAN_WINDOW = 32
+
+
+def is_formula_frame_table_obj(tbl: Any) -> bool:
+    """Return True when every row of `tbl` carries a parenthesized formula tag `(X.Y)`."""
+    rows = list(getattr(tbl, "rows", []))
+    return bool(rows) and all(
+        any(re.match(r"^\([0-9A-Za-zĐđ\.]+\)$", c.text.strip()) for c in r.cells) for r in rows
+    )
+
+
+def block_has_figure_image(blk: tuple[str, Any]) -> bool:
+    """Return True if a DOCX paragraph/table block carries a non-formula drawing/image."""
+    el_obj = getattr(blk[1], "_element", getattr(blk[1], "_p", None))
+    xml_s = getattr(el_obj, "xml", "") if el_obj is not None else ""
+    if "blip" not in xml_s and "imagedata" not in xml_s:
+        return False
+    if blk[0] == "tbl":
+        for r in blk[1].rows:
+            if any(re.match(r"^\([0-9A-Za-zĐđ\.]+\)$", c.text.strip()) for c in r.cells):
+                return False
+    return True
+
+
+_block_has_figure_image = block_has_figure_image
+
+
+def has_upcoming_figure_caption(
+    blocks: list[tuple[str, Any]], idx: int, window: int = FIGURE_LEGEND_SCAN_WINDOW
+) -> bool:
+    """Return True when a `Hình <tag>` caption follows `blocks[idx]` before any section/table boundary."""
+    for f in range(idx + 1, min(len(blocks), idx + window)):
+        if blocks[f][0] == "p":
+            ft = blocks[f][1].text.strip()
+            if _FIG_CAP_HEAD_RE.match(ft):
+                return True
+            if _BOUNDARY_HDR_RE.match(ft):
+                return False
+    return False
+
+
+def is_between_figure_image_and_caption(blocks: list[tuple[str, Any]], idx: int) -> bool:
+    """Return True when `blocks[idx]` is sandwiched between a figure's image and its `Hình` caption."""
+    if not has_upcoming_figure_caption(blocks, idx):
+        return False
+    for b in range(idx - 1, max(-1, idx - FIGURE_LEGEND_SCAN_WINDOW), -1):
+        if block_has_figure_image(blocks[b]):
+            return True
+        if blocks[b][0] == "p":
+            bt = blocks[b][1].text.strip()
+            if _FIG_CAP_HEAD_RE.match(bt) or _BOUNDARY_HDR_RE.match(bt):
+                return False
+    return False
+
+
+def format_callout_columns(line_s: str) -> str:
+    """Format single- or multi-column tab/space-aligned legend callout paragraph as clean bullet."""
+    cols = [" ".join(c.split()) for c in _MULTICOL_CALLOUT_RE.split(line_s.strip()) if c.strip()]
+    if len(cols) >= 2:
+        return "- " + "; ".join(cols)
+    s = cols[0] if cols else " ".join(line_s.split())
+    return s if s.startswith(("-", "•", "\\-")) else f"- {s}"
+
+
 def handle_structural_heading(
     ctx: Any,
     blocks: list[tuple[str, Any]],
@@ -36,21 +136,26 @@ def handle_structural_heading(
 
     # 0. Multi-Part Standard Headings (e.g. PHẦN 1, PHẦN 2, or QCVN 07-1, QCVN 07-2) - ADR 0044
     m_part_phan = re.match(
-        r"^(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b(?:\s*[:–—\-]\s*(.*))?$",
+        r"^\*{0,2}(?:PHẦN|Phần)\s+([0-9]+|[IVXLCDM]+)\b(?:\s*[:–—\-]\s*(.*))?$",
         text.strip(),
         re.IGNORECASE,
     )
     m_part_qcvn = re.match(
-        r"^(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?$", text.strip(), re.IGNORECASE
+        r"^\*{0,2}(?:QCVN|TCVN)\s+[0-9]+-(\d+):[0-9]+(?:\/[A-Z0-9]+)?\*{0,2}$",
+        text.strip(),
+        re.IGNORECASE,
     )
     if m_part_phan:
         raw_num = m_part_phan.group(1)
         part_num = parse_part_number(raw_num)
         if part_num is not None:
             ctx.current_part = f"p{part_num:02d}"
+            ctx.current_target = "main"
+            ctx.current_article_num = ""
+            ctx.prev_para_opens_list = False
             part_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
             clean_title = re.sub(
-                r"^(?:PHẦN|Phần)\s+(?:[0-9]+|[IVXLCDM]+)\s*[:–—\-]*\s*",
+                r"^\*{0,2}(?:PHẦN|Phần)\s+(?:[0-9]+|[IVXLCDM]+)\s*[:–—\-]*\s*",
                 "",
                 part_rendered,
                 flags=re.IGNORECASE,
@@ -62,6 +167,37 @@ def handle_structural_heading(
     elif m_part_qcvn:
         part_num = int(m_part_qcvn.group(1))
         ctx.current_part = f"p{part_num:02d}"
+        ctx.current_target = "main"
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
+
+    # 0B. Hybrid Administrative Chapter / Article Headings inside QCVN (e.g. Chương I, Điều 1.)
+    m_chap_qcvn = re.match(
+        r"^\*{0,2}(?:CHƯƠNG|Chương)\s+([IVXLCDM0-9]+)\b[\.\:\s\-–—]*(.*)$",
+        text.strip(),
+    )
+    if m_chap_qcvn:
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
+        chap_id = slugify_vietnamese(m_chap_qcvn.group(1)).lower()
+        chap_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex).strip("* ")
+        ctx.emit(f'\n<a id="chuong-{chap_id}"></a>\n## {chap_rendered.upper()}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
+
+    m_art_qcvn = re.match(
+        r"^\*{0,2}Điều\s+([0-9]+[a-zA-ZđĐ]?)\b[\.\:\s\-–—]*(.*)$",
+        text.strip(),
+        re.IGNORECASE,
+    )
+    if m_art_qcvn:
+        art_num = m_art_qcvn.group(1).lower()
+        ctx.current_article_num = art_num
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        art_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex).strip("* ")
+        ctx.emit(f'\n<a id="dieu-{art_num}"></a>\n### {art_rendered}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
 
     # 1. Table Caption
     m_tbl = re.match(
@@ -141,6 +277,8 @@ def handle_structural_heading(
             else f"phu_luc_{letter_slug}"
         )
         ctx.current_target = a_letter
+        ctx.current_article_num = ""
+        ctx.prev_para_opens_list = False
         anchor = f"phu-luc-{letter_slug}"
         hdr = (
             "## PHỤ LỤC"
@@ -164,13 +302,60 @@ def handle_structural_heading(
         ctx.state_mgr.reset()
         return i + 1
 
+    in_fig_sandwich = is_between_figure_image_and_caption(blocks, i)
+    if in_fig_sandwich and re.match(r"^(?:[1-9][0-9]?|[A-Z])(?:\.[0-9]+)*\.?\s+\S", text):
+        raw_p = (
+            obj.text
+            if hasattr(obj, "text") and _MULTICOL_CALLOUT_RE.search(obj.text)
+            else rendered_p
+        )
+        ctx.emit(f"{format_callout_columns(raw_p)}\n\n")
+        ctx.state_mgr.reset()
+        return i + 1
+
+    # 3B. Numbered Clause inside `Điều X` (Hybrid Administrative QCVN) or Enumerated List after `:`
+    m_sec = re.match(r"^([1-9][0-9]?)\.?\s+([^\s][^\n]*)", text)
+    if m_sec is not None and bool(getattr(ctx, "current_article_num", "")):
+        k_num = m_sec.group(1)
+        k_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
+        k_body = re.sub(rf"^{re.escape(k_num)}\.?\s+", "", k_rendered).strip()
+        art_id = ctx.current_article_num
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        ctx.emit(f'\n<a id="dieu-{art_id}-khoan-{k_num}"></a>\n**{k_num}.** {k_body}\n\n')
+        ctx.state_mgr.reset()
+        return i + 1
+
+    if m_sec is not None and bool(getattr(ctx, "prev_para_opens_list", False)):
+        k_num = m_sec.group(1)
+        k_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
+        k_body = re.sub(rf"^{re.escape(k_num)}\.?\s+", "", k_rendered).strip()
+        if not text.rstrip().endswith(";"):
+            ctx.prev_para_opens_list = text.rstrip().endswith(":")
+        ctx.emit(f"{k_num}. {k_body}\n\n")
+        ctx.state_mgr.reset()
+        return i + 1
+
     # 4. Section Heading (1 to 99)
-    m_sec = re.match(r"^([1-9][0-9]?)\.?\s+([A-ZÀ-ỸĐ][^\n]*)", text)
     if (
         m_sec
+        and m_sec.group(2)[0].isupper()
+        and not text.rstrip().endswith((";", ":"))
+        and not re.search(
+            r"\b(?:phải\s+đảm\s+bảo|chịu\s+sự\s+kiểm\s+tra|có\s+hiệu\s+lực\s+thi\s+hành|"
+            r"thay\s+thế\s+cho|được\s+quy\s+định\s+trong\s+bảng)\b",
+            text,
+            re.IGNORECASE,
+        )
+        and "…" not in text
+        and "..." not in text
+        and not _MULTICOL_CALLOUT_RE.search(getattr(obj, "text", text))
         and not m_sec.group(2).startswith(("-", "–", "—", ":", "$^", "^"))
-        and not re.match(r"^(?:TCVN|QCVN|ISO)\b", m_sec.group(2).strip())
-        and len(m_sec.group(2).split()) < 20
+        and not re.match(
+            r"^(?:TCVN|QCVN|ISO|mm|cm|dm|km|m|kg|kn|mpa|gpa|kpa|pa|và)\b",
+            m_sec.group(2).strip(),
+            re.IGNORECASE,
+        )
+        and len(m_sec.group(2).split()) < 18
         and not m_sec.group(2)
         .lower()
         .startswith(
@@ -198,23 +383,23 @@ def handle_structural_heading(
                 "cho phép",
                 "mặt ngoài",
                 "tủ chữa cháy",
+                "chỉ được",
+                "các mối liên kết",
+                "số lượng phương tiện",
             )
         )
     ):
         sec_num = m_sec.group(1)
         sec_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
         sec_title = re.sub(rf"^{re.escape(sec_num)}\.?\s+", "", sec_rendered).strip().rstrip(".")
-        anchor_id = (
-            f"phu-luc-{ctx.current_target.lower()}-muc-{sec_num}"
-            if ctx.current_target != "main"
-            else f"muc-{sec_num}"
-        )
+        anchor_id = compose_standard_clause_anchor(ctx, sec_num)
+        ctx.prev_para_opens_list = False
         ctx.emit(f'\n<a id="{anchor_id}"></a>\n## {sec_num}  {sec_title.upper()}\n\n')
         ctx.state_mgr.reset()
         return i + 1
 
     # 4. Clause Heading (e.g. 1.1, 10.2.1, F.1, G.2.1)
-    m_clause = re.match(r"^([A-Z]|[1-9][0-9]?)\.([0-9]+(?:\.[0-9]+)*)\.?\s+([^\n]+)", text)
+    m_clause = re.match(r"^([A-ZĐ]|[1-9][0-9]?)\.([0-9]+(?:\.[0-9]+)*)\.?\s+([^\n]+)", text)
     if m_clause:
         cl_num = f"{m_clause.group(1)}.{m_clause.group(2)}"
         cl_rendered = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
@@ -223,7 +408,8 @@ def handle_structural_heading(
             "",
             cl_rendered,
         ).strip()
-        anchor = f"muc-{cl_num.lower().replace('.', '-')}"
+        anchor = compose_standard_clause_anchor(ctx, cl_num)
+        ctx.prev_para_opens_list = text.rstrip().endswith(":")
         ctx.emit(f'\n<a id="{anchor}"></a>\n### {cl_num}  {cl_title}\n\n')
         ctx.state_mgr.reset()
         return i + 1
@@ -246,10 +432,15 @@ def handle_structural_heading(
         return i + 1
 
     # 6. Diagram Guides (CHÚ DẪN)
-    if re.match(r"^(?:CHÚ\s+DẪN|Chú\s+dẫn)", text, re.IGNORECASE):
+    if re.match(r"^(?:\*\*)?(?:CHÚ\s+DẪN|Chú\s+dẫn)\b", text, re.IGNORECASE):
         ctx.state_mgr.reset()
-        clean_cd = text.strip()
-        ctx.emit(f"**{clean_cd}**\n\n")
+        rest_cd = re.sub(
+            r"^(?:\*\*)?(?:CHÚ\s+DẪN|Chú\s+dẫn)\s*[:–-]?\s*(?:\*\*)?\s*",
+            "",
+            rendered_p,
+            flags=re.IGNORECASE,
+        ).strip()
+        ctx.emit(f"**CHÚ DẪN:** {rest_cd}\n\n" if rest_cd else "**CHÚ DẪN:**\n\n")
         return i + 1
 
     # 7. Numbered guide list (e.g. 1 - Cốt thép dọc; 2 - Dầm phụ)
@@ -258,12 +449,50 @@ def handle_structural_heading(
         ctx.emit(f"{rendered_p}\n\n")
         return i + 1
 
-    # 8. Unit Note right before/after table
+    # 8. Unit Note right before table (Single-Emit with transparent empty <w:p> lookahead)
     if re.match(r"^(?:\t|\s)*(?:Đơn vị tính(?:\s+bằng)?|ĐƠN VỊ TÍNH)\s*(.+)$", text, re.IGNORECASE):
         unit_txt = re.sub(
             r"^(?:Đơn vị tính(?:\s+bằng)?|ĐƠN VỊ TÍNH)\s*", "", text.strip(), flags=re.IGNORECASE
         ).strip()
-        ctx.last_table_unit = f"Đơn vị tính bằng {unit_txt}"
+        unit_txt = re.sub(r"^[:–—\-]\s*", "", unit_txt).strip()
+        unit_line = f"Đơn vị tính bằng {unit_txt}"
+
+        def _is_transparent_empty_p(blk: tuple[str, Any]) -> bool:
+            if blk[0] != "p":
+                return False
+            p_obj = blk[1]
+            if p_obj.text.strip():
+                return False
+            xml_s = p_obj._p.xml
+            return not any(tok in xml_s for tok in ("imagedata", "blip", "oMath", "OLEObject"))
+
+        def _is_data_table_idx(idx_t: int) -> bool:
+            return (
+                idx_t < len(blocks)
+                and blocks[idx_t][0] == "tbl"
+                and not is_formula_frame_table_obj(blocks[idx_t][1])
+                and not is_between_figure_image_and_caption(blocks, idx_t)
+            )
+
+        j = i + 1
+        while j < len(blocks) and _is_transparent_empty_p(blocks[j]):
+            j += 1
+        attaches_to_table = False
+        if j < len(blocks):
+            if _is_data_table_idx(j):
+                attaches_to_table = True
+            elif blocks[j][0] == "p" and re.match(
+                r"^(?:Bảng|BẢNG)\s+[0-9A-Za-zĐđ]+", blocks[j][1].text.strip()
+            ):
+                k = j + 1
+                while k < len(blocks) and _is_transparent_empty_p(blocks[k]):
+                    k += 1
+                attaches_to_table = _is_data_table_idx(k)
+
+        if attaches_to_table:
+            ctx.last_table_unit = unit_line
+        else:
+            ctx.emit(f"{rendered_p}\n\n")
         ctx.state_mgr.reset()
         return i + 1
 

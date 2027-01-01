@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ccba_legal.converters._openxml_sym_decoder import decode_sym_char
 from ccba_legal.converters.standard.sanitizers.text_normalizer import (
     heal_orphaned_strains,
     normalize_degrees_and_angles,
@@ -155,36 +156,32 @@ def render_paragraph_with_runs(p: Any, rid_to_katex: dict[str, str] | None = Non
         m_rid = re.search(r'r:(?:id|embed)="([^"]+)"', xml)
         if m_rid:
             rid = m_rid.group(1)
-            if rid in INLINE_SYMBOLS_MAP:
-                grouped.append(("norm", f"${INLINE_SYMBOLS_MAP[rid]}$"))
-                continue
             if rid_to_katex and rid in rid_to_katex:
                 k_sym = rid_to_katex[rid]
-                if not k_sym.startswith("<!-- DIAGRAM"):
+                if not k_sym.startswith("<!-- DIAGRAM") and "PLACEHOLDER" not in k_sym:
                     clean_k = k_sym.strip("$ ")
                     if "<!--" in clean_k:
                         clean_k = clean_k.split("<!--")[0].strip("$ \n\r")
                     grouped.append(("norm", f"${clean_k}$"))
                     continue
+            if rid in INLINE_SYMBOLS_MAP:
+                grouped.append(("norm", f"${INLINE_SYMBOLS_MAP[rid]}$"))
+                continue
 
         t = r.text
         if "<w:tab" in xml:
             t = (t or "") + "\t"
-        m_sym = re.search(r'<w:sym[^>]*w:char="([^"]+)"', xml)
+        m_sym = re.search(r"<w:sym\b([^>]*)/>", xml)
         if m_sym:
-            char_hex = m_sym.group(1).upper()
-            if char_hex in ("F0B4", "00D7", "B4"):
-                t = (t or "") + "×"
-            elif char_hex in ("F0A3", "2264"):
-                t = (t or "") + "≤"
-            elif char_hex in ("F0B3", "2265"):
-                t = (t or "") + "≥"
-            elif char_hex in ("F0B1", "00B1"):
-                t = (t or "") + "±"
-            elif char_hex in ("F0B0", "00B0"):
-                t = (t or "") + "°"
-            elif char_hex in ("F0B7", "00B7"):
-                t = (t or "") + "·"
+            attrs = m_sym.group(1)
+            m_font = re.search(r'w:font="([^"]+)"', attrs)
+            m_char = re.search(r'w:char="([^"]+)"', attrs)
+            decoded_sym = decode_sym_char(
+                m_font.group(1) if m_font else None,
+                m_char.group(1) if m_char else None,
+            )
+            if decoded_sym:
+                t = (t or "") + decoded_sym
 
         if not t:
             continue

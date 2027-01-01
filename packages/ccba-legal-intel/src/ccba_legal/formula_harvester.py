@@ -172,9 +172,12 @@ def _validate_katex(result: str) -> bool:
     s = result.strip()
     if not (s.startswith("$$") and s.endswith("$$") and len(s) > 4):
         return False
-    # Reject conversational reasoning leaks and system errors
+    # Reject conversational reasoning leaks, backticks, system errors, and dangling operators
+    if "`" in s:
+        return False
+    s_low = s.lower()
     if any(
-        w in s.lower()
+        w in s_low
         for w in [
             "let's",
             "the prompt",
@@ -187,8 +190,19 @@ def _validate_katex(result: str) -> bool:
             "image shows",
             "gemini",
             "no longer available",
+            "constructing the latex",
+            "final construction",
+            "final latex",
+            "there are no equation",
+            "hình ảnh bạn cung cấp",
+            "không chứa công thức",
+            "xin lỗi",
+            "end with",
         ]
     ):
+        return False
+    inner = s.strip().strip("$").strip()
+    if not inner or re.search(r"(?:\\le|\\ge|=|\+|\\times|\\cdot)\s*$", inner):
         return False
     # 1. Bat buoc can bang dau ngoac nhon {...}
     if s.count("{") != s.count("}"):
@@ -283,31 +297,18 @@ def _clean_and_extract_katex(raw: str) -> str:
     return _postprocess_formula(clean)
 
 
-def _call_vision_model(img_bytes: bytes, prompt: str) -> str:
-    """Goi AI Gateway de chuyen doi anh cong thuc sang LaTeX.
-
-    Args:
-        img_bytes: Binary cua anh cong thuc (PNG/JPEG/WMF/EMF).
-        prompt: Prompt huong dan model.
-
-    Returns:
-        Chuoi tra ve tu model (chua validate).
-    """
+def _call_vision_model(img_bytes: bytes, prompt: str, *, model_id: str | None = None) -> str:
+    """Goi AI Gateway voi anh da qua tien xu ly ViT (white RGB + pad 24px + 4x Lanczos)."""
     import base64
-    import io
 
-    from PIL import Image
+    from ccba_ai import ai
+    from ccba_ai.routing import choose_model
+    from ccba_legal.converters._vision_tiny_preprocessor import preprocess_formula_image_for_vit
 
-    from ccba_ai import ModelArchetype, ai
-
+    target_model = model_id or choose_model("ocr")
     try:
-        with Image.open(io.BytesIO(img_bytes)) as loaded_img:
-            pil_img: Image.Image = (
-                loaded_img.convert("RGB") if loaded_img.mode != "RGB" else loaded_img
-            )
-            buf = io.BytesIO()
-            pil_img.save(buf, format="PNG", optimize=True)
-            b64_img = base64.b64encode(buf.getvalue()).decode("utf-8")
+        vit_png, _w, _h = preprocess_formula_image_for_vit(img_bytes)
+        b64_img = base64.b64encode(vit_png).decode("utf-8")
     except Exception:
         b64_img = base64.b64encode(img_bytes).decode("utf-8")
 
@@ -316,17 +317,16 @@ def _call_vision_model(img_bytes: bytes, prompt: str) -> str:
             "role": "user",
             "content": [
                 {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64_img}"}},
             ],
         }
     ]
-
     return ai.chat_multi(
         messages,
-        model=ModelArchetype.OCR,
-        max_tokens=1024,
+        model=target_model,
+        max_tokens=16384,
         temperature=0.0,
-        timeout=60.0,
+        timeout=90.0,
     )
 
 
@@ -334,57 +334,60 @@ def extract_latex_from_image(
     img_bytes: bytes,
     cache_dir: Path | None = None,
     skip_vision: bool = False,
+    *,
+    local_ctx: str = "",
+    caption_ctx: str = "",
+    doc_symbols: list[str] | None = None,
 ) -> str:
-    """Trich xuat cong thuc toan hoc tu anh sang ma LaTeX KaTeX chuan.
+    """Trich xuat cong thuc toan hoc tu anh sang ma LaTeX KaTeX chuan (ho tro Context-Aware Cache v2)."""
+    from ccba_ai.routing import choose_model
+    from ccba_legal.converters._vision_tiny_preprocessor import (
+        build_context_aware_vision_prompt,
+        compute_v2_cache_key,
+    )
 
-    Args:
-        img_bytes: Binary cua anh cong thuc (PNG/JPEG).
-        cache_dir: Thu muc cache SHA-256. Neu None, khong dung cache.
-        skip_vision: Neu True, bo qua AI call va tra ve placeholder ngay.
-
-    Returns:
-        Chuoi KaTeX dang $$...$$, hoac placeholder neu that bai.
-    """
     sha256 = _compute_sha256(img_bytes)
+    model_id = choose_model("ocr")
+    has_ctx = bool(local_ctx.strip() or caption_ctx.strip() or doc_symbols)
+    canonical_ctx = (
+        f"{caption_ctx.strip()}|{local_ctx.strip()}|{' '.join(sorted(doc_symbols or []))}"
+    )
+    cache_key = compute_v2_cache_key(img_bytes, model_id, canonical_ctx) if has_ctx else sha256
 
-    # Buoc 1: Cache gate
     if cache_dir is not None:
-        cached = _read_cache(cache_dir, sha256)
-        if cached is not None:
-            logger.debug("Formula cache hit: %s", sha256[:8])
+        cached = _read_cache(cache_dir, cache_key)
+        if cached is not None and _validate_katex(cached):
             return cached
 
-    # Buoc 2: Skip flag (offline / CI/CD)
     if skip_vision:
+        if has_ctx:
+            return f"<!-- SUSPECT_OCR_UNRESOLVED: {sha256[:12]} -->"
         return f"<!-- FORMULA_PLACEHOLDER: {sha256[:8]} -->"
 
-    # Buoc 3: Goi AI Vision voi retry + regex post-processor
-    prompts = [_VISION_PROMPT, _VISION_PROMPT_STRICT]
+    p_main = build_context_aware_vision_prompt(_VISION_PROMPT, local_ctx, caption_ctx, doc_symbols)
+    p_strict = build_context_aware_vision_prompt(
+        _VISION_PROMPT_STRICT, local_ctx, caption_ctx, doc_symbols
+    )
+    prompts = [p_main, p_strict]
     for attempt, prompt in enumerate(prompts):
         try:
-            raw = _call_vision_model(img_bytes, prompt)
+            raw = _call_vision_model(img_bytes, prompt, model_id=model_id)
             cleaned = _clean_and_extract_katex(raw)
 
             if cleaned and _validate_katex(cleaned):
                 if cache_dir is not None:
-                    _write_cache(cache_dir, sha256, cleaned)
-                logger.info("Formula extracted (attempt %d): %s", attempt + 1, cleaned[:60])
+                    _write_cache(cache_dir, cache_key, cleaned)
                 return cleaned
             logger.warning(
-                "Vision attempt %d invalid format (sha256=%s): %s",
-                attempt + 1,
-                sha256[:8],
-                raw.strip()[:80],
+                "Vision attempt %d invalid (sha=%s): %s", attempt + 1, sha256[:8], raw.strip()[:80]
             )
         except Exception as exc:
-            logger.warning("Vision attempt %d error (sha256=%s): %s", attempt + 1, sha256[:8], exc)
+            logger.warning("Vision attempt %d error (sha=%s): %s", attempt + 1, sha256[:8], exc)
 
         if attempt < len(prompts) - 1:
             time.sleep(1.0)
 
-    placeholder = f"<!-- FORMULA_IMAGE_PLACEHOLDER: {sha256[:8]} -->"
-    logger.error("Formula extraction failed after %d attempts: %s", len(prompts), sha256[:8])
-    return placeholder
+    return f"<!-- FORMULA_IMAGE_PLACEHOLDER: {sha256[:8]} -->"
 
 
 def _parse_pt(style_str: str, dimension: str) -> float:
@@ -412,18 +415,18 @@ def harvest_docx_formula_images(
     docx_path: Path,
     cache_dir: Path | None = None,
     skip_vision: bool = False,
+    *,
+    excluded_media: set[str] | None = None,
+    excluded_rids: set[str] | None = None,
 ) -> dict[str, str]:
-    """Thu hoach toan bo anh cong thuc tu tep DOCX va chuyen doi sang KaTeX.
-
-    Args:
-        docx_path: Duong dan den tep DOCX.
-        cache_dir: Thu muc SHA-256 cache.
-        skip_vision: Bo qua AI call, tra ve placeholder.
-
-    Returns:
-        Dict anh xa r:id -> KaTeX string.
-    """
+    """Thu hoach toan bo anh cong thuc tu tep DOCX va chuyen doi sang KaTeX (loai tru anh Hinh)."""
     import xml.etree.ElementTree as ET
+
+    excl_media_set = {
+        m if m.startswith("word/") else f"word/{m}" for m in (excluded_media or set())
+    }
+    excl_media_names = {Path(m).name for m in excl_media_set}
+    excl_rids_set = set(excluded_rids or set())
 
     ns_v = "urn:schemas-microsoft-com:vml"
     ns_r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -539,6 +542,12 @@ def harvest_docx_formula_images(
                     continue
 
                 media_path = r_map[rid]
+                if (
+                    rid in excl_rids_set
+                    or media_path in excl_media_set
+                    or Path(media_path).name in excl_media_names
+                ):
+                    continue
                 if media_path in override_figures_media:
                     f_slug, f_title = override_figures_media[media_path]
                     rid_to_katex[rid] = f"<!-- FIGURE: hinh_{f_slug}|{f_title} -->"
@@ -594,8 +603,14 @@ def harvest_docx_formula_images(
                     continue
                 cached = _read_cache(cache_dir, sha256) if cache_dir is not None else None
                 if cached is not None:
-                    rid_to_katex[rid] = cached
-                elif skip_vision:
+                    c_low = cached.lower()
+                    if "không chứa công thức" in c_low or "hình ảnh bạn cung cấp" in c_low:
+                        rid_to_katex[rid] = f"<!-- DIAGRAM: {r_map[rid]} -->"
+                        continue
+                    if _validate_katex(cached):
+                        rid_to_katex[rid] = cached
+                        continue
+                if skip_vision:
                     rid_to_katex[rid] = f"<!-- FORMULA_PLACEHOLDER: {sha256[:8]} -->"
                 else:
                     pending_rids[rid] = img_bytes
@@ -612,6 +627,12 @@ def harvest_docx_formula_images(
                     continue
 
                 media_path = r_map[rid]
+                if (
+                    rid in excl_rids_set
+                    or media_path in excl_media_set
+                    or Path(media_path).name in excl_media_names
+                ):
+                    continue
                 if media_path in override_figures_media:
                     f_slug, f_title = override_figures_media[media_path]
                     rid_to_katex[rid] = f"<!-- FIGURE: hinh_{f_slug}|{f_title} -->"
@@ -654,8 +675,14 @@ def harvest_docx_formula_images(
                     continue
                 cached = _read_cache(cache_dir, sha256) if cache_dir is not None else None
                 if cached is not None:
-                    rid_to_katex[rid] = cached
-                elif skip_vision:
+                    c_low = cached.lower()
+                    if "không chứa công thức" in c_low or "hình ảnh bạn cung cấp" in c_low:
+                        rid_to_katex[rid] = f"<!-- DIAGRAM: {r_map[rid]} -->"
+                        continue
+                    if _validate_katex(cached):
+                        rid_to_katex[rid] = cached
+                        continue
+                if skip_vision:
                     rid_to_katex[rid] = f"<!-- FORMULA_PLACEHOLDER: {sha256[:8]} -->"
                 else:
                     pending_rids[rid] = img_bytes

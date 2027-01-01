@@ -4,7 +4,7 @@
 Implements the 5 core verification blocks in Profile B (in-process library mode, zero HTTP server):
 1. Clean-Slate Pre-flight (covered_paths & module existence check)
 2. In-Process Sandbox Isolation (TemporaryDirectory, PYTHONPATH, CCBA_LEGAL_INTEL_SANDBOX)
-3. Deterministic Seam Import Barrier (clean subprocess import & 153 PEP 562 lazy export parity)
+3. Deterministic Seam Import Barrier (clean subprocess import & 188 PEP 562 lazy export parity)
 4. Evidence-Capture Test Suite (Pytest 6-feature contract + 4 live bug_path replays)
 5. Guaranteed Workspace Cleanup (finally cleanup of temporary sandbox)
 """
@@ -72,7 +72,7 @@ def verify_seam_import_barrier(env: Mapping[str, str]) -> None:
     """Block 3: Deterministically verify ccba_legal PEP 562 seam loading in clean interpreter."""
     probe_code = (
         "import ccba_legal as l; "
-        "assert len(l.__all__) == 153; "
+        "assert len(l.__all__) == 188; "
         "assert set(l.__all__) == set(l._LAZY_EXPORTS.keys()); "
         "assert all(hasattr(l, s) for s in ('LegalGroundingGate', 'DynamicStatutoryResolver', "
         "'resolve_statutory_doc', 'ASTParser', 'DeltaPatch', 'VBHNEngine', 'MergedLegalDocument'))"

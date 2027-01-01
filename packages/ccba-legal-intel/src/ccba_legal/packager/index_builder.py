@@ -36,6 +36,104 @@ _TOC_HEADING_RE = re.compile(
 )
 
 
+def _find_inline_atomic_spans(text: str) -> list[tuple[int, int]]:
+    """Locate closed `[start, end)` spans of `$$...$$`, `$...$`, `` `...` ``, and `[...](...)`."""
+    spans: list[tuple[int, int]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n and text[i + 1] in ("$", "\\", "`", "[", "]"):
+            i += 2
+            continue
+        if ch == "`":
+            end_t = i
+            while end_t < n and text[end_t] == "`":
+                end_t += 1
+            ticks = text[i:end_t]
+            close_i = text.find(ticks, end_t)
+            if close_i != -1:
+                spans.append((i, close_i + len(ticks)))
+                i = close_i + len(ticks)
+                continue
+            i = end_t
+            continue
+        if text[i : i + 2] == "$$":
+            k = i + 2
+            close_i = -1
+            while k < n:
+                if text[k] == "\\" and k + 1 < n and text[k + 1] in ("$", "\\"):
+                    k += 2
+                    continue
+                if text[k : k + 2] == "$$":
+                    close_i = k
+                    break
+                k += 1
+            if close_i != -1:
+                spans.append((i, close_i + 2))
+                i = close_i + 2
+                continue
+            i += 2
+            continue
+        if ch == "$":
+            k = i + 1
+            close_i = -1
+            while k < n:
+                if text[k] == "\\" and k + 1 < n and text[k + 1] in ("$", "\\"):
+                    k += 2
+                    continue
+                if text[k : k + 2] == "$$":
+                    break
+                if text[k] == "$":
+                    close_i = k
+                    break
+                k += 1
+            if close_i != -1:
+                spans.append((i, close_i + 1))
+                i = close_i + 1
+                continue
+            i += 1
+            continue
+        if ch == "[":
+            m_lnk = re.match(r"\[[^\]]+\]\([^)]+\)", text[i:])
+            if m_lnk:
+                spans.append((i, i + m_lnk.end()))
+                i += m_lnk.end()
+                continue
+        i += 1
+    return spans
+
+
+def _sanitize_unclosed_inline_delimiters(snippet: str) -> str:
+    """Escape stray unclosed `$` or backticks left in a raw truncated snippet."""
+    from ccba_legal.converters._vision_tiny_preprocessor import iter_raw_math_spans
+
+    out = snippet
+    if any(inner == "__UNCLOSED__" for _, _, inner in iter_raw_math_spans(out)):
+        out = re.sub(r"(?<!\\)\$", r"\\$", out)
+    return out
+
+
+def _safe_truncate_markdown_inline(text: str, limit: int) -> str:
+    """Truncate single-line Markdown title without slicing inside `$`, `$$`, `` ` ``, or links."""
+    clean = " ".join((text or "").splitlines()).strip()
+    if len(clean) <= limit:
+        return _sanitize_unclosed_inline_delimiters(clean)
+    for s_idx, e_idx in _find_inline_atomic_spans(clean):
+        if s_idx < limit < e_idx:
+            if e_idx <= limit + 32 and e_idx < len(clean):
+                return _sanitize_unclosed_inline_delimiters(clean[:e_idx].rstrip()) + "…"
+            if e_idx <= limit + 32 and e_idx == len(clean):
+                return _sanitize_unclosed_inline_delimiters(clean)
+            prefix = clean[:s_idx].rstrip()
+            if prefix:
+                return _sanitize_unclosed_inline_delimiters(prefix) + "…"
+            if clean[s_idx] == "$":
+                return "[công thức]…"
+            return clean[:limit].replace("`", "").replace("$", "").rstrip() + "…"
+    return _sanitize_unclosed_inline_delimiters(clean[:limit].rstrip()) + "…"
+
+
 def _resolve_primary_md_name(bundle_dir: Path, target_md_name: str | None = None) -> str:
     """Locate the primary normative Markdown filename inside `bundle_dir`."""
     if target_md_name and (bundle_dir / target_md_name).is_file():
@@ -90,7 +188,7 @@ def _extract_structural_toc_rows(
             for h_i, (l_start, h_title) in enumerate(headings[:max_rows]):
                 l_end = headings[h_i + 1][0] - 1 if h_i + 1 < len(headings) else total_lines
                 rows.append(
-                    f"- `{primary_md_name}` `[L{l_start}–L{max(l_start, l_end)}]`: **{h_title[:110]}**"
+                    f"- `{primary_md_name}` `[L{l_start}–L{max(l_start, l_end)}]`: **{_safe_truncate_markdown_inline(h_title, 110)}**"
                 )
             if len(headings) > max_rows:
                 rows.append(
@@ -109,7 +207,7 @@ def _extract_structural_toc_rows(
         top_clauses = clauses
     for c in top_clauses[: min(16, max_rows)]:
         cid = c.get("clause_id", "")
-        title = str(c.get("title", cid))[:105]
+        title = _safe_truncate_markdown_inline(str(c.get("title", cid)), 105)
         ls = c.get("line_start", 1)
         le = c.get("line_end", ls)
         p_page = c.get("pdf_page_start")
@@ -310,7 +408,7 @@ def build_agent_index_md(
         lines.extend(["", f"## 3. Bảng Tra Cứu Trọng Tâm (`{len(tables_list)}` bảng)", ""])
         for tbl in tables_list[:10]:
             tid = tbl.get("table_id", "")
-            ttitle = str(tbl.get("title") or tid)[:95]
+            ttitle = _safe_truncate_markdown_inline(str(tbl.get("title") or tid), 95)
             csv_p = str(tbl.get("csv_path") or f"tables/csv/{tid}.csv")
             lines.append(f"- [`{tid}`](./{csv_p}): {ttitle}")
         if len(tables_list) > 10:
@@ -322,7 +420,7 @@ def build_agent_index_md(
         lines.extend(["", f"## 4. Biểu Mẫu Hành Chính (`{len(templates_list)}` mẫu)", ""])
         for tpl in templates_list[:10]:
             tcode = str(tpl.get("code") or tpl.get("template_id") or "").strip()
-            ttitle = str(tpl.get("title") or tcode)[:95]
+            ttitle = _safe_truncate_markdown_inline(str(tpl.get("title") or tcode), 95)
             rel_p = str(tpl.get("rel_path") or "")
             lines.append(f"- [{tcode}](./{rel_p}): {ttitle}")
         if len(templates_list) > 10:
@@ -353,3 +451,160 @@ def build_agent_index_md(
         lines.extend(rel_lines)
 
     return "\n".join(lines[:118]).rstrip() + "\n"
+
+
+_ANCHOR_DEF_RE = re.compile(r'<a\s+[^>]*?\b(?:id|name)=["\']([^"\']+)["\']', re.IGNORECASE)
+_MD_LINK_FRAGMENT_RE = re.compile(r"(?<!!)(\[[^\]]*\]\()([^)#\s]*)(#([A-Za-z0-9_\-.]+))(\))")
+_MAMMOTH_RAW_FRAG_RE = re.compile(
+    r"\[([^\]]*)\]\(\s*#_(?:ftn|edn|Toc|Ref|Hlk|Bmk)[^)]*\)",
+    re.IGNORECASE,
+)
+
+
+def _collect_bundle_anchor_map(bundle_dir: Path) -> tuple[set[str], dict[str, str]]:
+    """Return `(primary_anchor_ids, annex_anchor_to_rel_file)` for `bundle_dir`."""
+    primary_md = bundle_dir / f"{bundle_dir.name}.md"
+    primary_ids: set[str] = set()
+    if primary_md.is_file():
+        primary_ids.update(_ANCHOR_DEF_RE.findall(primary_md.read_text(encoding="utf-8")))
+
+    annex_map: dict[str, str] = {}
+    annexes_dir = bundle_dir / "annexes"
+    if annexes_dir.is_dir():
+        for af in sorted(annexes_dir.glob("*.md"), key=lambda p: p.name):
+            rel_af = f"annexes/{af.name}"
+            for aid in _ANCHOR_DEF_RE.findall(af.read_text(encoding="utf-8")):
+                annex_map.setdefault(aid, rel_af)
+    return primary_ids, annex_map
+
+
+def _match_anchor_id(frag: str, id_set: set[str]) -> str | None:
+    """Resolve `frag` against `id_set` with exact, case-insensitive, and `bang-bang-` fallback."""
+    if frag in id_set:
+        return frag
+    frag_low = frag.lower()
+    lower_map = {aid.lower(): aid for aid in sorted(id_set)}
+    if frag_low in lower_map:
+        return lower_map[frag_low]
+    if frag_low.startswith("bang-") and not frag_low.startswith("bang-bang-"):
+        alt = f"bang-{frag_low}"
+        if alt in lower_map:
+            return lower_map[alt]
+    if re.search(r"\d[a-z]$", frag_low) and frag_low[:-1] in lower_map:
+        return lower_map[frag_low[:-1]]
+    return None
+
+
+def _match_annex_anchor(frag: str, annex_map: dict[str, str]) -> tuple[str, str] | None:
+    """Resolve `frag` against `annex_map` returning `(rel_annex_file, exact_anchor_id)`."""
+    if frag in annex_map:
+        return annex_map[frag], frag
+    frag_low = frag.lower()
+    lower_map = {aid.lower(): (rel_p, aid) for aid, rel_p in sorted(annex_map.items())}
+    if frag_low in lower_map:
+        return lower_map[frag_low]
+    if frag_low.startswith("bang-") and not frag_low.startswith("bang-bang-"):
+        alt = f"bang-{frag_low}"
+        if alt in lower_map:
+            return lower_map[alt]
+    m_muc = re.match(r"^muc-([a-z0-9]+)-(.+)$", frag_low)
+    if m_muc:
+        alt_pl = f"phu-luc-{m_muc.group(1)}-muc-{m_muc.group(2)}"
+        if alt_pl in lower_map:
+            return lower_map[alt_pl]
+    if re.search(r"\d[a-z]$", frag_low) and frag_low[:-1] in lower_map:
+        return lower_map[frag_low[:-1]]
+    return None
+
+
+def rewrite_modular_annex_fragments(bundle_dir: Path) -> int:
+    """Rewrite dangling `#_ftn`/`#_Toc` bookmarks and remap modular annex `#fragment` targets."""
+    if not bundle_dir.is_dir():
+        return 0
+    primary_ids, annex_map = _collect_bundle_anchor_map(bundle_dir)
+    external_cache: dict[Path, tuple[set[str], dict[str, str]]] = {}
+
+    md_candidates = sorted(
+        (
+            p
+            for p in bundle_dir.rglob("*.md")
+            if p.name not in {"index.md", "log.md", "dead_ends.md", "bang_so_sanh_thay_doi.md"}
+            and "sources" not in p.relative_to(bundle_dir).parts
+        ),
+        key=lambda p: str(p),
+    )
+
+    edits_made = 0
+    for md_p in md_candidates:
+        raw = md_p.read_text(encoding="utf-8")
+        cleaned = _MAMMOTH_RAW_FRAG_RE.sub(r"\1", raw)
+        rel_depth = len(md_p.relative_to(bundle_dir).parts) - 1
+        prefix_to_root = "../" * rel_depth
+
+        def _remap_link(
+            m: re.Match[str],
+            _md_p: Path = md_p,
+            _cleaned: str = cleaned,
+            _pref_root: str = prefix_to_root,
+        ) -> str:
+            open_p, path_part, _hash_full, frag, close_p = (
+                m.group(1),
+                m.group(2),
+                m.group(3),
+                m.group(4),
+                m.group(5),
+            )
+            if path_part.startswith(("http://", "https://", "mailto:")):
+                return m.group(0)
+            if not path_part:
+                local_ids = (
+                    primary_ids
+                    if _md_p.parent == bundle_dir and _md_p.name == f"{bundle_dir.name}.md"
+                    else set(_ANCHOR_DEF_RE.findall(_cleaned))
+                )
+                local_hit = _match_anchor_id(frag, local_ids)
+                if local_hit is not None:
+                    return f"{open_p}#{local_hit}{close_p}"
+                annex_hit = _match_annex_anchor(frag, annex_map)
+                if annex_hit is not None:
+                    target_rel = f"{_pref_root}{annex_hit[0]}"
+                    return f"{open_p}{target_rel}#{annex_hit[1]}{close_p}"
+                if _md_p.parent != bundle_dir:
+                    prim_hit = _match_anchor_id(frag, primary_ids)
+                    if prim_hit is not None:
+                        return f"{open_p}{_pref_root}{bundle_dir.name}.md#{prim_hit}{close_p}"
+                return m.group(0)
+
+            target_file = (_md_p.parent / path_part).resolve()
+            if not target_file.is_file() or target_file.suffix.lower() != ".md":
+                return m.group(0)
+            target_bundle = (
+                target_file.parent.parent
+                if target_file.parent.name == "annexes"
+                else target_file.parent
+            )
+            if target_bundle not in external_cache:
+                external_cache[target_bundle] = _collect_bundle_anchor_map(target_bundle)
+            ext_primary_ids, ext_annex_map = external_cache[target_bundle]
+            target_local_ids = (
+                ext_primary_ids
+                if target_file == target_bundle / f"{target_bundle.name}.md"
+                else set(_ANCHOR_DEF_RE.findall(target_file.read_text(encoding="utf-8")))
+            )
+            local_ext_hit = _match_anchor_id(frag, target_local_ids)
+            if local_ext_hit is not None:
+                return f"{open_p}{path_part}#{local_ext_hit}{close_p}"
+            if target_file.parent == target_bundle:
+                ext_annex_hit = _match_annex_anchor(frag, ext_annex_map)
+                if ext_annex_hit is not None:
+                    parent_rel = str(Path(path_part).parent).replace("\\", "/")
+                    base_pref = "" if parent_rel in ("", ".") else f"{parent_rel}/"
+                    return f"{open_p}{base_pref}{ext_annex_hit[0]}#{ext_annex_hit[1]}{close_p}"
+            return m.group(0)
+
+        updated = _MD_LINK_FRAGMENT_RE.sub(_remap_link, cleaned)
+        if updated != raw:
+            md_p.write_text(updated, encoding="utf-8")
+            edits_made += 1
+
+    return edits_made

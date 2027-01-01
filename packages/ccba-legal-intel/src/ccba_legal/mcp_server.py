@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from ccba_legal._mcp_tool_schemas import MCP_TOOL_METADATA
 from ccba_legal.currency_resolver import ROLE_SPEC_TABLE
 from ccba_legal.engine import LegalKnowledgeEngine
 from ccba_legal.federated_rag import FederatedLegalEngine
@@ -24,7 +25,9 @@ from ccba_legal.registry import LegalRegistryManager, discover_master_registry_p
 from ccba_maskara import detect_secrets_in_text, redact_secrets_and_pii
 
 __all__ = [
+    "get_legal_annex_tool",
     "get_legal_clause_tool",
+    "get_legal_figure_tool",
     "get_legal_table_tool",
     "get_legal_template_tool",
     "inspect_document_preview_tool",
@@ -258,37 +261,40 @@ def _filter_relevant_hits(
 
 
 def search_legal_corpus_tool(
-    query: str, limit: int = 5, use_reranker: bool = True
+    query: str, limit: int = 5, use_reranker: bool = True, scope: str = "all"
 ) -> tuple[dict[str, Any], bool]:
     """Execute Tier-1 (:8005) legal corpus search with Tier-2 local OKF auto-fallback."""
     if not query.strip():
         return {"error": "query must be non-empty"}, True
     bounded_limit = max(1, min(int(limit), 20))
-    try:
-        data = _rag_http(
-            "POST",
-            "/search",
-            json_body={"query": query, "limit": bounded_limit, "use_reranker": use_reranker},
-            read_timeout=30.0,
-        )
-        data.setdefault("source_tier", "SPARK_RAG_8005")
-        data.setdefault("warnings", _check_currency_warnings(query))
-        data.setdefault("disclaimer", LEGAL_DISCLAIMER)
-        return data, False
-    except (requests.RequestException, ValueError) as exc:
-        _log_diagnostic(f"search_legal_corpus Tier-1 fallback: {exc}")
-        engine = _get_local_engine()
-        if not engine._chunks:
-            return _quarantine_payload(f"RAG unreachable ({exc}) and no local OKF corpus found.")
-        raw_hits = engine.query(query, top_k=bounded_limit)
-        hits = _filter_relevant_hits(engine, query, raw_hits)
-        return {
-            "source_tier": "[FALLBACK_LOCAL_CORPUS]",
-            "query": query,
-            "results": hits,
-            "warnings": _check_currency_warnings(query),
-            "disclaimer": LEGAL_DISCLAIMER,
-        }, False
+    norm_scope = (scope or "all").strip().lower()
+    if norm_scope == "all":
+        try:
+            data = _rag_http(
+                "POST",
+                "/search",
+                json_body={"query": query, "limit": bounded_limit, "use_reranker": use_reranker},
+                read_timeout=30.0,
+            )
+            data.setdefault("source_tier", "SPARK_RAG_8005")
+            data.setdefault("warnings", _check_currency_warnings(query))
+            data.setdefault("disclaimer", LEGAL_DISCLAIMER)
+            return data, False
+        except (requests.RequestException, ValueError) as exc:
+            _log_diagnostic(f"search_legal_corpus Tier-1 fallback: {exc}")
+    engine = _get_local_engine()
+    if not engine._chunks:
+        return _quarantine_payload("RAG unreachable and no local OKF corpus found.")
+    raw_hits = engine.query(query, top_k=bounded_limit, scope=norm_scope)
+    hits = _filter_relevant_hits(engine, query, raw_hits)
+    return {
+        "source_tier": "[FALLBACK_LOCAL_CORPUS]",
+        "query": query,
+        "scope": norm_scope,
+        "results": hits,
+        "warnings": _check_currency_warnings(query),
+        "disclaimer": LEGAL_DISCLAIMER,
+    }, False
 
 
 def validate_legal_citation_tool(so_hieu: str) -> tuple[dict[str, Any], bool]:
@@ -367,6 +373,8 @@ def get_legal_clause_tool(doc_id: str, clause_id: str) -> tuple[dict[str, Any], 
     if res is None:
         return {"error": f"Clause '{clause_id}' not found in bundle '{doc_id}'."}, True
     safe_res = {k: v for k, v in res.items() if k != "bundle_path"}
+    if safe_res.get("ambiguous"):
+        return safe_res, True
     warnings = _check_currency_warnings(doc_id, registry_mgr=k_engine.registry_mgr)
     if safe_res.get("lifecycle_warning"):
         warnings = list(dict.fromkeys([*warnings, str(safe_res["lifecycle_warning"])]))
@@ -413,6 +421,40 @@ def get_legal_template_tool(doc_id: str, template_id: str) -> tuple[dict[str, An
     return safe_tpl, False
 
 
+def get_legal_annex_tool(doc_id: str, annex_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve a normative technical annex Markdown from `annexes/`."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        anx = k_engine.get_annex(doc_id.strip(), annex_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if anx is None:
+        return {"error": f"Annex '{annex_id}' not found in bundle '{doc_id}'."}, True
+    safe_anx = {k: v for k, v in anx.items() if k != "bundle_path"}
+    safe_anx["rule_3_1_warnings"] = _check_currency_warnings(
+        doc_id, registry_mgr=k_engine.registry_mgr
+    )
+    safe_anx["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_anx, False
+
+
+def get_legal_figure_tool(doc_id: str, figure_id: str) -> tuple[dict[str, Any], bool]:
+    """Deterministically retrieve figure catalog metadata and visual card Markdown from `figures/`."""
+    try:
+        k_engine = _get_local_knowledge_engine()
+        fig = k_engine.get_figure(doc_id.strip(), figure_id.strip())
+    except ValueError as exc:
+        return {"error": _sanitize_mcp_error(exc)}, True
+    if fig is None:
+        return {"error": f"Figure '{figure_id}' not found in bundle '{doc_id}'."}, True
+    safe_fig = {k: v for k, v in fig.items() if k != "bundle_path"}
+    safe_fig["rule_3_1_warnings"] = _check_currency_warnings(
+        doc_id, registry_mgr=k_engine.registry_mgr
+    )
+    safe_fig["disclaimer"] = LEGAL_DISCLAIMER
+    return safe_fig, False
+
+
 def list_bundle_assets_tool(doc_id: str) -> tuple[dict[str, Any], bool]:
     """Deterministically inspect OKF v2.5 Agent Navigation Map (`index.md`), tables, and templates."""
     try:
@@ -430,113 +472,35 @@ def list_bundle_assets_tool(doc_id: str) -> tuple[dict[str, Any], bool]:
     return safe_summary, False
 
 
+_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]] = {
+    "search_legal_corpus": lambda a: search_legal_corpus_tool(
+        str(a["query"]),
+        int(a.get("limit", 5)),
+        bool(a.get("use_reranker", True)),
+        str(a.get("scope", "all")),
+    ),
+    "validate_legal_citation": lambda a: validate_legal_citation_tool(str(a["so_hieu"])),
+    "inspect_vector_stats": lambda _a: inspect_vector_stats_tool(),
+    "inspect_document_preview": lambda a: inspect_document_preview_tool(
+        str(a["doc_id"]), int(a.get("page", 1))
+    ),
+    "get_legal_clause": lambda a: get_legal_clause_tool(str(a["doc_id"]), str(a["clause_id"])),
+    "get_legal_table": lambda a: get_legal_table_tool(
+        str(a["doc_id"]), str(a["table_id"]), str(a.get("format", "markdown"))
+    ),
+    "get_legal_template": lambda a: get_legal_template_tool(
+        str(a["doc_id"]), str(a["template_id"])
+    ),
+    "get_legal_annex": lambda a: get_legal_annex_tool(str(a["doc_id"]), str(a["annex_id"])),
+    "get_legal_figure": lambda a: get_legal_figure_tool(str(a["doc_id"]), str(a["figure_id"])),
+    "list_bundle_assets": lambda a: list_bundle_assets_tool(str(a["doc_id"])),
+}
+
 _TOOL_SPECS: dict[
     str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]]
 ] = {
-    "search_legal_corpus": (
-        "Search Vietnamese construction legal documents (Hybrid RAG :8005 with [FALLBACK_LOCAL_CORPUS]).",
-        {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Legal query or clause text."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                "use_reranker": {"type": "boolean"},
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
-        lambda a: search_legal_corpus_tool(
-            str(a["query"]), int(a.get("limit", 5)), bool(a.get("use_reranker", True))
-        ),
-    ),
-    "validate_legal_citation": (
-        "Validate statutory validity and replacement genealogy (RULE-3.1 / ADR-0059).",
-        {
-            "type": "object",
-            "properties": {"so_hieu": {"type": "string", "description": "Statutory ID/number."}},
-            "required": ["so_hieu"],
-            "additionalProperties": False,
-        },
-        lambda a: validate_legal_citation_tool(str(a["so_hieu"])),
-    ),
-    "inspect_vector_stats": (
-        "Inspect Milvus vector chunks and Neo4j entity counts on Spark :8005.",
-        {"type": "object", "properties": {}, "additionalProperties": False},
-        lambda _a: inspect_vector_stats_tool(),
-    ),
-    "inspect_document_preview": (
-        "Preview rendered PNG page of an indexed legal document from Spark :8005.",
-        {
-            "type": "object",
-            "properties": {
-                "doc_id": {"type": "string"},
-                "page": {"type": "integer", "minimum": 1},
-            },
-            "required": ["doc_id"],
-            "additionalProperties": False,
-        },
-        lambda a: inspect_document_preview_tool(str(a["doc_id"]), int(a.get("page", 1))),
-    ),
-    "get_legal_clause": (
-        "Retrieve an exact statutory clause, hierarchical breadcrumb, PDF page span, and 1-hop adjacency.",
-        {
-            "type": "object",
-            "properties": {
-                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
-                "clause_id": {
-                    "type": "string",
-                    "description": "Clause ID/alias (e.g. d12, d12k1, 1.1).",
-                },
-            },
-            "required": ["doc_id", "clause_id"],
-            "additionalProperties": False,
-        },
-        lambda a: get_legal_clause_tool(str(a["doc_id"]), str(a["clause_id"])),
-    ),
-    "get_legal_table": (
-        "Retrieve a deterministic 2D normative table in Markdown, CSV, or JSON format.",
-        {
-            "type": "object",
-            "properties": {
-                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
-                "table_id": {"type": "string", "description": "Table ID (e.g. bang_01, bang_1_1)."},
-                "format": {"type": "string", "enum": ["markdown", "csv", "json"]},
-            },
-            "required": ["doc_id", "table_id"],
-            "additionalProperties": False,
-        },
-        lambda a: get_legal_table_tool(
-            str(a["doc_id"]), str(a["table_id"]), str(a.get("format", "markdown"))
-        ),
-    ),
-    "get_legal_template": (
-        "Retrieve an atomic administrative form template Markdown and metadata from templates/.",
-        {
-            "type": "object",
-            "properties": {
-                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
-                "template_id": {
-                    "type": "string",
-                    "description": "Template ID or code (e.g. mau_01).",
-                },
-            },
-            "required": ["doc_id", "template_id"],
-            "additionalProperties": False,
-        },
-        lambda a: get_legal_template_tool(str(a["doc_id"]), str(a["template_id"])),
-    ),
-    "list_bundle_assets": (
-        "Inspect OKF v2.5 Agent Navigation Map (index.md), tables, templates, and clauses count for a bundle.",
-        {
-            "type": "object",
-            "properties": {
-                "doc_id": {"type": "string", "description": "Bundle slug or statutory ID."},
-            },
-            "required": ["doc_id"],
-            "additionalProperties": False,
-        },
-        lambda a: list_bundle_assets_tool(str(a["doc_id"])),
-    ),
+    t_name: (MCP_TOOL_METADATA[t_name][0], MCP_TOOL_METADATA[t_name][1], handler)
+    for t_name, handler in _TOOL_HANDLERS.items()
 }
 
 

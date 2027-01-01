@@ -20,9 +20,16 @@ import yaml
 from ccba_legal._bundle_assets import (
     assert_safe_contained_path,
     enrich_clause_with_v25_context,
+    get_annex_asset,
     get_table_asset,
     get_template_asset,
     list_bundle_assets_summary,
+)
+from ccba_legal._bundle_figure_assets import get_figure_asset
+from ccba_legal._clause_slicing import (
+    dispatch_clause_slice,
+    find_anchor_pos,
+    resolve_clause_target_v25,
 )
 from ccba_legal.models import LegalDocStatus
 from ccba_legal.registry import (
@@ -72,12 +79,34 @@ def canonicalize_clause_id(clause_id: str) -> str:
     if m_k:
         return f"khoan-{int(m_k.group(1))}"
 
-    m_muc = re.match(r"^(?:m|muc[-_]?)?([0-9]+(?:[.\-_][0-9]+)*)$", cid)
-    if m_muc:
-        sec_parts = re.split(r"[.\-_]", m_muc.group(1))
-        return f"muc-{'-'.join(str(int(p)) if (p.isascii() and p.isdigit()) else p for p in sec_parts)}"
+    m_pl_muc = re.match(
+        r"^phu[-_]luc[-_]([a-z0-9đ]+)[-_](?:(p[0-9]{2})[-_])?(?:muc[-_]|(?=[0-9]))([0-9a-zđ]+(?:[.\-_][0-9a-zđ]+)*)$",
+        cid,
+    )
+    if m_pl_muc:
+        pl_tok = "dd" if m_pl_muc.group(1) == "đ" else m_pl_muc.group(1)
+        part_tok = f"{m_pl_muc.group(2)}-" if m_pl_muc.group(2) else ""
+        sec_parts = [
+            str(int(p)) if (p.isascii() and p.isdigit()) else p
+            for p in re.split(r"[.\-_]", m_pl_muc.group(3))
+            if p
+        ]
+        return f"phu-luc-{pl_tok}-{part_tok}muc-{'-'.join(sec_parts)}"
 
-    return cid.replace("_", "-")
+    m_muc = re.match(
+        r"^(?:m|muc[-_]?)?(?:(p[0-9]{2})[.\-_])?([0-9]+(?:[.\-_][0-9]+)*|[a-zđ][.\-_][0-9]+(?:[.\-_][0-9a-zđ]+)*)$",
+        cid,
+    )
+    if m_muc:
+        part_tok = f"{m_muc.group(1)}-" if m_muc.group(1) else ""
+        sec_parts = [
+            "dd" if p == "đ" else (str(int(p)) if (p.isascii() and p.isdigit()) else p)
+            for p in re.split(r"[.\-_]", m_muc.group(2))
+            if p
+        ]
+        return f"muc-{part_tok}{'-'.join(sec_parts)}"
+
+    return cid.replace("_", "-").replace(".", "-")
 
 
 def csv_to_markdown(csv_text: str) -> str:
@@ -417,250 +446,11 @@ class LegalKnowledgeEngine:
     @staticmethod
     def _find_anchor_pos(text: str, anchor_id: str) -> int:
         """Find the start character index of an anchor tag in text."""
-        for aid in (anchor_id, anchor_id.replace("-", "_"), anchor_id.replace("_", "-")):
-            pat = re.compile(
-                r"<a\s+(?:id|name)=[\"']" + re.escape(aid) + r"[\"']\s*(?:/>|>\s*</a>|>)",
-                re.IGNORECASE,
-            )
-            m = pat.search(text)
-            if m:
-                return m.start()
-        return -1
-
-    def _slice_article_region(self, md_text: str, art_num: str) -> str | None:
-        """Extracts full article text (Điều X) up to the next article or structural heading."""
-        md_text = unicodedata.normalize("NFC", md_text)
-        art_start = self._find_anchor_pos(md_text, f"dieu-{art_num}")
-        if art_start == -1:
-            m = re.search(
-                r"(?m)^#{1,3}\s+Điều\s+0*" + re.escape(art_num) + r"\b.*$",
-                md_text,
-                re.IGNORECASE,
-            )
-            if m:
-                art_start = m.start()
-        if art_start == -1:
-            return None
-
-        search_region = md_text[art_start:]
-        stop_patterns = [
-            re.compile(
-                r"<a\s+(?:id|name)=[\"']dieu[-_](?!0*"
-                + re.escape(art_num)
-                + r"(?:[-_]khoan|[-_]diem|_|\b))[^\"']*[\"']",
-                re.IGNORECASE,
-            ),
-            re.compile(
-                r"(?m)^#{1,3}\s+(?:Điều\s+(?!0*"
-                + re.escape(art_num)
-                + r"\b)|Chương|Mục|Phần|Phụ lục)",
-                re.IGNORECASE,
-            ),
-        ]
-        first_stop = len(search_region)
-        first_line_end = search_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
-        for spat in stop_patterns:
-            for sm in spat.finditer(search_region):
-                if min_offset <= sm.start() < first_stop:
-                    first_stop = sm.start()
-        return search_region[:first_stop].strip()
-
-    def _slice_clause_in_article(self, md_text: str, art_num: str, khoan_num: str) -> str | None:
-        """Extracts a specific clause (Khoản Y) scoped within Article X."""
-        md_text = unicodedata.normalize("NFC", md_text)
-        art_text = self._slice_article_region(md_text, art_num)
-        if art_text is None:
-            k_start = self._find_anchor_pos(md_text, f"dieu-{art_num}-khoan-{khoan_num}")
-            if k_start == -1:
-                return None
-            art_text = md_text
-        else:
-            k_start = self._find_anchor_pos(art_text, f"dieu-{art_num}-khoan-{khoan_num}")
-            if k_start == -1:
-                k_start = self._find_anchor_pos(art_text, f"khoan-{khoan_num}")
-            if k_start == -1:
-                m = re.search(r"(?m)^\s*0*" + re.escape(khoan_num) + r"\.\s+", art_text)
-                if m:
-                    k_start = m.start()
-            if k_start == -1:
-                return None
-
-        k_region = art_text[k_start:]
-        k_stops = [
-            re.compile(
-                r"<a\s+(?:id|name)=[\"'](?:dieu[-_]"
-                + re.escape(art_num)
-                + r"[-_])?khoan[-_](?!0*"
-                + re.escape(khoan_num)
-                + r"(?:[-_]diem|_|\b))[^\"']*[\"']",
-                re.IGNORECASE,
-            ),
-            re.compile(r"(?m)^\s*(?!0*" + re.escape(khoan_num) + r"\b)[0-9]+\.\s+"),
-            re.compile(
-                r"<a\s+(?:id|name)=[\"']dieu[-_](?!0*"
-                + re.escape(art_num)
-                + r"(?:[-_]khoan|[-_]diem|_|\b))[^\"']*[\"']",
-                re.IGNORECASE,
-            ),
-            re.compile(
-                r"(?m)^#{1,3}\s+(?:Điều\s+(?!0*"
-                + re.escape(art_num)
-                + r"\b)|Chương|Mục|Phần|Phụ lục)",
-                re.IGNORECASE,
-            ),
-        ]
-        first_k_stop = len(k_region)
-        first_line_end = k_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end >= 0 else len(k_region)
-        for spat in k_stops:
-            for sm in spat.finditer(k_region):
-                if min_offset <= sm.start() < first_k_stop:
-                    first_k_stop = sm.start()
-        return k_region[:first_k_stop].strip()
-
-    def _slice_point_in_clause(
-        self, doc_id: str, art_num: str, khoan_num: str, diem_id: str
-    ) -> str | None:
-        """Extracts a specific point (Điểm Z) scoped within Điều X Khoản Y."""
-        clause_dict = self.get_clause(doc_id, f"dieu-{art_num}-khoan-{khoan_num}")
-        if not clause_dict or not clause_dict.get("content"):
-            return None
-        k_content = unicodedata.normalize("NFC", str(clause_dict["content"]))
-
-        d_start = self._find_anchor_pos(
-            k_content, f"dieu-{art_num}-khoan-{khoan_num}-diem-{diem_id}"
-        )
-        if d_start == -1:
-            d_start = self._find_anchor_pos(k_content, f"diem-{diem_id}")
-        if d_start == -1:
-            m = re.search(r"(?m)^\s*" + re.escape(diem_id) + r"\)\s+", k_content, re.IGNORECASE)
-            if m:
-                d_start = m.start()
-        if d_start == -1:
-            return None
-
-        d_region = k_content[d_start:]
-        first_line_end = d_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end >= 0 else len(d_region)
-        d_stops = [
-            re.compile(
-                r"<a\s+(?:id|name)=[\"'][^\"']*diem[-_](?!0*"
-                + re.escape(diem_id)
-                + r"\b)[^\"']*[\"']",
-                re.IGNORECASE,
-            ),
-            re.compile(
-                r"(?m)^\s*(?!0*" + re.escape(diem_id) + r"\b)(?:[a-zđ][0-9]*|[0-9]+)\)\s+",
-                re.IGNORECASE,
-            ),
-        ]
-        first_d_stop = len(d_region)
-        for spat in d_stops:
-            for sm in spat.finditer(d_region):
-                if min_offset <= sm.start() < first_d_stop:
-                    first_d_stop = sm.start()
-        return d_region[:first_d_stop].strip()
-
-    def _slice_section_region(self, md_text: str, sec_id: str) -> str | None:
-        """Extracts a numbered technical standard section (muc-1, muc-1-1)."""
-        md_text = unicodedata.normalize("NFC", md_text)
-        sec_dotted = sec_id.replace("-", ".")
-        sec_alt = sec_id.replace("-", "_")
-        sec_start = self._find_anchor_pos(md_text, f"muc-{sec_id}")
-        if sec_start == -1:
-            m = re.search(r"(?m)^#{1,4}\s+" + re.escape(sec_dotted) + r"(?!\.[0-9])\b.*$", md_text)
-            if m:
-                sec_start = m.start()
-        if sec_start == -1:
-            return None
-
-        search_region = md_text[sec_start:]
-        stop_patterns = [
-            re.compile(
-                r"<a\s+(?:id|name)=[\"']muc[-_](?!(?:"
-                + re.escape(sec_id)
-                + r"\b|"
-                + re.escape(sec_id + "-")
-                + r"|"
-                + re.escape(sec_alt)
-                + r"(?:_|\b)))[^\"']*[\"']",
-                re.IGNORECASE,
-            ),
-            re.compile(
-                r"(?m)^#{1,4}\s+(?!(?:"
-                + re.escape(sec_dotted)
-                + r"\b|"
-                + re.escape(sec_dotted + ".")
-                + r"))[0-9]+(?:\.[0-9]+)*\b"
-            ),
-            re.compile(r"(?m)^#{1,3}\s+(?:Chương|Phần|Phụ lục)\b", re.IGNORECASE),
-        ]
-        first_stop = len(search_region)
-        first_line_end = search_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
-        for spat in stop_patterns:
-            for sm in spat.finditer(search_region):
-                if min_offset <= sm.start() < first_stop:
-                    first_stop = sm.start()
-        return search_region[:first_stop].strip()
-
-    def _slice_fallback_anchor(
-        self, md_text: str, canonical_id: str, m_khoan_top: re.Match[str] | None
-    ) -> str | None:
-        """Extracts top-level Khoản or generic anchor region."""
-        md_text = unicodedata.normalize("NFC", md_text)
-        start_idx = self._find_anchor_pos(md_text, canonical_id)
-        if start_idx == -1 and m_khoan_top:
-            m = re.search(r"(?m)^\s*0*" + re.escape(m_khoan_top.group(1)) + r"\.\s+", md_text)
-            if m:
-                start_idx = m.start()
-        if start_idx == -1:
-            return None
-
-        search_region = md_text[start_idx:]
-        first_line_end = search_region.find("\n")
-        min_offset = first_line_end + 1 if first_line_end >= 0 else len(search_region)
-        if first_line_end >= 0 and not m_khoan_top:
-            first_line = search_region[:first_line_end].strip()
-            if re.fullmatch(
-                r"<a\s+(?:id|name)=[\"'][^\"']+[\"']\s*(?:/>|>\s*</a>|>)",
-                first_line,
-                re.IGNORECASE,
-            ) and search_region[min_offset:].startswith("#"):
-                second_line_end = search_region.find("\n", min_offset)
-                min_offset = second_line_end + 1 if second_line_end >= 0 else len(search_region)
-        stop_patterns = [
-            re.compile(r"<a\s+(?:id|name)=[\"'][^\"']+[\"']", re.IGNORECASE),
-            re.compile(r"(?m)^#{1,4}\s+"),
-        ]
-        if m_khoan_top:
-            stop_patterns.append(
-                re.compile(r"(?m)^\s*(?!0*" + re.escape(m_khoan_top.group(1)) + r"\b)[0-9]+\.\s+")
-            )
-        first_stop = len(search_region)
-        for spat in stop_patterns:
-            for sm in spat.finditer(search_region):
-                if min_offset <= sm.start() < first_stop:
-                    first_stop = sm.start()
-        return search_region[:first_stop].strip()
+        return find_anchor_pos(text, anchor_id)
 
     def _dispatch_clause_slice(self, doc_id: str, md_text: str, canonical_id: str) -> str | None:
-        if m_art := re.match(r"^dieu-([0-9]+[a-zđ]?)$", canonical_id):
-            return self._slice_article_region(md_text, m_art.group(1))
-        if m_clause := re.match(r"^dieu-([0-9]+[a-zđ]?)-khoan-([0-9]+)$", canonical_id):
-            return self._slice_clause_in_article(md_text, m_clause.group(1), m_clause.group(2))
-        if m_point := re.match(
-            r"^dieu-([0-9]+[a-zđ]?)-khoan-([0-9]+)-diem-([a-zđ0-9]+)$", canonical_id
-        ):
-            return self._slice_point_in_clause(
-                doc_id, m_point.group(1), m_point.group(2), m_point.group(3)
-            )
-        if m_sec := re.match(r"^muc-([0-9]+(?:-[0-9]+)*)$", canonical_id):
-            return self._slice_section_region(md_text, m_sec.group(1))
-        return self._slice_fallback_anchor(
-            md_text, canonical_id, re.match(r"^khoan-([0-9]+)$", canonical_id)
-        )
+        """Dispatch tier-aware Markdown clause slicing via `_clause_slicing`."""
+        return dispatch_clause_slice(self, doc_id, md_text, canonical_id)
 
     def get_clause(self, doc_id: str, clause_id: str) -> dict[str, Any] | None:
         """Extract clause, article, point, or section Markdown from OKF bundle using tier-aware slicing."""
@@ -679,20 +469,28 @@ class LegalKnowledgeEngine:
         bundle_data = self._load_bundle(
             bundle_dir, re.sub(r"[\s\-_/.]+", "_", doc_id.lower()).strip("_")
         )
-        if not bundle_data["md_text"]:
+        effective_id, matched_node, target_md_text, src_rel, extra_meta = resolve_clause_target_v25(
+            bundle_dir, bundle_data, canonical_id
+        )
+        if extra_meta and extra_meta.get("ambiguous"):
+            return {
+                "doc_id": doc_id,
+                "clause_id": canonical_id,
+                **extra_meta,
+            }
+        if not target_md_text:
             return None
-        extracted = self._dispatch_clause_slice(doc_id, bundle_data["md_text"], canonical_id)
+        extracted = self._dispatch_clause_slice(doc_id, target_md_text, effective_id)
+        if not extracted and matched_node is not None:
+            raw_s = matched_node.get("line_start")
+            raw_e = matched_node.get("line_end")
+            if isinstance(raw_s, int) and isinstance(raw_e, int) and 1 <= raw_s <= raw_e:
+                t_lines = target_md_text.splitlines()
+                extracted = "\n".join(t_lines[raw_s - 1 : min(len(t_lines), raw_e)]).strip()
         if not extracted:
             return None
 
-        title = next(
-            (
-                c.get("title", "")
-                for c in bundle_data.get("clauses", [])
-                if canonical_id in (c.get("clause_id"), c.get("anchor"))
-            ),
-            "",
-        )
+        title = str(matched_node.get("title", "")) if matched_node else ""
         if not title:
             lines = extracted.splitlines()
             title = (
@@ -701,14 +499,15 @@ class LegalKnowledgeEngine:
                 .strip()
             )
 
-        payload = {
+        payload: dict[str, Any] = {
             "doc_id": doc_id,
-            "clause_id": canonical_id,
-            "title": title or canonical_id,
+            "clause_id": effective_id,
+            "title": title or effective_id,
             "content": extracted,
-            "bundle_path": str(bundle_dir),
-            "source_file": bundle_data["main_md_path"].name if bundle_data["main_md_path"] else "",
+            "source_file": src_rel,
         }
+        if extra_meta:
+            payload.update(extra_meta)
         return enrich_clause_with_v25_context(self, doc_id, bundle_data, payload)
 
     def get_table(self, doc_id: str, table_id: str, format: str = "markdown") -> str | None:
@@ -724,6 +523,14 @@ class LegalKnowledgeEngine:
     def get_template(self, doc_id: str, template_id: str) -> dict[str, Any] | None:
         """Retrieve an atomic form template Markdown + catalog metadata from OKF bundle."""
         return get_template_asset(self, doc_id, template_id)
+
+    def get_annex(self, doc_id: str, annex_id: str) -> dict[str, Any] | None:
+        """Retrieve a normative technical annex Markdown from `annexes/` in OKF bundle."""
+        return get_annex_asset(self, doc_id, annex_id)
+
+    def get_figure(self, doc_id: str, figure_id: str) -> dict[str, Any] | None:
+        """Retrieve figure catalog metadata and visual card Markdown from `figures/` in OKF bundle."""
+        return get_figure_asset(self, doc_id, figure_id)
 
     def list_bundle_assets(self, doc_id: str) -> dict[str, Any] | None:
         """List bundle navigation map (`index.md`), tables, templates, annexes, and clauses count."""

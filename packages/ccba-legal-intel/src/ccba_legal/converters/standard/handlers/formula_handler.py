@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 from ccba_legal.converters.omml import omml_to_latex
-from ccba_legal.converters.standard.handlers.table_handler import clean_formula_latex
 from ccba_legal.converters.standard.models import HierarchyState
+from ccba_legal.converters.technical_formulas import clean_formula_latex
 from ccba_legal.figure_extractor import render_markdown_figure_card
 
 __all__ = [
@@ -19,13 +20,58 @@ __all__ = [
 ]
 
 
+def _extract_diagram_to_figures(ctx: Any, media_ref: str) -> str | None:
+    """Extract a `word/media/...` diagram from DOCX into `figures/images/` and return rel path."""
+    import io
+    import zipfile
+
+    docx_p = getattr(ctx, "docx_path", None)
+    if not docx_p or not Path(docx_p).is_file():
+        return None
+    clean_ref = media_ref.strip().lstrip("/")
+    zip_key = clean_ref if clean_ref.startswith("word/") else f"word/{clean_ref}"
+    images_dir = ctx.bundle_dir / "figures" / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+    if images_dir.is_symlink():
+        return None
+
+    fname_stem = Path(zip_key).stem
+    orig_ext = Path(zip_key).suffix.lower()
+    allowed_raster = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
+    out_ext = orig_ext if orig_ext in allowed_raster else ".png"
+    out_name = f"diagram_{fname_stem}{out_ext}"
+    out_path = images_dir / out_name
+    if out_path.is_symlink():
+        return None
+    if not out_path.exists():
+        try:
+            with zipfile.ZipFile(docx_p, "r") as zf:
+                if zip_key not in zf.namelist():
+                    return None
+                raw = zf.read(zip_key)
+            if orig_ext in allowed_raster:
+                out_path.write_bytes(raw)
+            else:
+                from PIL import Image
+
+                with Image.open(io.BytesIO(raw)) as im:
+                    im.save(out_path, format="PNG")
+        except Exception:
+            return None
+
+    rel_prefix = "../" if getattr(ctx, "current_target", "main") != "main" else ""
+    return f"{rel_prefix}figures/images/{out_name}"
+
+
 def _emit_figure_or_comment(ctx: Any, comment_str: str) -> None:
-    """Render figure card from HTML comment if matching FIGURE format, else emit raw comment."""
-    m_fig = re.match(r"^<!--\s*FIGURE:\s*([^|]+)\|(.*)-->$", comment_str.strip())
+    """Render figure/diagram image from HTML comment if matching FIGURE/DIAGRAM format."""
+    stripped = comment_str.strip()
+    m_fig = re.match(r"^<!--\s*FIGURE:\s*([^|]+)\|(.*)-->$", stripped)
     if m_fig:
         fig_slug = m_fig.group(1).strip()
         fig_title = m_fig.group(2).strip().rstrip("-").strip()
         fig_num = fig_slug.replace("hinh_", "").replace("_", ".").upper()
+        rel_prefix = "../" if getattr(ctx, "current_target", "main") != "main" else ""
         fig_entry: dict[str, Any] = {
             "tag": fig_num,
             "title": fig_title,
@@ -33,13 +79,34 @@ def _emit_figure_or_comment(ctx: Any, comment_str: str) -> None:
             "image_relpath": f"figures/images/{fig_slug}.png",
             "geometry_rules": {},
         }
-        ctx.emit(render_markdown_figure_card(fig_entry))
-    else:
-        ctx.emit(f"\n{comment_str}\n\n")
+        ctx.emit(render_markdown_figure_card(fig_entry, rel_prefix=rel_prefix))
+        return
+
+    m_diag = re.match(r"^<!--\s*DIAGRAM:\s*([^\s>]+)\s*-->$", stripped)
+    if m_diag:
+        rel_img = _extract_diagram_to_figures(ctx, m_diag.group(1))
+        if rel_img:
+            ctx.emit(f'\n<p align="center">\n\n![Sơ đồ kỹ thuật]({rel_img})\n\n</p>\n\n')
+            return
+
+    ctx.emit(f"\n{comment_str}\n\n")
 
 
-def handle_empty_paragraph_formula(ctx: Any, obj: Any, i: int) -> int:
-    """Check if an empty paragraph contains standalone formula images/drawings (e.g. MathType equations) and emit KaTeX or figure card."""
+def _peek_next_formula_tag(blocks: list[tuple[str, Any]] | None, i: int) -> str | None:
+    """Return standalone formula tag `(X)` at `blocks[i + 1]` if present."""
+    if not blocks or i + 1 >= len(blocks):
+        return None
+    next_b_type, next_obj = blocks[i + 1]
+    if next_b_type != "p" or not hasattr(next_obj, "text"):
+        return None
+    m_next = re.match(r"^\(([0-9A-Za-zĐđ\.]+)\)$", next_obj.text.strip())
+    return m_next.group(1) if m_next else None
+
+
+def handle_empty_paragraph_formula(
+    ctx: Any, obj: Any, i: int, blocks: list[tuple[str, Any]] | None = None
+) -> int:
+    """Check if an empty paragraph contains standalone formula images/drawings and merge lookahead `(X)` tags."""
     xml = obj._element.xml
     rids = re.findall(r'r:(?:id|embed)="([^"]+)"', xml)
     if rids:
@@ -63,6 +130,16 @@ def handle_empty_paragraph_formula(ctx: Any, obj: Any, i: int) -> int:
                     return i + 1
                 if f_latex.startswith("$$") and f_latex.endswith("$$"):
                     f_latex = f_latex[2:-2].strip()
+                next_tag = _peek_next_formula_tag(blocks, i)
+                if next_tag and f"({next_tag})" not in f_latex:
+                    f_slug = next_tag.lower().replace("đ", "dd").replace(".", "_")
+                    f_latex = re.sub(r"\\tag\{[^}]+\}", "", f_latex).strip()
+                    ctx.emit(
+                        f'\n<a id="formula-{f_slug}"></a>\n$${f_latex} \\qquad ({next_tag})$$\n<!-- formula_id: "{fid}" -->\n\n'
+                    )
+                    if ctx.state_mgr.state != HierarchyState.IN_TRONG_DO:
+                        ctx.state_mgr.reset()
+                    return i + 2
                 ctx.emit(f'\n$${f_latex}$$\n<!-- formula_id: "{fid}" -->\n\n')
                 if ctx.state_mgr.state != HierarchyState.IN_TRONG_DO:
                     ctx.state_mgr.reset()
@@ -81,6 +158,16 @@ def handle_empty_paragraph_formula(ctx: Any, obj: Any, i: int) -> int:
                     if (raw_k.startswith("$$") and raw_k.endswith("$$"))
                     else raw_k
                 )
+                next_tag = _peek_next_formula_tag(blocks, i)
+                if next_tag and f"({next_tag})" not in f_latex:
+                    f_slug = next_tag.lower().replace("đ", "dd").replace(".", "_")
+                    f_latex = re.sub(r"\\tag\{[^}]+\}", "", f_latex).strip()
+                    ctx.emit(
+                        f'\n<a id="formula-{f_slug}"></a>\n$${f_latex} \\qquad ({next_tag})$$\n<!-- formula_id: "{fid}" -->\n\n'
+                    )
+                    if ctx.state_mgr.state != HierarchyState.IN_TRONG_DO:
+                        ctx.state_mgr.reset()
+                    return i + 2
                 ctx.emit(f'\n$${f_latex}$$\n<!-- formula_id: "{fid}" -->\n\n')
                 if ctx.state_mgr.state != HierarchyState.IN_TRONG_DO:
                     ctx.state_mgr.reset()
@@ -190,15 +277,22 @@ def handle_formula_block(
         return i + 1
 
     # 2. Formula Expression at i followed by Tag (N) at i + 1
-    # ONLY if block i actually contains math (OMML, OLE/imagedata, or Word EQ fields)
+    # Supports OMML, OLE/imagedata, Word EQ fields, AND plain-text Unicode math expressions
     p_xml = obj._element.xml
-    has_math = (
+    has_xml_math = (
         "<m:oMath" in p_xml
         or "<o:OLEObject" in p_xml
         or "w:fldSimple" in p_xml
         or "w:instrText" in p_xml
         or any(rid in ctx.rid_to_katex for rid in re.findall(r'r:(?:embed|id)="([^"]+)"', p_xml))
     )
+    is_plain_math_expr = (
+        bool(text)
+        and len(text) <= 180
+        and not text.endswith((".", ":"))
+        and any(op in text for op in ("=", "≤", "≥", "<", ">", "≈"))
+    )
+    has_math = has_xml_math or is_plain_math_expr
     if has_math and i + 1 < len(blocks):
         next_b_type, next_obj = blocks[i + 1]
         if next_b_type == "p" and hasattr(next_obj, "text"):
@@ -217,10 +311,12 @@ def handle_formula_block(
                         f_latex = o.get("latex", "")
                     else:
                         f_latex = str(o)
-                else:
+                elif has_xml_math:
                     _, f_latex = extract_math_expression(obj, ctx, f_tag)
                     if f_latex == "\\dots":
                         f_latex = clean_formula_latex(rendered_p)
+                else:
+                    f_latex = clean_formula_latex(rendered_p)
 
                 f_latex = f_latex.strip()
                 if f_latex.startswith("$$") and f_latex.endswith("$$"):

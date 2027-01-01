@@ -9,6 +9,14 @@ _BOLD_ITALIC_GLUE_RE = re.compile(r'\*__(?:<a id="[^"]+"></a>)+__\*')
 _STRONG_STAR_GLUE_RE = re.compile(r'\*\*(?:<a id="[^"]+"></a>)+\*\*')
 _BOLD_GLUE_RE = re.compile(r'(?:__(?:<a id="[^"]+"></a>)+)+__')
 _ITALIC_GLUE_RE = re.compile(r'\*(?:<a id="[^"]+"></a>)+\*')
+_MAMMOTH_BOOKMARK_LINK_RE = re.compile(
+    r"\[([^\]]*)\]\(\s*#_(?:ftn|edn|Toc|Ref|Hlk|Bmk)[^)]*\)",
+    re.IGNORECASE,
+)
+_MAMMOTH_HTML_HREF_RE = re.compile(
+    r'<a\s+[^>]*href=["\']#_(?:ftn|edn|Toc|Ref|Hlk|Bmk)[^"\']*["\'][^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def normalize_units_and_math(t_str: str) -> str:
@@ -46,6 +54,8 @@ def _strip_mammoth_anchors_and_glue(md_text: str) -> str:
     cleaned = _STRONG_STAR_GLUE_RE.sub("", cleaned)
     cleaned = _BOLD_GLUE_RE.sub("", cleaned)
     cleaned = _ITALIC_GLUE_RE.sub("", cleaned)
+    cleaned = _MAMMOTH_BOOKMARK_LINK_RE.sub(r"\1", cleaned)
+    cleaned = _MAMMOTH_HTML_HREF_RE.sub(r"\1", cleaned)
     return _ANCHOR_TAG_RE.sub("", cleaned)
 
 

@@ -23,6 +23,7 @@ from ccba_legal.converters.standard.handlers.heading_handler import handle_struc
 from ccba_legal.converters.standard.handlers.list_handler import handle_list_and_paragraph
 from ccba_legal.converters.standard.handlers.table_handler import handle_table_block
 from ccba_legal.converters.standard.preprocessor import (
+    count_distinct_standard_parts,
     extract_document_blocks,
     find_normative_start_index,
     find_standard_header_start_index,
@@ -67,6 +68,12 @@ class StandardConversionContext:
     state_mgr: HierarchyStateManager = field(default_factory=HierarchyStateManager)
     formula_overrides: dict[str, Any] = field(default_factory=dict)
     doc_meta: dict[str, Any] = field(default_factory=dict)
+    docx_path: Path | None = None
+    figure_rids: set[str] = field(default_factory=set)
+    figure_media_paths: set[str] = field(default_factory=set)
+    is_multipart_doc: bool = False
+    current_article_num: str = ""
+    prev_para_opens_list: bool = False
 
     @property
     def active_parts(self) -> list[str]:
@@ -88,7 +95,7 @@ def _process_paragraph_block(
     obj = blocks[i][1]
     text = obj.text.strip()
     if not text:
-        return handle_empty_paragraph_formula(ctx, obj, i)
+        return handle_empty_paragraph_formula(ctx, obj, i, blocks=blocks)
 
     rendered_p = render_paragraph_with_runs(obj, rid_to_katex=ctx.rid_to_katex)
 
@@ -147,11 +154,25 @@ def process_technical_standard_strategy(
     except (PermissionError, OSError):
         cache_dir = bundle_p / ".cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
+    # 1. Extract figures & 2D table-cell sketches FIRST so they are excluded from formula OCR
+    from ccba_legal.converters._table_cell_media_router import extract_docx_table_cell_diagrams
+
+    fig_manifest = extract_docx_figures(docx_p, bundle_p / "figures")
+    cell_diag_map = extract_docx_table_cell_diagrams(docx_p, bundle_p / "figures" / "images")
+    excl_media = set(fig_manifest.get("excluded_media_paths") or [])
+    excl_rids = set(fig_manifest.get("excluded_rids") or []) | set(cell_diag_map)
     skip_vis = os.environ.get("AI_SKIP_VISION") == "1"
-    docx_rid_to_katex = rid_to_katex or harvest_docx_formula_images(
-        docx_p, cache_dir=cache_dir, skip_vision=skip_vis
+    docx_rid_to_katex = dict(
+        rid_to_katex
+        or harvest_docx_formula_images(
+            docx_p,
+            cache_dir=cache_dir,
+            skip_vision=skip_vis,
+            excluded_media=excl_media,
+            excluded_rids=excl_rids,
+        )
     )
-    extract_docx_figures(docx_p, bundle_p / "figures")
+    docx_rid_to_katex.update(cell_diag_map)
 
     # 2. Extract and locate normative start
     doc = Document(sanitized_stream if sanitized_stream is not None else str(docx_p))
@@ -166,8 +187,14 @@ def process_technical_standard_strategy(
         rid_to_katex=docx_rid_to_katex,
         formula_overrides=load_bundle_formula_overrides(bundle_p),
         doc_meta=doc_meta or kwargs.get("doc_meta") or {},
+        docx_path=docx_p,
+        figure_rids=excl_rids,
+        figure_media_paths=excl_media,
     )
     process_preamble_blocks(ctx, blocks, std_start_idx, start_idx)
+    ctx.is_multipart_doc = (
+        count_distinct_standard_parts(blocks[start_idx:], initial_part=ctx.current_part) >= 2
+    )
 
     # 4. Dual-Dispatch block iteration
     i = start_idx

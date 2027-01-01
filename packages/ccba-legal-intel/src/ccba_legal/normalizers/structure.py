@@ -262,11 +262,23 @@ def format_legal_structure(text: str) -> str:
 
     lines = text.split("\n")
     result: list[str] = []
+    pending_amend_leadin = False
 
     i = 0
     while i < len(lines):
         stripped = lines[i].strip()
+        if not stripped:
+            result.append(lines[i])
+            i += 1
+            continue
         if stripped.startswith("#"):
+            pending_amend_leadin = bool(
+                re.search(
+                    r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế)\b[^;\n]*?\bnhư\s+sau\s*:\s*$",
+                    stripped,
+                    re.IGNORECASE,
+                )
+            )
             result.append(lines[i])
             i += 1
             continue
@@ -303,6 +315,11 @@ def format_legal_structure(text: str) -> str:
             result.append(f"\n## {heading}")
             continue
         if re.match(r"^[ĐÐ]iều\s+\d+[\.\\s:]", stripped):
+            if pending_amend_leadin:
+                pending_amend_leadin = False
+                result.append(lines[i])
+                i += 1
+                continue
             # Try to split heading from inline body text
             # Pattern: "Điều X. Short Title Body sentence..." → split into heading + body
             # Vietnamese legal titles are typically short noun phrases (< 60 chars)
@@ -379,6 +396,13 @@ def format_legal_structure(text: str) -> str:
                     i += 1
                     continue
 
+        pending_amend_leadin = bool(
+            re.search(
+                r"\b(?:sửa\s+đổi|bổ\s+sung|thay\s+thế)\b[^;\n]*?\bnhư\s+sau\s*:\s*$",
+                stripped,
+                re.IGNORECASE,
+            )
+        )
         result.append(lines[i])
         i += 1
 

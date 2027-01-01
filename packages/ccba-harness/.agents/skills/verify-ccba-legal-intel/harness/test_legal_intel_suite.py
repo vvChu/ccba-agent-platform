@@ -1,7 +1,7 @@
 """test_legal_intel_suite.py - 6-Feature Contract & Statechart Bug-Path Replay Suite for ccba-legal-intel.
 
 Covers all features declared in `verify-ccba-legal-intel/features/INDEX.md`:
-- FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (153 symbols), __all__ & __dir__ Parity
+- FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (188 symbols), __all__ & __dir__ Parity
 - FEAT-LEG-002: DynamicStatutoryResolver 3-Tier, Historical Predecessor (bug_path_2) & Date Guard (bug_path_1)
 - FEAT-LEG-003: LegalGroundingGate, Link Exclusion, Authority Audits & National Fallback (bug_path_3)
 - FEAT-LEG-004: ASTParser Hierarchy (D1-K1-Pa) & DeltaPatch Serialization Roundtrip
@@ -64,8 +64,8 @@ def _extract_statechart_lines(skill_md: Path) -> list[str]:
 
 
 def test_feat_leg_001_lazy_exports_and_dir_parity() -> None:
-    """Verify FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (153 symbols), __all__ & __dir__ parity."""
-    assert len(ccba_legal.__all__) == 153
+    """Verify FEAT-LEG-001: PEP 562 _LAZY_EXPORTS (188 symbols), __all__ & __dir__ parity."""
+    assert len(ccba_legal.__all__) == 188
     assert set(ccba_legal.__all__) == set(ccba_legal._LAZY_EXPORTS.keys())
     assert set(ccba_legal.__all__).issubset(set(dir(ccba_legal)))
 

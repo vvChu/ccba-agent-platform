@@ -73,6 +73,8 @@ def test_legal_mcp_handshake_tools_list_and_cli_help() -> None:
         "get_legal_clause",
         "get_legal_table",
         "get_legal_template",
+        "get_legal_annex",
+        "get_legal_figure",
         "list_bundle_assets",
     }
     for spec in tools.values():

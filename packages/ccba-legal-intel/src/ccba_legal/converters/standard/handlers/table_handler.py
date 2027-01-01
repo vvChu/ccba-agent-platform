@@ -4,13 +4,23 @@
 from __future__ import annotations
 
 import csv
-import json
 import re
 from typing import Any
 
+from ccba_legal.converters._table_grid_topology_v25 import (
+    coalesce_same_leaf_header_subcolumns_v25,
+    order_and_normalize_footnotes_v25,
+)
+from ccba_legal.converters._table_schema_v25 import build_table_rows_dicts, write_table_json_v25
+from ccba_legal.converters._vision_tiny_preprocessor import can_safely_expand_stacked_table
+from ccba_legal.converters.standard.handlers.heading_handler import (
+    block_has_figure_image,
+    has_upcoming_figure_caption,
+    is_between_figure_image_and_caption,
+)
 from ccba_legal.converters.standard.models import HierarchyState
 from ccba_legal.converters.standard.sanitizers import render_paragraph_with_runs
-from ccba_legal.converters.technical_formulas import GREEK_MAP
+from ccba_legal.converters.technical_formulas import clean_formula_latex
 
 
 def escape_table_pipes(text: str) -> str:
@@ -134,7 +144,9 @@ def is_table_footnote_row(row_rendered: list[str]) -> bool:
         re.IGNORECASE,
     ):
         return True
-    if re.match(r"^(?:\([0-9a-zA-Z\*\+]+\)|\[[0-9a-zA-Z\*\+]+\])\s+", first_cell_stripped):
+    if re.match(r"^(?:\([0-9a-zA-Z\*\+]+\)|\[[0-9a-zA-Z\*\+]+\]|[1-9]\))\s+", first_cell_stripped):
+        return True
+    if re.match(r"^(?:các\s+)?ký\s+hiệu\s+trong\b", first_cell_stripped, re.IGNORECASE):
         return True
     return bool(
         "<br>" in first_cell and re.search(r"<br\s*/?>\s*(?:<sup\b[^>]*>)?\s*[1-9]\)", first_cell)
@@ -160,6 +172,10 @@ def _render_table_row_cells(
         clean_cell = re.sub(r"(?<!\$)\$\$(?!\$)", "$ $", escape_table_pipes(clean_cell))
         row_rendered.append(clean_cell)
 
+    # Never split pure footnote rows here; let render_table_markdown extract all CHÚ THÍCH 1..N in order.
+    if is_table_footnote_row(row_rendered):
+        return row_rendered
+
     for c_idx, cell_str in enumerate(row_rendered):
         if re.search(r"<br>\s*(?:\*\*)?(?:CHÚ\s+THÍCH|CHÚ\s+DẪN)", cell_str, re.IGNORECASE):
             parts = re.split(
@@ -183,15 +199,27 @@ def _parse_footnote_row_parts(row_rendered: list[str]) -> list[str]:
     raw_parts = [p.strip() for p in re.split(r"<br\s*/?>", "<br>".join(unique_cells)) if p.strip()]
     fn_parts: list[str] = []
     seen_clean: set[str] = set()
-    prefix_pat = r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s*([0-9]+)?\s*[\.:–-]\s*(?:\*\*)?\s*"
+    unnum_pat = (
+        r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s*[\.:–-]\s*(?:\*\*)?\s*"
+    )
+    num_pat = r"^(?:\*\*)?(?:CHÚ\s+THÍCH|Chú\s+thích|CHÚ\s+DẪN|Chú\s+dẫn)\s+[0-9]+"
     bullet_pat = r"^(?:[-–—•\+]|\*+|\(\*+\)|\([0-9a-zA-Z]+\)|[0-9]+[)\.]|<sup\b[^>]*>[0-9a-zA-Z\*\+\)]+</sup>)\s*"
     for p in raw_parts:
-        p_clean = re.sub(prefix_pat, "", p, flags=re.IGNORECASE).strip()
+        # Preserve explicit numbered prefixes (`CHÚ THÍCH 1: ...`) so Note 1 is never stripped!
+        p_clean = (
+            p
+            if re.match(num_pat, p, re.IGNORECASE)
+            else re.sub(unnum_pat, "", p, flags=re.IGNORECASE).strip()
+        )
         p_clean = re.sub(r"\s*\*\*$", "", re.sub(r"^\*\*\s*", "", p_clean).strip()).strip()
         if not p_clean:
             continue
         p_clean = re.sub(r"(\d+)\$\^\{0\}\$\s*C\b", r"\1 °C", p_clean)
-        if fn_parts and not re.match(bullet_pat, p_clean):
+        if (
+            fn_parts
+            and not re.match(bullet_pat, p_clean)
+            and not re.match(num_pat, p_clean, re.IGNORECASE)
+        ):
             last_txt = fn_parts[-1].strip()
             if last_txt.endswith(
                 ("≤", "≥", "=", "<", ">", ",", ":", "-", "–", "—", "với", "là")
@@ -298,8 +326,14 @@ def _extract_footnote_row(row_rendered: list[str], footnotes: list[str]) -> None
         footnotes.append(_format_unnumbered_footnotes(fn_parts))
 
 
-def _normalize_and_format_grid(grid: list[list[str]]) -> tuple[str, list[list[str]]]:
-    """Normalize header hierarchy, category spans, column widths, and render GFM table string."""
+def _normalize_and_format_grid(
+    grid: list[list[str]],
+    *,
+    is_captioned: bool = False,
+    dom_tr_checks: list[tuple[list[int], list[int]]] | None = None,
+    out_keep_soft_br: list[int] | None = None,
+) -> tuple[str, list[list[str]]]:
+    """Normalize header hierarchy, category spans, 4-Key stacked rows, and render GFM table string."""
     grid = resolve_hierarchical_headers(grid)
     cleaned_grid: list[list[str]] = []
     for r_idx, r in enumerate(grid):
@@ -324,11 +358,48 @@ def _normalize_and_format_grid(grid: list[list[str]]) -> tuple[str, list[list[st
         [re.sub(r"[\r\n]+", "<br>", c).strip() for c in r] + [""] * (max_cols - len(r))
         for r in cleaned_grid
     ]
+    # Case A: Uncaptioned 1-row 2-col `3.2 Ký hiệu` glossary table where row 0 IS data
+    if not is_captioned and max_cols == 2 and len(normalized_grid) == 1:
+        p0 = [x.strip() for x in re.split(r"<br\s*/?>", normalized_grid[0][0]) if x.strip()]
+        p1 = [x.strip() for x in re.split(r"<br\s*/?>", normalized_grid[0][1]) if x.strip()]
+        is_sym = all(
+            len(k) <= 40 and not k.endswith((".", ";", ":")) and ("$" in k or len(k.split()) <= 3)
+            for k in p0
+        )
+        if (
+            len(p0) >= 2
+            and len(p0) == len(p1)
+            and is_sym
+            and not re.match(r"^[0-9]+\s*[-–—]", p0[0])
+        ):
+            normalized_grid = [["Ký hiệu", "Ý nghĩa"]] + [
+                [re.sub(r"\$_\{([A-Za-z0-9,]+)\}\$", r"$\1$", s_k), s_v]
+                for s_k, s_v in zip(p0, p1, strict=True)
+            ]
+    elif len(normalized_grid) >= 2:
+        ok_exp, exp_data, keep_soft_br = can_safely_expand_stacked_table(
+            normalized_grid[1:],
+            is_uncaptioned_glossary=(not is_captioned and max_cols == 2),
+            dom_tr_checks=dom_tr_checks,
+        )
+        if out_keep_soft_br is not None and keep_soft_br:
+            out_keep_soft_br.extend(keep_soft_br)
+        if ok_exp:
+            fixed_exp = [
+                [re.sub(r"\$_\{([A-Za-z0-9,]+)\}\$", r"$\1$", c) for c in row] for row in exp_data
+            ]
+            normalized_grid = [normalized_grid[0]] + fixed_exp
+    if len(normalized_grid) >= 2:
+        c_hdrs, c_rows = coalesce_same_leaf_header_subcolumns_v25(
+            normalized_grid[0], normalized_grid[1:]
+        )
+        normalized_grid = [c_hdrs, *c_rows]
+        max_cols = len(c_hdrs)
     alignments: list[str] = []
     for c_idx in range(max_cols):
         vals = [r[c_idx] for r in normalized_grid[1:] if r[c_idx].strip()]
         is_num = bool(
-            vals and all(re.match(r"^[0-9\.,\-\+\s%±]+$", v.replace("<br>", " ")) for v in vals)
+            vals and all(re.match(r"^[0-9\.,\-\+\s%±\/÷]+$", v.replace("<br>", " ")) for v in vals)
         )
         alignments.append(":---:" if is_num else ":---")
 
@@ -340,10 +411,15 @@ def _normalize_and_format_grid(grid: list[list[str]]) -> tuple[str, list[list[st
 
 
 def render_table_markdown(
-    table: Any, rid_to_katex: dict[str, str] | None = None
+    table: Any,
+    rid_to_katex: dict[str, str] | None = None,
+    *,
+    is_captioned: bool = True,
+    out_keep_soft_br: list[int] | None = None,
 ) -> tuple[str, list[str], list[list[str]]]:
-    """Render a docx Table object as a GitHub Flavored Markdown table with smart column alignment and footnote extraction."""
+    """Render a docx Table object as a GitHub Flavored Markdown table with 4-Key stacked row expansion."""
     grid: list[list[str]] = []
+    raw_tr_dom: list[tuple[list[int], list[int]]] = []
     footnotes: list[str] = []
     for row in table.rows:
         row_rendered = _render_table_row_cells(row, rid_to_katex, footnotes)
@@ -353,68 +429,25 @@ def render_table_markdown(
             _extract_footnote_row(row_rendered, footnotes)
             continue
         grid.append(row_rendered)
+        if hasattr(row, "_tr"):
+            tcs = row._tr.xpath('./*[local-name()="tc"]')
+            raw_tr_dom.append(
+                (
+                    [len(tc.xpath('./*[local-name()="p"]')) for tc in tcs],
+                    [len(tc.xpath('.//*[local-name()="br"]')) for tc in tcs],
+                )
+            )
     if not grid:
         return ("", footnotes, [])
-    md_str, normalized_grid = _normalize_and_format_grid(grid)
+    collapsed_hdrs = max(1, len(grid) - (len(resolve_hierarchical_headers(grid)) - 1))
+    data_dom = raw_tr_dom[collapsed_hdrs:] if raw_tr_dom else None
+    md_str, normalized_grid = _normalize_and_format_grid(
+        grid,
+        is_captioned=is_captioned,
+        dom_tr_checks=data_dom,
+        out_keep_soft_br=out_keep_soft_br,
+    )
     return (md_str, footnotes, normalized_grid)
-
-
-def _replace_eq_frac(m: re.Match[str]) -> str:
-    """Convert Word EQ \\f(num,den) field into LaTeX \\frac{num}{den}."""
-    num, den = m.group(1).strip(), m.group(2).strip()
-    if re.match(r"^[A-Z][a-z0-9]$", num):
-        num = f"{num[0]}_{num[1]}"
-    if re.match(r"^[A-Z][a-z0-9]$", den):
-        den = f"{den[0]}_{den[1]}"
-    for g_char, g_latex in GREEK_MAP.items():
-        num = re.sub(rf"{re.escape(g_char)}(?=[a-zA-Z0-9])", lambda _m, gl=g_latex: f"{gl} ", num)
-        num = num.replace(g_char, g_latex)
-        den = re.sub(rf"{re.escape(g_char)}(?=[a-zA-Z0-9])", lambda _m, gl=g_latex: f"{gl} ", den)
-        den = den.replace(g_char, g_latex)
-    return f"\\frac{{{num}}}{{{den}}}"
-
-
-def _replace_eq_root(m: re.Match[str]) -> str:
-    """Convert Word EQ \\r(n,x) field into LaTeX \\sqrt[n]{x}."""
-    content = m.group(1).strip()
-    if "," in content:
-        parts = [p.strip() for p in content.split(",", 1)]
-        return f"\\sqrt{{{parts[1]}}}" if not parts[0] else f"\\sqrt[{parts[0]}]{{{parts[1]}}}"
-    return f"\\sqrt{{{content}}}"
-
-
-def clean_formula_latex(raw_f: str) -> str:
-    """Sanitize formula expressions by stripping unescaped inner dollars and standardizing operators."""
-    f = raw_f.replace("$$", "").replace("$", " ").strip()
-    for _ in range(5):
-        prev = f
-        f = re.sub(r"\\r\(([^()]+)\)", _replace_eq_root, f, flags=re.IGNORECASE)
-        f = re.sub(r"(?:eq|EQ)?\s*\\f\(([^(),]+),([^(),]+)\)", _replace_eq_frac, f)
-        if f == prev:
-            break
-    f = re.sub(r"^(?:eq|EQ)\s+", "", f).strip()
-    ops = {
-        "≤": r" \le ",
-        "≥": r" \ge ",
-        "<=": r" \le ",
-        ">=": r" \ge ",
-        "≠": r" \ne ",
-        "≈": r" \approx ",
-        "±": r" \pm ",
-        "∓": r" \mp ",
-        "×": r" \times ",
-        "·": r" \cdot ",
-        "÷": r" \div ",
-        "…": r" \dots ",
-    }
-    for op, repl in ops.items():
-        f = f.replace(op, repl)
-    greek_cmds = r"\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|varphi|psi|omega|Delta|Sigma|Omega)"
-    f = re.sub(rf"({greek_cmds})([0-9])", r"\1 \2", f)
-    f = re.sub(r"\\le\s+ft\b", r"\\left", f)
-    f = re.sub(r"\\le\s+q\b", r"\\le", f)
-    f = re.sub(r"\\ge\s+[qt]\b", r"\\ge", f)
-    return re.sub(r"\s+", " ", f).strip()
 
 
 def _unpack_formula_override(val: Any, default_fid: str) -> tuple[str, str]:
@@ -483,6 +516,9 @@ def _handle_formula_frame_table(ctx: Any, tbl: Any) -> bool:
             all_row_formulas.append((f_tag, r))
     if not all_row_formulas or len(all_row_formulas) != len(tbl.rows):
         return False
+    if unit_note := getattr(ctx, "last_table_unit", None):
+        ctx.emit(f"*({unit_note})*\n\n")
+        ctx.last_table_unit = None
     for f_tag, r in all_row_formulas:
         _emit_formula_frame_row(ctx, f_tag, r)
     if ctx.state_mgr.state != HierarchyState.IN_TRONG_DO:
@@ -507,9 +543,11 @@ def _emit_annex_table_caption(ctx: Any) -> tuple[bool, str, str, str]:
     annex_tbl_count[ctx.current_target] = count
     ctx._annex_tbl_count = annex_tbl_count
     suffix = f"_{count}" if count > 1 else ""
-    t_num = f"PL{ctx.current_target}{suffix}"
+    t_num, t_slug = (
+        f"PL{ctx.current_target}{suffix}",
+        f"bang_phu_luc_{ctx.current_target.lower()}{suffix}",
+    )
     t_cap = f"Bảng Phụ lục {ctx.current_target}" + (f" (Phần {count})" if count > 1 else "")
-    t_slug = f"bang_phu_luc_{ctx.current_target.lower()}{suffix}"
     ctx.emit(f'\n<a id="bang-{t_slug.replace("_", "-")}"></a>\n### {t_cap}\n\n')
     return True, t_num, t_cap, t_slug
 
@@ -520,25 +558,23 @@ def _resolve_table_caption_and_slug(
     """Resolve table caption, number, and slug, emitting heading anchor if captioned."""
     if ctx.last_table_caption:
         t_num, t_cap = ctx.last_table_caption_num or "", ctx.last_table_caption or ""
-        ctx.last_table_caption, ctx.last_table_caption_num = None, None
+        ctx.last_table_caption = ctx.last_table_caption_num = None
         ctx.state_mgr.reset()
         t_slug = _build_table_slug(ctx.current_part, t_num)
         ctx.emit(f'\n<a id="bang-{t_slug.replace("_", "-")}"></a>\n### {t_cap}\n\n')
         return True, t_num, t_cap, t_slug
-
     if blocks and i > 0 and blocks[i - 1][0] == "p":
-        prev_p_text = blocks[i - 1][1].text.strip()
         if m_tbl_ref := re.search(
             r"(?:theo|ở|tại)\s+(?:bảng|Bảng|BẢNG)\s+([0-9A-Za-zĐđ]+(?:\.[0-9A-Za-zĐđ]+)*)\b",
-            prev_p_text,
+            blocks[i - 1][1].text.strip(),
         ):
-            t_num = m_tbl_ref.group(1)
-            t_cap = f"Bảng {t_num}"
+            t_num, t_cap = m_tbl_ref.group(1), f"Bảng {m_tbl_ref.group(1)}"
             t_slug = _build_table_slug(ctx.current_part, t_num)
             ctx.emit(f'\n<a id="bang-{t_slug.replace("_", "-")}"></a>\n### {t_cap}\n\n')
             return True, t_num, t_cap, t_slug
-
-    if ctx.current_target != "main":
+    if ctx.current_target != "main" and not (
+        blocks is not None and is_between_figure_image_and_caption(blocks, i)
+    ):
         return _emit_annex_table_caption(ctx)
     return False, "", "", f"layout_tbl_{i:03d}"
 
@@ -609,20 +645,11 @@ def _build_table_json_rows(
             continue
         cleaned_raw_grid.append(r)
     headers = [re.sub(r"<[^>]+>", "", h).strip() for h in cleaned_raw_grid[0]]
-    json_rows = [
-        {
-            "_row_id": r_idx,
-            **{
-                (
-                    headers[c_idx]
-                    if c_idx < len(headers) and headers[c_idx]
-                    else f"col_{c_idx + 1}"
-                ): re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", val)).strip()
-                for c_idx, val in enumerate(row)
-            },
-        }
-        for r_idx, row in enumerate(cleaned_raw_grid[1:], 1)
+    plain_rows = [
+        [re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", val)).strip() for val in row]
+        for row in cleaned_raw_grid[1:]
     ]
+    json_rows = build_table_rows_dicts(headers, plain_rows)
     return cleaned_raw_grid, headers, json_rows
 
 
@@ -634,6 +661,9 @@ def _export_captioned_table_artifacts(
     t_slug: str,
     raw_grid: list[list[str]],
     tbl_footnotes: list[str],
+    *,
+    unit_note: str | None = None,
+    keep_soft_br_rows: list[int] | None = None,
 ) -> None:
     """Export captioned table data to CSV and JSON files and record in ctx.tables_extracted."""
     csv_dir, json_dir = ctx.bundle_dir / "tables" / "csv", ctx.bundle_dir / "tables" / "json"
@@ -648,19 +678,28 @@ def _export_captioned_table_artifacts(
         has_images=any("<img" in c or "figures/" in c for row in raw_grid for c in row),
         has_footnotes=bool(tbl_footnotes),
     )
-    cleaned_raw_grid, headers, json_rows = _build_table_json_rows(raw_grid, tbl_footnotes)
+    from ccba_legal.converters._vision_tiny_preprocessor import markdown_cell_to_csv_cell
+
+    csv_safe_grid = [[markdown_cell_to_csv_cell(c) for c in row] for row in raw_grid]
+    cleaned_raw_grid, headers, json_rows = _build_table_json_rows(csv_safe_grid, tbl_footnotes)
     with open(csv_dir / f"{t_slug}.csv", "w", encoding="utf-8-sig", newline="") as f:
         csv.writer(f).writerows(cleaned_raw_grid)
 
-    table_json_dict: dict[str, Any] = {
-        "table_id": t_slug,
-        "table_number": t_num,
-        "table_title": t_cap,
-        "archetype": archetype,
-        "headers": headers,
-        "rows": json_rows,
-        "footnotes": _parse_structured_footnotes(tbl_footnotes) or tbl_footnotes,
-    }
+    ordered_fns = order_and_normalize_footnotes_v25(list(tbl_footnotes))
+    written_json = write_table_json_v25(
+        json_dir / f"{t_slug}.json",
+        table_id=t_slug,
+        table_number=t_num,
+        title=t_cap,
+        headers=headers,
+        rows=json_rows,
+        footnotes=ordered_fns,
+        title_source="caption",
+        archetype=archetype,
+        part_id=ctx.current_part or None,
+        unit=unit_note,
+        keep_soft_br_rows=keep_soft_br_rows or None,
+    )
     table_extracted_entry: dict[str, Any] = {
         "table_id": t_slug,
         "file_stem": t_slug,
@@ -668,18 +707,20 @@ def _export_captioned_table_artifacts(
         "title": t_cap,
         "title_source": "caption",
         "archetype": archetype,
-        "rows_count": len(cleaned_raw_grid),
+        "rows_count": written_json["rows_count"],
         "columns_count": len(headers),
         "headers": headers,
         "csv_path": f"tables/csv/{t_slug}.csv",
         "json_path": f"tables/json/{t_slug}.json",
-        "footnotes_count": len(tbl_footnotes),
-        "footnotes": list(tbl_footnotes),
+        "footnotes_count": len(written_json["footnotes"]),
+        "footnotes": written_json["footnotes"],
     }
+    if unit_note:
+        table_extracted_entry["unit"] = unit_note
+    if keep_soft_br_rows:
+        table_extracted_entry["keep_soft_br_rows"] = keep_soft_br_rows
     if ctx.current_part:
-        table_json_dict["part_id"] = table_extracted_entry["part_id"] = ctx.current_part
-    with open(json_dir / f"{t_slug}.json", "w", encoding="utf-8") as f:
-        json.dump(table_json_dict, f, ensure_ascii=False, indent=2)
+        table_extracted_entry["part_id"] = ctx.current_part
     ctx.tables_extracted.append(table_extracted_entry)
 
 
@@ -688,17 +729,48 @@ def handle_table_block(ctx: Any, tbl: Any, i: int, blocks: list[Any] | None = No
     if _handle_formula_frame_table(ctx, tbl):
         return
     is_captioned, t_num, t_cap, t_slug = _resolve_table_caption_and_slug(ctx, i, blocks)
-    md_tbl_str, tbl_footnotes, raw_grid = render_table_markdown(tbl, rid_to_katex=ctx.rid_to_katex)
+    unit_note = getattr(ctx, "last_table_unit", None)
+    ctx.last_table_unit = None
+    keep_soft_br: list[int] = []
+    md_tbl_str, tbl_footnotes, raw_grid = render_table_markdown(
+        tbl, rid_to_katex=ctx.rid_to_katex, is_captioned=is_captioned, out_keep_soft_br=keep_soft_br
+    )
     if not is_captioned and len(raw_grid[0] if raw_grid else []) <= 1:
+        if unit_note:
+            ctx.emit(f"*({unit_note})*\n\n")
         _emit_single_column_layout_table(ctx, tbl)
         return
+    if (
+        not is_captioned
+        and blocks is not None
+        and block_has_figure_image(("tbl", tbl))
+        and has_upcoming_figure_caption(blocks, i)
+    ):
+        ne = [c.strip() for row in raw_grid for c in row if c.strip()]
+        sub_re = r"^(?:\(?[a-zđĐ\u0430-\u044f]\)|[a-zđĐ\u0430-\u044f]\s*[\.\)\-–—])\s*\S"
+        if ne and len(raw_grid) <= 3 and all(re.match(sub_re, c, re.I) for c in ne):
+            if unit_note:
+                ctx.emit(f"*({unit_note})*\n\n")
+            return
+    if unit_note:
+        ctx.emit(f"*({unit_note})*\n\n")
     ctx.emit(md_tbl_str)
     if tbl_footnotes:
-        bq_blocks = [
-            "\n".join(f"> {line}" if line.strip() else ">" for line in fn.splitlines())
+        bq = [
+            "\n".join(f"> {ln}" if ln.strip() else ">" for ln in fn.splitlines())
             for fn in tbl_footnotes
         ]
-        ctx.emit("\n>\n".join(bq_blocks) + "\n\n")
+        ctx.emit("\n>\n".join(bq) + "\n\n")
     ctx.state_mgr.reset()
     if is_captioned and raw_grid:
-        _export_captioned_table_artifacts(ctx, tbl, t_num, t_cap, t_slug, raw_grid, tbl_footnotes)
+        _export_captioned_table_artifacts(
+            ctx,
+            tbl,
+            t_num,
+            t_cap,
+            t_slug,
+            raw_grid,
+            tbl_footnotes,
+            unit_note=unit_note,
+            keep_soft_br_rows=keep_soft_br,
+        )

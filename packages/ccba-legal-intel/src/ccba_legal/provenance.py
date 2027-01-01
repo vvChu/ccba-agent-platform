@@ -28,7 +28,7 @@ from ccba_legal.constants import (
     PDF_ORIGIN_GAZETTE_SCAN,
     VALID_PDF_ORIGINS,
 )
-from ccba_pdf_prep import extract_pdf_page_texts
+from ccba_pdf_prep import PDFDocumentReader, extract_pdf_page_texts
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -94,6 +94,26 @@ def has_pkcs7_digital_signature(pdf_path: Path) -> bool:
     return bool(_PKCS7_SIG_MARKER_RE.search(raw) and _PKCS7_SUBFILTER_RE.search(raw))
 
 
+_WORD_OR_LO_PRODUCER_RE = re.compile(
+    r"(?:Microsoft[^\n]*Word|LibreOffice|OpenOffice|\bWriter\b|WPS\s+Office|WPS\s+Writer)",
+    re.IGNORECASE,
+)
+_OCR_SCAN_PRODUCER_RE = re.compile(r"(?:ABBYY|FineReader|Tesseract)", re.IGNORECASE)
+
+
+def _is_office_rendered_pdf(pdf_path: Path) -> bool:
+    """Inspect PDF `/Creator` & `/Producer` metadata via `ccba_pdf_prep` for Word/LibreOffice export."""
+    try:
+        with PDFDocumentReader(pdf_path, suppress_errors=True) as reader:
+            meta = reader.metadata
+            stamp = f"{meta.get('creator') or ''} | {meta.get('producer') or ''}"
+    except Exception:
+        return False
+    if _OCR_SCAN_PRODUCER_RE.search(stamp):
+        return False
+    return bool(_WORD_OR_LO_PRODUCER_RE.search(stamp))
+
+
 def classify_pdf_origin(
     pdf_path: Path | None,
     raw_scan_path: Path | None = None,
@@ -113,6 +133,12 @@ def classify_pdf_origin(
             return str(declared_origin)
         return PDF_ORIGIN_GAZETTE_SCAN
 
+    # Cryptographic PKCS#7 signature and Dual-PDF raw_scan win unconditionally over short text layers
+    if has_pkcs7_digital_signature(pdf_path):
+        return PDF_ORIGIN_BORN_DIGITAL_SIGNED
+    if has_raw_scan:
+        return PDF_ORIGIN_DOCX_VECTOR_RENDERED
+
     if preloaded_pdf_text is None:
         _, pdf_full_text = extract_pdf_data(pdf_path)
     else:
@@ -122,10 +148,13 @@ def classify_pdf_origin(
     if len(clean_pdf) < 200:
         return PDF_ORIGIN_GAZETTE_SCAN
 
-    if has_raw_scan or declared_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED:
+    has_docx_sibling = (
+        any(pdf_path.parent.glob("*.doc*")) if pdf_path.parent.name == "sources" else True
+    )
+    if has_docx_sibling and _is_office_rendered_pdf(pdf_path):
         return PDF_ORIGIN_DOCX_VECTOR_RENDERED
-    if has_pkcs7_digital_signature(pdf_path):
-        return PDF_ORIGIN_BORN_DIGITAL_SIGNED
+    if declared_origin == PDF_ORIGIN_DOCX_VECTOR_RENDERED and has_docx_sibling:
+        return PDF_ORIGIN_DOCX_VECTOR_RENDERED
     return PDF_ORIGIN_BORN_DIGITAL_VECTOR
 
 
@@ -217,67 +246,16 @@ def locate_pdf_page_spans(
     pdf_origin: str | None = None,
     monotonic: bool = True,
 ) -> list[tuple[int | None, int | None]]:
-    """Map ordered heading/title queries to 1-indexed `(pdf_page_start, pdf_page_end)` spans.
+    """Map ordered heading/title queries to 1-indexed `(pdf_page_start, pdf_page_end)` spans."""
+    from ccba_legal._pdf_span_locator import locate_pdf_page_spans_v25
 
-    Returns `(None, None)` for every item when `pdf_origin == 'gazette_scan_pdf'` or the PDF
-    lacks an extractable vector text layer.
-    """
-    if not queries:
-        return []
-    if pdf_path is None or not pdf_path.is_file() or pdf_origin == PDF_ORIGIN_GAZETTE_SCAN:
-        return [(None, None)] * len(queries)
-
-    raw_pages = extract_pdf_page_texts(pdf_path, suppress_errors=True)
-    if not raw_pages:
-        return [(None, None)] * len(queries)
-
-    norm_pages = [normalize_text(pt) for pt in raw_pages]
-    if sum(len(np) for np in norm_pages) < 200:
-        return [(None, None)] * len(queries)
-
-    total_pages = len(norm_pages)
-    starts: list[int | None] = []
-    cursor_idx = 0
-
-    for q in queries:
-        nq = normalize_text(q)
-        if not nq:
-            starts.append(None)
-            continue
-        probes = [nq[:55], nq[:32], nq[:20]]
-        probes = [pr.strip() for pr in probes if len(pr.strip()) >= 5]
-        found_page: int | None = None
-        search_ranges = (
-            (range(cursor_idx, total_pages), range(0, cursor_idx))
-            if monotonic
-            else (range(0, total_pages),)
-        )
-        for probe in probes:
-            for r_span in search_ranges:
-                for p_idx in r_span:
-                    if probe in norm_pages[p_idx]:
-                        found_page = p_idx + 1
-                        if monotonic and p_idx >= cursor_idx:
-                            cursor_idx = p_idx
-                        break
-                if found_page is not None:
-                    break
-            if found_page is not None:
-                break
-        starts.append(found_page)
-
-    spans: list[tuple[int | None, int | None]] = []
-    for idx, p_start in enumerate(starts):
-        if p_start is None:
-            spans.append((None, None))
-            continue
-        p_end = total_pages
-        for nxt in starts[idx + 1 :]:
-            if nxt is not None:
-                p_end = max(p_start, nxt)
-                break
-        spans.append((p_start, min(total_pages, p_end)))
-    return spans
+    return locate_pdf_page_spans_v25(
+        pdf_path,
+        queries,
+        normalize_fn=normalize_text,
+        pdf_origin=pdf_origin,
+        monotonic=monotonic,
+    )
 
 
 def _parse_article_id(raw: str) -> int | str | None:

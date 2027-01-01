@@ -38,6 +38,10 @@ from ccba_legal.converters._docx_zones import (
     normalize_legacy_doc_to_docx,
     partition_docx_zones,
 )
+from ccba_legal.converters._openxml_sym_decoder import (
+    decode_openxml_sym_nodes,
+    is_signature_block_table_v25,
+)
 
 # OpenXML Namespaces
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -294,6 +298,7 @@ class DocxCanonicalSanitizer:
         root = etree.fromstring(xml_bytes, parser=parser)
 
         self._strip_tvpl_banners_and_fallbacks(root, rels_map=rels_map or {})
+        decode_openxml_sym_nodes(root)
         self._purge_markup_and_consolidate_runs(root)
         self.last_zone_summary = partition_docx_zones(root, tag_dom=True)
         self._unwrap_borderless_layout_tables(root)
@@ -602,6 +607,8 @@ class DocxCanonicalSanitizer:
                 return True
 
         num_density = _calculate_numeric_density(tbl)
+        if is_signature_block_table_v25(tbl_text, len(rows), max_cols, num_density):
+            return True
         if num_density >= 0.30 and not is_sig_tbl:
             return False
 
