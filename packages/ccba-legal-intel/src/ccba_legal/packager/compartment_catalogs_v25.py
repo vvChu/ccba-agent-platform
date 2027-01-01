@@ -42,7 +42,7 @@ _IMG_FILENAME_REF_RE = re.compile(
 )
 _FALSE_NUMERIC_LINK_RE = re.compile(r"(\[[^\]]+\])\(([0-9]{1,2})\)")
 _FIG_NOTE_START_RE = re.compile(
-    r"^(?:[\*_]*)(?:chú\s+dẫn|chú\s+thích|ghi\s+chú|trong\s+đó)\b",
+    r"^(?:>\s*)?(?:[\*_]*)(?:chú\s+dẫn|chú\s+thích|ghi\s+chú|trong\s+đó)\b",
     re.IGNORECASE,
 )
 
@@ -74,7 +74,7 @@ def _harvest_figure_notes_from_md(bundle_dir: Path) -> dict[str, list[str]]:
                         is_legend_item = bool(
                             nxt.endswith(":")
                             or re.match(
-                                r"^(?:[-+•*]|\d+[\.\):]|[a-z]\)|Các\s+|trong\s+đó|[A-Z][0-9a-zA-Z,\-–]{0,6}\s+)",
+                                r"^(?:[-+•*]|\d+\s*[\.\):\-–]|[a-z]\s*[\)\-–]|Các\s+|trong\s+đó|[A-Z][0-9a-zA-Z,\-–]{0,6}\s+)",
                                 nxt,
                             )
                         )

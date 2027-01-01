@@ -160,7 +160,8 @@ def dedupe_footnote_entries_v25(footnotes: list[str]) -> list[str]:
         k = re.sub(r"</?sup>", "", k, flags=re.IGNORECASE)
         k = re.sub(r"\$\^\{?\(?([a-zđ0-9]+)\)?\}?\$|\^\(([a-zđ0-9]+)\)", r"(\1\2)", k, flags=re.I)
         k = k.replace("²", "2").replace("³", "3").replace("^{2}", "2").replace("^2", "2")
-        k = re.sub(r"[\s`*_\\${}“”\"']+", " ", k).strip().lower()
+        k = re.sub(r"[`*_\\${}“”\"']+", "", k)
+        k = re.sub(r"\s+", " ", k).strip().lower()
         return k or s.strip().lower()
 
     for raw in footnotes:
@@ -382,9 +383,61 @@ def merge_duplicate_continuation_tables_v25(bundle_dir: Path) -> int:
     return merges
 
 
+def detach_trailing_footnote_rows_v25(
+    data_rows: list[list[str]], footnotes: list[str]
+) -> tuple[list[list[str]], list[str]]:
+    """Detach trailing numbered footnote rows (`1) ...` / `^(1) ...`) stuck inside a 2D table body."""
+    fn_row_re = re.compile(
+        r"^(?:\$\^\{?\(?\d+\)?\}?\$|<sup>\(?\d+\)?</sup>|\(?\d+\)|\*+)\s+\S",
+        re.IGNORECASE,
+    )
+    rows = list(data_rows)
+    fns = list(footnotes)
+    detached: list[str] = []
+    while len(rows) >= 2:
+        last = rows[-1]
+        c0 = (last[0] if last else "").strip()
+        others_empty = all(not str(c).strip() for c in last[1:])
+        if others_empty and len(c0) >= 24 and fn_row_re.match(c0):
+            detached.append(c0)
+            rows.pop()
+        else:
+            break
+    if detached:
+        detached.reverse()
+        fns = dedupe_footnote_entries_v25(fns + detached)
+    return rows, fns
+
+
+def clean_math_html_br_in_rows_v25(data_rows: list[list[str]]) -> list[list[str]]:
+    """Clean stray `<br>` tags trapped strictly inside balanced `$...$` KaTeX math spans."""
+
+    def _fix_cell(val: str) -> str:
+        if "<br" not in val or "$" not in val or "$$" in val or r"\$" in val:
+            return val
+        parts = val.split("$")
+        if len(parts) < 3 or len(parts) % 2 == 0:
+            return val
+        changed = False
+        for i in range(1, len(parts), 2):
+            if "<br" in parts[i]:
+                sub = [s.strip() for s in re.split(r"(?:\\\\)?<br\s*/?>", parts[i]) if s.strip()]
+                if len(sub) >= 2:
+                    parts[i] = "$<br>$".join(sub)
+                    changed = True
+                elif len(sub) == 1:
+                    parts[i] = sub[0]
+                    changed = True
+        return "$".join(parts) if changed else val
+
+    return [[_fix_cell(c) for c in r] for r in data_rows]
+
+
 __all__ = [
     "build_synthetic_headers_v25",
+    "clean_math_html_br_in_rows_v25",
     "dedupe_footnote_entries_v25",
+    "detach_trailing_footnote_rows_v25",
     "fold_near_duplicate_headers_and_subheaders_v25",
     "is_headerless_data_grid",
     "merge_duplicate_continuation_tables_v25",

@@ -18,7 +18,7 @@ from PIL import Image
 
 from ccba_legal.converters._openxml_sym_decoder import (
     decode_sym_char,
-    decode_symbol_font_text,
+    decode_symbol_run_with_overbar,
 )
 from ccba_legal.converters._table_grid_topology_v25 import (
     clamp_overspanned_table_width_v25,
@@ -270,6 +270,7 @@ def _render_xml_cell_with_overrides(
     )
     for p_el in tc.findall(f"./{{{_W_NS}}}p"):
         chunks: list[str] = []
+        pending_bar = False
         for child in p_el:
             ctag = child.tag.split("}")[-1]
             if ctag == "r":
@@ -291,9 +292,9 @@ def _render_xml_cell_with_overrides(
                         if sym_ch:
                             run_t.append(sym_ch)
                     elif tag == "t" and node.text:
-                        txt_part = node.text.replace("\xa0", " ")
-                        if is_sym_font:
-                            txt_part = decode_symbol_font_text(txt_part)
+                        txt_part, pending_bar = decode_symbol_run_with_overbar(
+                            node.text, is_sym_font, pending_bar
+                        )
                         run_t.append(txt_part)
                     elif tag in ("blip", "imagedata"):
                         if run_t:
@@ -739,8 +740,7 @@ def rehydrate_table_cell_media_and_grids(
                     jdata["rows_count"] = len(jdata["rows"])
                     jdata["columns_count"] = len(csv_hdrs)
                     jp.write_text(
-                        json.dumps(jdata, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8",
+                        json.dumps(jdata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                     )
                 except Exception:
                     pass

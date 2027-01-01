@@ -334,9 +334,32 @@ def extract_paragraph_text_with_sym(para_obj: object) -> str:
     return " ".join("".join(parts).split()).strip()
 
 
+def decode_symbol_run_with_overbar(
+    raw_t: str, is_sym_font: bool, pending_overbar: bool
+) -> tuple[str, bool]:
+    """Decode `<w:t>` run tracking Adobe Symbol `0x60` overline state across adjacent `<w:r>` siblings."""
+    txt_part = raw_t.replace("\xa0", " ")
+    ends_bar = (
+        is_sym_font
+        and bool(txt_part)
+        and (ord(txt_part[-1]) & 0xFF) == 0x60
+        and (ord(txt_part[-1]) <= 0xFF or 0xF020 <= ord(txt_part[-1]) <= 0xF0FF)
+    )
+    if is_sym_font:
+        txt_part = decode_symbol_font_text(txt_part)
+    if pending_overbar and txt_part and txt_part[0].isalpha():
+        txt_part = f"{txt_part[0]}\u0304{txt_part[1:]}"
+        pending_overbar = False
+    if ends_bar:
+        pending_overbar = True
+    return txt_part, pending_overbar
+
+
 __all__ = [
     "decode_openxml_sym_nodes",
     "decode_sym_char",
+    "decode_symbol_font_text",
+    "decode_symbol_run_with_overbar",
     "extract_paragraph_text_with_sym",
     "is_signature_block_table_v25",
 ]

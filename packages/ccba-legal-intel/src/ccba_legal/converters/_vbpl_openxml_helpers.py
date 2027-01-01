@@ -191,6 +191,7 @@ def _render_paragraph_md(
     """Render an OpenXML `<w:p>` to clean Markdown preserving inline math, images, and emphasis."""
     lines_buf: list[list[tuple[str, bool, bool]]] = [[]]
     extra_blocks: list[str] = []
+    para_has_text = bool(_elem_plain_text(p_el))
 
     for child in p_el:
         if child.tag in (QN_M_OMATH, QN_M_OMATHPARA):
@@ -210,7 +211,11 @@ def _render_paragraph_md(
         )
         for chunk in obj_chunks:
             if chunk.startswith("\n\n!["):
-                extra_blocks.append(chunk.strip())
+                if para_has_text:
+                    # Keep inline formula/symbol images in exact document run order (TT36 Phụ lục I)
+                    lines_buf[-1].append((f" {chunk.strip()} ", False, False))
+                else:
+                    extra_blocks.append(chunk.strip())
             else:
                 lines_buf[-1].append((chunk, False, False))
 
