@@ -27,8 +27,8 @@ _MATH_NOISE_RE = re.compile(r"[$_{}^\\]")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _MD_IMG_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]+\)")
 _YAML_FM_RE = re.compile(r"\A---\r?\n[\s\S]*?\r?\n---\r?\n?")
-_WORD_TOKEN_RE = re.compile(r"[0-9a-zA-ZÀ-ỹĐđ]+")
-_ASCII_TOKEN_RE = re.compile(r"[0-9a-z]+")
+_WORD_UNIT_RE = re.compile(r"[0-9a-zA-ZÀ-ỹĐđ]+")
+_ASCII_UNIT_RE = re.compile(r"[0-9a-z]+")
 _SYNTH_TABLE_TITLE_RE = re.compile(r"^Bảng\s+0*\d+\s*\(", re.IGNORECASE)
 _FORM_LINE_RE = re.compile(
     r"(?:^|\n)\s*(?:\d+[\.\)]\s*)?(?:mẫu\s+số|mẫu)\s+0*([0-9]+[a-zđ]?)\b",
@@ -67,13 +67,13 @@ def fold_ascii_tokens(text: str) -> list[str]:
     replaced = text.replace("đ", "d").replace("Đ", "d").lower()
     decomposed = unicodedata.normalize("NFD", replaced)
     stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-    return _ASCII_TOKEN_RE.findall(stripped)
+    return _ASCII_UNIT_RE.findall(stripped)
 
 
 def norm_vi_tokens(text: str) -> list[str]:
     """Extract NFC lowercase Vietnamese/Latin alphanumeric tokens."""
     nfc = unicodedata.normalize("NFC", text).lower()
-    return _WORD_TOKEN_RE.findall(nfc)
+    return _WORD_UNIT_RE.findall(nfc)
 
 
 def clean_okf_snippet(raw_md: str) -> str:
@@ -421,6 +421,9 @@ def _compute_content_verified_end_page(
         p_idx = pno - 1
         raw_pg = index.raw_pages[p_idx]
         if next_start is not None and pno == next_start:
+            m_anx_top = _REAR_SECTION_HEAD_RE.search(raw_pg)
+            if m_anx_top and len(raw_pg[: m_anx_top.start()].strip()) < 90:
+                break
             if next_line_re is not None:
                 m_nb = next_line_re.search(raw_pg)
                 # If next heading starts right at top of page (only optional running Gazette header above),
@@ -436,6 +439,11 @@ def _compute_content_verified_end_page(
                 best_end = pno
             break
 
+        m_anx_break = re.search(
+            r"^\s*PHỤ\s+LỤC\s+[IVXLCDM0-9A-ZĐ]+\b", raw_pg, re.IGNORECASE | re.MULTILINE
+        )
+        if m_anx_break and len(raw_pg[: m_anx_break.start()].strip()) < 90:
+            break
         if not has_own_rear_kw and next_start is None:
             m_rear = _REAR_SECTION_HEAD_RE.search(raw_pg)
             if m_rear and len(raw_pg[: m_rear.start()].strip()) < 90:
@@ -557,6 +565,43 @@ def locate_clause_spans_v25(
             out_spans[c_idx] = (ps, pe)
             if isinstance(ps, int) and ps >= 1:
                 annex_min_floor_idx = max(annex_min_floor_idx, ps - 1)
+
+    # Clamp annex clause `pdf_page_end` so the last clause of an annex never bleeds into subsequent annexes
+    annex_groups: list[tuple[int, str, list[int]]] = []
+    for c_idx, cl in enumerate(clauses):
+        s_rel = str(cl.get("source_file") or "")
+        ps_val = out_spans[c_idx][0]
+        if s_rel.startswith("annexes/") and isinstance(ps_val, int):
+            if annex_groups and annex_groups[-1][1] == s_rel:
+                annex_groups[-1][2].append(c_idx)
+            else:
+                existing = next((g for g in annex_groups if g[1] == s_rel), None)
+                if existing is not None:
+                    existing[2].append(c_idx)
+                else:
+                    annex_groups.append((ps_val, s_rel, [c_idx]))
+    if len(annex_groups) >= 2:
+        annex_groups.sort(key=lambda g: (min(out_spans[i][0] or 10**9 for i in g[2]), g[1]))
+        for g_i in range(len(annex_groups) - 1):
+            nxt_idxs = annex_groups[g_i + 1][2]
+            nxt_starts = [p for i in nxt_idxs if isinstance((p := out_spans[i][0]), int)]
+            if not nxt_starts:
+                continue
+            nxt_ps = min(nxt_starts)
+            nxt_top = "\n".join(
+                ln.strip() for ln in index.raw_pages[nxt_ps - 1].splitlines() if ln.strip()
+            )[:180]
+            cap_pe = (
+                nxt_ps - 1
+                if re.search(r"\bPHỤ\s+LỤC\s+[IVXLCDM0-9A-ZĐ]+\b", nxt_top, re.IGNORECASE)
+                else nxt_ps
+            )
+            for c_idx in annex_groups[g_i][2]:
+                cps, cpe = out_spans[c_idx]
+                if isinstance(cps, int) and isinstance(cpe, int):
+                    bound_pe = max(cps, cap_pe)
+                    if cpe > bound_pe:
+                        out_spans[c_idx] = (cps, bound_pe)
 
     return out_spans
 

@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
+from ._openxml_sym_decoder import is_signature_block_table_v25
 from ._standard_visual_rehydrator import rehydrate_standard_visual_fidelity
 from ._table_cell_media_router import (
     extract_docx_table_cell_diagrams,
     rehydrate_table_cell_media_and_grids,
+)
+from ._table_headerless_guard_v25 import (
+    build_synthetic_headers_v25,
+    clean_math_html_br_in_rows_v25,
+    clean_table_footnotes_v25,
+    dedupe_footnote_entries_v25,
+    detach_trailing_footnote_rows_v25,
+    distribute_vbhn_bracketed_endnotes_v25,
+    fold_near_duplicate_headers_and_subheaders_v25,
+    is_headerless_data_grid,
+    merge_duplicate_continuation_tables_v25,
+    prune_trailing_orphan_columns_v25,
+    repair_span_and_group_rows_v25,
 )
 from ._table_schema_v25 import (
     build_table_rows_dicts,
@@ -53,7 +67,19 @@ __all__ = [
     "FullDocStructuralScanner",
     "detect_document_pipeline",
     "classify_and_extract_tables",
+    "build_synthetic_headers_v25",
     "build_table_rows_dicts",
+    "clean_math_html_br_in_rows_v25",
+    "clean_table_footnotes_v25",
+    "dedupe_footnote_entries_v25",
+    "detach_trailing_footnote_rows_v25",
+    "distribute_vbhn_bracketed_endnotes_v25",
+    "fold_near_duplicate_headers_and_subheaders_v25",
+    "is_headerless_data_grid",
+    "is_signature_block_table_v25",
+    "merge_duplicate_continuation_tables_v25",
+    "prune_trailing_orphan_columns_v25",
+    "repair_span_and_group_rows_v25",
     "normalize_staged_tables_json_v25",
     "write_table_json_v25",
     "write_tables_catalog_v25",

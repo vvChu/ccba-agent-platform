@@ -42,7 +42,7 @@ _IMG_FILENAME_REF_RE = re.compile(
 )
 _FALSE_NUMERIC_LINK_RE = re.compile(r"(\[[^\]]+\])\(([0-9]{1,2})\)")
 _FIG_NOTE_START_RE = re.compile(
-    r"^(?:>\s*)?(?:[\*_]*)(?:chú\s+dẫn|chú\s+thích|ghi\s+chú|trong\s+đó)\b",
+    r"^(?:[\*_]*)(?:chú\s+dẫn|chú\s+thích|ghi\s+chú|trong\s+đó)\b",
     re.IGNORECASE,
 )
 
@@ -62,7 +62,7 @@ def _harvest_figure_notes_from_md(bundle_dir: Path) -> dict[str, list[str]]:
                 continue
             collected: list[str] = []
             in_note = False
-            for j in range(idx + 1, min(n_lines, idx + 56)):
+            for j in range(idx + 1, min(n_lines, idx + 92)):
                 cur = lines[j].strip()
                 if not cur:
                     if in_note and len(collected) >= 1:
@@ -74,7 +74,7 @@ def _harvest_figure_notes_from_md(bundle_dir: Path) -> dict[str, list[str]]:
                         is_legend_item = bool(
                             nxt.endswith(":")
                             or re.match(
-                                r"^(?:[-+•*]|\d+\s*[\.\):\-–]|[a-z]\s*[\)\-–]|Các\s+|trong\s+đó|[A-Z][0-9a-zA-Z,\-–]{0,6}\s+)",
+                                r"^(?:[-+•*]|\d+\s*[\.\):\-–]|\d+\s+[A-ZÀ-ỸĐ]|[a-z]\s*[\)\-–]|Các\s+|trong\s+đó|[A-Z][0-9a-zA-Z,\-–]{0,6}\s+)",
                                 nxt,
                             )
                         )
@@ -224,6 +224,11 @@ def sync_bundle_figures_catalog_v25(
         dict(f) for f in (raw_list if isinstance(raw_list, list) else []) if isinstance(f, dict)
     ]
 
+    resolved_idx = _resolve_bundle_pdf_index(bundle_dir, pdf_index=pdf_index)
+    all_pdf_v3: set[str] | None = None
+    if resolved_idx is not None and resolved_idx.has_usable_text:
+        all_pdf_v3 = set().union(*resolved_idx.norm_3grams) if resolved_idx.norm_3grams else set()
+
     fig_notes_by_img = _harvest_figure_notes_from_md(bundle_dir)
     registered_images: set[str] = set()
     registered_slugs: set[str] = set()
@@ -243,6 +248,13 @@ def sync_bundle_figures_catalog_v25(
             json_cards = list(cards_dir.glob(f"fig_{slug}_*.json")) if cards_dir.is_dir() else []
             img_name = Path(img_rel).name if img_rel else f"hinh_{slug}.png"
             notes = fig_notes_by_img.get(img_name, [])
+            if notes and slug != "d_1" and "Dạng A (Hình D.1)" in " ".join(notes):
+                notes = []
+            if notes and all_pdf_v3:
+                n_toks = norm_vi_tokens(" ".join(notes))
+                n_v3 = [" ".join(n_toks[k : k + 3]) for k in range(max(0, len(n_toks) - 2))]
+                if len(n_v3) >= 6 and sum(1 for g in n_v3 if g in all_pdf_v3) == 0:
+                    notes = []
             if not card_p.is_file() and not json_cards:
                 cards_dir.mkdir(parents=True, exist_ok=True)
                 card_md = (
@@ -252,29 +264,75 @@ def sync_bundle_figures_catalog_v25(
                     f"![Hình {tag}](../images/{img_name})\n"
                 )
                 if notes:
-                    card_md += "\n## Chú dẫn & Chú thích\n\n" + "\n".join(notes) + "\n"
+                    card_md += "\n## Chú dẫn & Chú thích\n\n" + "\n\n".join(notes) + "\n"
                 card_p.write_text(card_md, encoding="utf-8")
-            elif card_p.is_file() and notes:
+            elif card_p.is_file():
                 old_card = card_p.read_text(encoding="utf-8")
-                m_sec = re.search(r"\n## Chú dẫn & Chú thích\n[\s\S]*$", old_card)
-                if m_sec is not None:
-                    old_body_lns = [x.strip() for x in m_sec.group(0).splitlines()[2:] if x.strip()]
-                    if len(notes) > len(old_body_lns):
-                        card_p.write_text(
+                cleaned_card = re.sub(
+                    r"\n*> \[!NOTE\]\n> \*\*Đặc tả Hình học[^\n]*(?:\n>[^\n]*)*\n*",
+                    "\n",
+                    old_card,
+                )
+                cleaned_card = re.sub(
+                    r"\n> \*\*CHÚ THÍCH:\*\*[^\n]*\n*",
+                    "\n",
+                    cleaned_card,
+                )
+                if not notes and (
+                    "Dạng A (Hình D.1)" in cleaned_card
+                    or (
+                        all_pdf_v3
+                        and "## Chú dẫn & Chú thích" in cleaned_card
+                        and sum(
+                            1
+                            for g in (
+                                lambda t: [
+                                    " ".join(t[k : k + 3]) for k in range(max(0, len(t) - 2))
+                                ]
+                            )(norm_vi_tokens(cleaned_card.split("## Chú dẫn & Chú thích", 1)[1]))
+                            if g in all_pdf_v3
+                        )
+                        == 0
+                    )
+                ):
+                    cleaned_card = re.sub(
+                        r"\n*## Chú dẫn & Chú thích\n[\s\S]*$",
+                        "\n",
+                        cleaned_card,
+                    )
+                elif "## Chú dẫn & Chú thích\n" in cleaned_card:
+                    head_part, sec_part = cleaned_card.split("## Chú dẫn & Chú thích\n", 1)
+                    sec_lns = [x.strip() for x in sec_part.splitlines() if x.strip()]
+                    if sec_lns:
+                        cleaned_card = (
+                            head_part.rstrip()
+                            + "\n\n## Chú dẫn & Chú thích\n\n"
+                            + "\n\n".join(sec_lns)
+                            + "\n"
+                        )
+                if cleaned_card != old_card:
+                    old_card = cleaned_card.rstrip() + "\n"
+                    card_p.write_text(old_card, encoding="utf-8")
+                if notes:
+                    notes_md = "\n\n".join(notes)
+                    m_sec = re.search(r"\n## Chú dẫn & Chú thích\n[\s\S]*$", old_card)
+                    if m_sec is not None:
+                        old_body_lns = [
+                            x.strip() for x in m_sec.group(0).splitlines()[2:] if x.strip()
+                        ]
+                        desired_card = (
                             old_card[: m_sec.start()].rstrip()
                             + "\n\n## Chú dẫn & Chú thích\n\n"
-                            + "\n".join(notes)
-                            + "\n",
+                            + notes_md
+                            + "\n"
+                        )
+                        if len(notes) >= len(old_body_lns) and desired_card != old_card:
+                            card_p.write_text(desired_card, encoding="utf-8")
+                    elif "## Chú dẫn" not in old_card and "CHÚ DẪN" not in old_card.upper():
+                        card_p.write_text(
+                            old_card.rstrip() + "\n\n## Chú dẫn & Chú thích\n\n" + notes_md + "\n",
                             encoding="utf-8",
                         )
-                elif "## Chú dẫn" not in old_card and "CHÚ DẪN" not in old_card.upper():
-                    card_p.write_text(
-                        old_card.rstrip()
-                        + "\n\n## Chú dẫn & Chú thích\n\n"
-                        + "\n".join(notes)
-                        + "\n",
-                        encoding="utf-8",
-                    )
 
     # Register any orphaned card files into catalog
     if cards_dir.is_dir():
@@ -350,7 +408,6 @@ def sync_bundle_figures_catalog_v25(
             registered_images.add(fname)
 
     # Populate 1:1 pdf_page_start / pdf_page_end across all figures & supporting media
-    resolved_idx = _resolve_bundle_pdf_index(bundle_dir, pdf_index=pdf_index)
     resolved_clauses = clauses
     if resolved_clauses is None and (bundle_dir / "clauses.json").is_file():
         try:
@@ -593,8 +650,21 @@ def write_annexes_catalog_v25(
             ),
             None,
         )
-        if nxt_s is not None and curr_e > nxt_s:
-            records[i]["pdf_page_end"] = max(curr_s, min(curr_e, nxt_s))
+        if nxt_s is not None and curr_e >= nxt_s:
+            nxt_code = str(records[i + 1].get("code") or "")
+            m_nc = re.search(r"([IVXLCDM0-9A-ZĐ]+)\s*$", nxt_code, re.IGNORECASE)
+            top_brk = bool(
+                resolved_idx is not None
+                and nxt_s > curr_s
+                and 1 <= nxt_s <= resolved_idx.total_pages
+                and m_nc
+                and re.search(
+                    rf"\b(?:phụ\s+lục|ph[uưt][a-z]?\s+l[uư][cç])\s+{re.escape(m_nc.group(1))}\b",
+                    resolved_idx.raw_pages[nxt_s - 1][:260],
+                    re.IGNORECASE,
+                )
+            )
+            records[i]["pdf_page_end"] = max(curr_s, (nxt_s - 1) if top_brk else min(curr_e, nxt_s))
 
     payload: dict[str, Any] = {
         "schema_version": ANNEXES_CATALOG_SCHEMA_VERSION,

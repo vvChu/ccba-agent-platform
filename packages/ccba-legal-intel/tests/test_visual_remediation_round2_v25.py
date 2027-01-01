@@ -314,3 +314,180 @@ def test_round3_overbar_run_math_br_detach_fn_and_mm2_dedupe() -> None:
         ]
     )
     assert len(dedup) == 1
+
+
+def test_round4_bid_datasheet_vbhn_endnotes_span_group_and_annex_clamp(tmp_path: Path) -> None:
+    """Verify Round 4 fixes: CDNĐT headerless guard, footnote split/prune, span/group repair, VBHN endnotes, annex clamp."""
+    import json
+
+    from ccba_legal import (
+        build_synthetic_headers_v25,
+        clean_table_footnotes_v25,
+        distribute_vbhn_bracketed_endnotes_v25,
+        is_headerless_data_grid,
+        repair_span_and_group_rows_v25,
+    )
+    from ccba_legal._pdf_span_locator import PdfPageIndex, locate_clause_spans_v25
+
+    bid_grid = [
+        ["CDNĐT 1.1", "Tên và địa chỉ của bên mời thầu: ___ [ghi tên bên mời thầu]"],
+        ["CDNĐT 1.2", "Tổng vốn đầu tư ___ [ghi tổng vốn đầu tư]"],
+    ]
+    assert is_headerless_data_grid(bid_grid) is True
+    assert build_synthetic_headers_v25(bid_grid) == ["Mục", "Nội dung"]
+
+    fns = clean_table_footnotes_v25(
+        [
+            "3. Phòng câu lạc bộ có sân khấu, nhà hát",
+            "1) Trụ sở cơ quan nhà nước. 2) Nhà công cộng và công trình tương tự.",
+            "Các ký hiệu trong Bảng G.1: L là nhịp tính toán.",
+            "*Ký hiệu:*",
+            r"\- $L$ là nhịp tính toán.",
+        ]
+    )
+    assert fns == [
+        "1) Trụ sở cơ quan nhà nước.",
+        "2) Nhà công cộng và công trình tương tự.",
+        "Các ký hiệu trong Bảng G.1: L là nhịp tính toán.",
+    ]
+
+    repaired_rows = repair_span_and_group_rows_v25(
+        [
+            ["Cấp đô thị", "", "100"],
+            ["Cấp đô thị", "1. Đường cao tốc đô thị", "80"],
+            ["Cấp đô thị", "", "60"],
+            ["2. Dầm cầu trục", "Công nghệ", "L/350"],
+            [r"\- tải trọng di chuyển trên ray:", "Công nghệ", "L/350"],
+            [r"&nbsp;&nbsp;\+ khổ hẹp", "Công nghệ", "L/400"],
+        ]
+    )
+    assert repaired_rows[0][1] == "1. Đường cao tốc đô thị"
+    assert repaired_rows[2][1] == "1. Đường cao tốc đô thị"
+    assert repaired_rows[4][1:] == ["", ""]
+
+    # VBHN bracketed endnotes (`[1]..[12]`)
+    (tmp_path / "annexes").mkdir()
+    (tmp_path / "tables" / "csv").mkdir(parents=True)
+    (tmp_path / "tables" / "json").mkdir(parents=True)
+    notes_tail = "\n\n".join(
+        f"[{k}] Khoản này được sửa đổi, bổ sung theo Thông tư số {k}/2024." for k in range(1, 13)
+    )
+    (tmp_path / "annexes" / "phu_luc_iv.md").write_text(
+        "# Phụ lục IV\n\n| 5.7[12] | Nhà văn hóa |\n\n" + notes_tail + "\n", encoding="utf-8"
+    )
+    (tmp_path / "tables" / "csv" / "bang_01.csv").write_text(
+        "STT,Hạng mục\n1.1[11],Phòng học\n", encoding="utf-8-sig"
+    )
+    (tmp_path / "tables" / "json" / "bang_01.json").write_text(
+        json.dumps({"headers": ["STT", "Hạng mục"], "rows": [], "footnotes": []}), encoding="utf-8"
+    )
+    (tmp_path / "tables" / "tables_catalog.json").write_text(
+        json.dumps({"tables": [{"file_stem": "bang_01", "footnotes": []}]}), encoding="utf-8"
+    )
+    assert distribute_vbhn_bracketed_endnotes_v25(tmp_path) >= 2
+    j1 = json.loads((tmp_path / "tables" / "json" / "bang_01.json").read_text(encoding="utf-8"))
+    assert "[11] Khoản này được sửa đổi, bổ sung theo Thông tư số 11/2024." in j1["footnotes"]
+    assert "<sup>[11]</sup>" in (tmp_path / "tables" / "csv" / "bang_01.csv").read_text(
+        encoding="utf-8-sig"
+    )
+    pl4_after = (tmp_path / "annexes" / "phu_luc_iv.md").read_text(encoding="utf-8")
+    assert "[12] Khoản này" in pl4_after and "[1] Khoản này" not in pl4_after
+
+    # Annex clause clamping
+    p_idx = PdfPageIndex.from_pdf(
+        None,
+        preloaded_pages=[
+            "PHỤ LỤC E Khoảng cách phòng cháy chống cháy\n"
+            "E.3.3 Tỷ lệ tổng diện tích lớn nhất của các lỗ mở không được bảo vệ chống cháy.",
+            "Bảng E.4b Tỷ lệ diện tích lỗ mở tường ngoài theo khoảng cách phòng cháy chống cháy.",
+            "PHỤ LỤC G Quy định khoảng cách đến đường ranh giới\n"
+            "G.1 Quy định chung đối với khoảng cách an toàn phòng cháy chữa cháy khu đất.",
+        ],
+    )
+    cl_spans = locate_clause_spans_v25(
+        p_idx,
+        [
+            {
+                "clause_id": "muc-e-3-3",
+                "title": "E.3.3 Tỷ lệ tổng diện tích lớn nhất của các lỗ mở không được bảo vệ chống cháy",
+                "source_file": "annexes/phu_luc_e.md",
+            },
+            {
+                "clause_id": "muc-g-1",
+                "title": "G.1 Quy định chung đối với khoảng cách an toàn phòng cháy chữa cháy khu đất",
+                "source_file": "annexes/phu_luc_g.md",
+            },
+        ],
+        [
+            "E.3.3 Tỷ lệ tổng diện tích lớn nhất của các lỗ mở không được bảo vệ chống cháy. "
+            "Bảng E.4b Tỷ lệ diện tích lỗ mở tường ngoài theo khoảng cách phòng cháy chống cháy. "
+            "khoảng cách an toàn phòng cháy chữa cháy khu đất.",
+            "G.1 Quy định chung đối với khoảng cách an toàn phòng cháy chữa cháy khu đất.",
+        ],
+    )
+    assert cl_spans[0] == (1, 2)
+    assert cl_spans[1] == (3, 3)
+
+
+def test_round4cd_category_reattach_ct_dedupe_empty_link_and_group_fill() -> None:
+    """Verify Round 4c/4d fixes: category reattach, CHÚ THÍCH N dedupe, empty `]()` link cleanup, group `:` fill."""
+    from ccba_legal import (
+        clean_math_html_br_in_rows_v25,
+        clean_table_footnotes_v25,
+        detach_trailing_footnote_rows_v25,
+        fold_near_duplicate_headers_and_subheaders_v25,
+        repair_span_and_group_rows_v25,
+    )
+
+    rows_cat, fns_cat = detach_trailing_footnote_rows_v25(
+        [
+            ["**2. Nhà hành chính 1)**", "", ""],
+            ["≤ 10 tầng", "1", "2,5"],
+            ["≤ 300 chỗ", "2", "2,5"],
+            ["> 300 chỗ", "2", "5,0"],
+            ["**4. Ký túc xá 2)**", "", ""],
+        ],
+        [
+            "3. Phòng câu lạc bộ có sân khấu, nhà hát",
+            "1) Trụ sở cơ quan nhà nước.",
+        ],
+    )
+    assert rows_cat[2][0] == "**3. Phòng câu lạc bộ có sân khấu, nhà hát**"
+    assert fns_cat == ["1) Trụ sở cơ quan nhà nước."]
+
+    ct_dedup = clean_table_footnotes_v25(
+        [
+            r"CHÚ THÍCH 1: Giá trị $\sum_{uf,1}$ lấy theo công thức.",
+            r"CHÚ THÍCH 1: Giá trị $\bar{\lambda}_{uf,1}$ lấy theo công thức.",
+        ]
+    )
+    assert ct_dedup == [r"CHÚ THÍCH 1: Giá trị $\bar{\lambda}_{uf,1}$ lấy theo công thức."]
+
+    cleaned_cells = clean_math_html_br_in_rows_v25(
+        [
+            ["CDNĐT 3.5", "[ghi tên đơn vị tư vấn] (1) (); [ghi địa chỉ](); [ghi mã](2)"],
+        ]
+    )
+    assert cleaned_cells[0][1] == "[ghi tên đơn vị tư vấn] (1); [ghi địa chỉ]; [ghi mã] (2)"
+
+    grp_filled = repair_span_and_group_rows_v25(
+        [
+            ["b) từ cabin ứng với chế độ:", "Công nghệ", "", ""],
+            ["nhóm A1 đến A6", "", "L/400", "Tải trọng 1"],
+            ["nhóm A7", "", "L/500", "Tải trọng 1"],
+            ["2. Dầm mái:", "", "", ""],
+        ]
+    )
+    assert grp_filled[0][1] == ""
+    assert grp_filled[1][1] == "Công nghệ" and grp_filled[2][1] == "Công nghệ"
+
+    h_fold, _ = fold_near_duplicate_headers_and_subheaders_v25(
+        [
+            "Số điểm",
+            "Biểu đồ M_x — Biểu đồ M_x [Sơ đồ: figures/images/a.png]",
+            "Giá trị λ<sub>ef</sub>",
+        ],
+        [["1", "[Sơ đồ: figures/images/b.png]", "2"]],
+    )
+    assert h_fold[1] == "Biểu đồ M_x [Sơ đồ: figures/images/a.png]"
+    assert h_fold[2] == r"Giá trị $\lambda_{ef}$"

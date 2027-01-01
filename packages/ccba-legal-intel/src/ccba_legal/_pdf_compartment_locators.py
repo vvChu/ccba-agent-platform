@@ -25,7 +25,7 @@ from ccba_legal._pdf_span_locator import (
 
 _SYNTH_TABLE_TITLE_RE = re.compile(r"^Bảng\s+0*\d+\s*\(", re.IGNORECASE)
 _MAJOR_BOUNDARY_LINE_RE = re.compile(
-    r"^(?:QCVN\s+\d+|TCVN\s+\d+|PHẦN\s+[IVXLCDM0-9]+|PHỤ\s+LỤC\s+[IVXLCDM0-9A-ZĐ]+)\b",
+    r"^(?:QCVN\s+\d+|TCVN\s+\d+|PHẦN\s+[IVXLCDM0-9]+|CHƯƠNG\s+[IVXLCDM0-9]+|PHỤ\s+LỤC\s+[IVXLCDM0-9A-ZĐ]+)\b",
     re.IGNORECASE,
 )
 _MIXED_ARTICLE_RE = re.compile(r"(?:^|\n)\s*Điều\s+\d+[a-zđ]?\.", re.IGNORECASE)
@@ -65,7 +65,9 @@ def _table_natural_sort_key(
 
 
 def _build_annex_and_part_windows(
-    bundle_dir: Path, clauses: list[dict[str, Any]]
+    bundle_dir: Path,
+    clauses: list[dict[str, Any]],
+    index: PdfPageIndex | None = None,
 ) -> tuple[dict[str, tuple[int, int]], dict[str, tuple[int, int]]]:
     """Derive annex and part `(min_page, max_page)` windows from fresh `clauses` (+ disk fallback)."""
     annex_win: dict[str, tuple[int, int]] = {}
@@ -107,14 +109,24 @@ def _build_annex_and_part_windows(
                         annex_win[m_a.group(1)] = (ps, pe)
             except Exception:
                 pass
-    # Clamp sequential annex windows (`annex[i].pe <= annex[i+1].ps`) matching `write_annexes_catalog_v25`
+    # Clamp sequential annex windows (`annex[i].pe <= annex[i+1].ps`, or `nxt_ps - 1` on top-of-page break)
     if len(annex_win) >= 2:
         ordered_anx = sorted(annex_win.items(), key=lambda kv: (kv[1][0], kv[0]))
         for i in range(len(ordered_anx) - 1):
             k_cur, (ps_cur, pe_cur) = ordered_anx[i]
-            nxt_ps = ordered_anx[i + 1][1][0]
-            if nxt_ps >= ps_cur and pe_cur > nxt_ps:
-                annex_win[k_cur] = (ps_cur, nxt_ps)
+            nxt_k, (nxt_ps, _nxt_pe) = ordered_anx[i + 1]
+            if nxt_ps >= ps_cur and pe_cur >= nxt_ps:
+                top_break = bool(
+                    index is not None
+                    and nxt_ps > ps_cur
+                    and 1 <= nxt_ps <= index.total_pages
+                    and re.search(
+                        rf"\b(?:phụ\s+lục|ph[uưt][a-z]?\s+l[uư][cç])\s+{re.escape(nxt_k)}\b",
+                        index.raw_pages[nxt_ps - 1][:260],
+                        re.IGNORECASE,
+                    )
+                )
+                annex_win[k_cur] = (ps_cur, (nxt_ps - 1) if top_break else min(pe_cur, nxt_ps))
     return annex_win, part_win
 
 
@@ -137,7 +149,7 @@ def locate_table_spans_v25(
         if cid and isinstance(ps, int) and isinstance(pe, int):
             clause_pages[cid] = (ps, pe)
 
-    annex_win, part_win = _build_annex_and_part_windows(bundle_dir, clauses)
+    annex_win, part_win = _build_annex_and_part_windows(bundle_dir, clauses, index)
     total = index.total_pages
     any_tbl_head_re = re.compile(r"(?:^|\n)\s*bảng\s+(?:số\s+)?[0-9a-zđ]", re.IGNORECASE)
     out: list[tuple[int | None, int | None]] = [(None, None)] * len(tbl_items)
@@ -199,6 +211,20 @@ def locate_table_spans_v25(
                         if m_rc and m_rc.group(1) in annex_win:
                             own_win = annex_win[m_rc.group(1)]
                             break
+                    if own_win is None:
+                        m_art = re.search(r"\(\s*Điều\s+(\d+[a-zđ]?)\.", title, re.IGNORECASE)
+                        if m_art:
+                            art_id = f"dieu-{m_art.group(1).lower()}"
+                            art_spans = [
+                                sp
+                                for cid_k, sp in clause_pages.items()
+                                if cid_k == art_id or cid_k.startswith(f"{art_id}-")
+                            ]
+                            if art_spans:
+                                own_win = (
+                                    min(s[0] for s in art_spans),
+                                    max(s[1] for s in art_spans),
+                                )
 
         # Enforce strictly advancing floor across duplicate-caption siblings (`bang_01_2/3/4`)
         # and identical section-context titles (`bang_08`/`bang_14` CHƯƠNG I across Phụ lục II/III)
@@ -271,9 +297,23 @@ def locate_table_spans_v25(
         tail_txt = clean_okf_snippet(" ".join(" ".join(r) for r in rows[-4:]) + " " + fn_txt)
         tail_eq_tags = set(re.findall(r"\([A-ZĐ0-9]+\.[0-9]+\)", tail_txt))
         tail_v3 = set(_make_ngrams(norm_vi_tokens(tail_txt), 3, limit=80))
-        sec_head_re = re.compile(r"^(?:\d+\.\d+(?:\.\d+)+|[A-Z]\.\d+(?:\.\d+)+)\s+\S")
+        row_codes_set = {r[0].strip().rstrip(".") for r in rows if r and r[0].strip()}
+        sec_head_re = re.compile(
+            r"^(?:[A-ZĐ]\.\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)+)(?!\.)\s{1,4}[A-ZÀ-ỸĐ]"
+        )
+
+        def _is_external_sec_head(
+            ln: str,
+            _re: re.Pattern[str] = sec_head_re,
+            _codes: set[str] = row_codes_set,
+        ) -> bool:
+            if not _re.match(ln):
+                return False
+            lead = ln.split()[0].rstrip(".")
+            return lead not in _codes
+
         min_cont_hits = max(2, min(5, len(bv3) // 16))
-        max_tbl_pages = max(1, len(rows) // 6 + 2)
+        max_tbl_pages = max(1, len(rows) // 6 + 2, len(all_cells) // 1600 + 3)
         pe_cap = min(total, own_win[1]) if own_win is not None else total
         pe = found_ps
         for pno in range(found_ps + 1, min(pe_cap, found_ps + max_tbl_pages) + 1):
@@ -282,17 +322,37 @@ def locate_table_spans_v25(
             pg_lines = [ln.strip() for ln in raw_pg.splitlines() if ln.strip()]
             has_cont = bool(
                 cap_asc_pat
-                and cap_asc_pat.search(index.ascii_pages[p_i])
-                and ("tiep" in index.ascii_pages[p_i] or "ket thuc" in index.ascii_pages[p_i])
+                and re.search(
+                    cap_asc_pat.pattern + r"[^\n]{0,40}\b(?:tiep\s+theo|ket\s+thuc)\b",
+                    index.ascii_pages[p_i],
+                )
             )
+            # Check if previous page already transitioned to a post-table external clause AFTER the table
+            prev_raw = index.raw_pages[p_i - 1]
+            if not has_cont:
+                if (pno - 1) == found_ps:
+                    m_fc = cap_line_pat.search(prev_raw) if cap_line_pat else None
+                    after_tbl_lns = (
+                        [ln.strip() for ln in prev_raw[m_fc.end() :].splitlines() if ln.strip()]
+                        if m_fc
+                        else []
+                    )
+                else:
+                    after_tbl_lns = [ln.strip() for ln in prev_raw.splitlines() if ln.strip()]
+                if after_tbl_lns and any(_is_external_sec_head(ln) for ln in after_tbl_lns):
+                    break
             top_pg_v3 = set(_make_ngrams(norm_vi_tokens(raw_pg[:420]), 3, limit=120))
             tail_hit = bool(
                 tail_eq_tags and sum(1 for t in tail_eq_tags if t in raw_pg[:700]) >= 2
             ) or (bool(tail_v3) and sum(1 for g in tail_v3 if g in top_pg_v3) >= 2)
             if not has_cont:
-                if pg_lines and any(_MAJOR_BOUNDARY_LINE_RE.match(ln) for ln in pg_lines[:3]):
+                if pg_lines and any(_MAJOR_BOUNDARY_LINE_RE.match(ln) for ln in pg_lines[:6]):
                     break
-                if pg_lines and not tail_hit and any(sec_head_re.match(ln) for ln in pg_lines[:6]):
+                if (
+                    pg_lines
+                    and not tail_hit
+                    and any(_is_external_sec_head(ln) for ln in pg_lines[:2])
+                ):
                     break
                 m_other_tbl = any_tbl_head_re.search(raw_pg)
                 if m_other_tbl and not tail_hit:
@@ -334,11 +394,14 @@ def locate_table_spans_v25(
                 pe = pno
             else:
                 break
-        if m_dup or re.match(r"^bang_0*\d+$", tid.lower()):
+        if m_dup:
             dup_group_floor[dup_key] = max(dup_group_floor.get(dup_key, 1), pe + 1)
+        elif re.match(r"^bang_0*\d+$", tid.lower()):
+            dup_group_floor[dup_key] = max(dup_group_floor.get(dup_key, 1), found_ps)
         if len(tail_key) >= 14:
             dup_group_floor[f"tail::{tail_key}"] = max(
-                dup_group_floor.get(f"tail::{tail_key}", 1), pe + 1
+                dup_group_floor.get(f"tail::{tail_key}", 1),
+                (pe + 1) if (pe - found_ps >= 2 or not is_synth) else found_ps,
             )
         out[orig_idx] = (found_ps, pe)
     return out
@@ -568,6 +631,8 @@ def locate_figure_spans_v25(
                 break
 
         card_p = bundle_dir / "figures" / "cards" / f"hinh_{slug}.md"
+        if not card_p.is_file() and img_stem:
+            card_p = bundle_dir / "figures" / "cards" / f"{img_stem}.md"
         if card_p.is_file():
             ctx_text += "\n" + card_p.read_text(encoding="utf-8", errors="ignore")[:500]
 
@@ -614,5 +679,21 @@ def locate_figure_spans_v25(
             found_fp = win_lo
         if found_fp is None and total > 0:
             found_fp = 1
-        out.append((found_fp, found_fp) if found_fp is not None else (None, None))
+        fig_pe = found_fp
+        if (
+            role == "standalone_figure"
+            and found_fp is not None
+            and found_fp < total
+            and card_p.is_file()
+        ):
+            tail_card = clean_okf_snippet(
+                card_p.read_text(encoding="utf-8", errors="ignore")[-260:]
+            )
+            tail_f3 = _make_ngrams(norm_vi_tokens(tail_card), 3, limit=40)
+            nxt_raw_head = index.raw_pages[found_fp][:120]
+            if sum(1 for g in tail_f3 if g in index.norm_3grams[found_fp]) >= 2 and not re.search(
+                r"(?:^|\n)\s*(?:hình|phụ\s+lục)\s+[0-9a-zđ]", nxt_raw_head, re.IGNORECASE
+            ):
+                fig_pe = found_fp + 1
+        out.append((found_fp, fig_pe) if found_fp is not None else (None, None))
     return out
