@@ -270,5 +270,47 @@ def test_figure_cross_blank_legend_row_majority_and_multipanel_r23(tmp_path: Pat
         )
     assert compose_multipanel_figure_from_docx_v25(tmp_path, docx_p) == 1
     with Image.open(tmp_path / "figures" / "images" / "hinh_f_1.png") as stacked:
-        # 3 panels (50px each) + 3 labels (28px) + 4 margins (44px) = 410px
+        # 3 panels (50px each) + 3 labels (32px) + 4 margins (44px) >= 380px
         assert stacked.height >= 380
+
+
+def test_round3_overbar_run_math_br_detach_fn_and_mm2_dedupe() -> None:
+    """Verify Round 3 fixes: cross-run Symbol overbar, `$...<br>...$` split, trailing footnote detach, `mm²` dedupe."""
+    from ccba_legal.converters._openxml_sym_decoder import decode_symbol_run_with_overbar
+    from ccba_legal.converters._table_headerless_guard_v25 import (
+        clean_math_html_br_in_rows_v25,
+        dedupe_footnote_entries_v25,
+        detach_trailing_footnote_rows_v25,
+    )
+
+    t1, bar = decode_symbol_run_with_overbar("`", True, False)
+    assert t1 == "" and bar is True
+    t2, bar2 = decode_symbol_run_with_overbar("l", True, bar)
+    assert t2 == "λ\u0304" and bar2 is False
+
+    cleaned = clean_math_html_br_in_rows_v25(
+        [
+            ["4", r"$1 - a; \\<br>\beta = 1 \text{ khi } x < 0,5$"],
+            ["5", r"$a$<br>$b$"],
+        ]
+    )
+    assert cleaned[0][1] == r"$1 - a;$<br>$\beta = 1 \text{ khi } x < 0,5$"
+    assert cleaned[1][1] == r"$a$<br>$b$"
+
+    rows, fns = detach_trailing_footnote_rows_v25(
+        [
+            ["Khu vực L1", "5,0"],
+            ["$^{1)}$ Tải trọng cho các khu vực này lấy theo nhiệm vụ thiết kế.", ""],
+        ],
+        ["CHÚ THÍCH 1: Ghi chú sẵn có."],
+    )
+    assert len(rows) == 1
+    assert len(fns) == 2
+
+    dedup = dedupe_footnote_entries_v25(
+        [
+            "(c) Phải tăng các trị số này lên thành 75 mm².",
+            r"&nbsp;&nbsp;\- <sup>(c)</sup> Phải tăng các trị số này lên thành 75 $mm^{2}$.",
+        ]
+    )
+    assert len(dedup) == 1
