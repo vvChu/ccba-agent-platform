@@ -835,7 +835,9 @@ def test_peer_cooldown_stderr_logging_and_purity(
     assert capsys.readouterr().err == ""
     monkeypatch.setenv("CCBA_PEER_IGNORE_COOLDOWN", "1")
     prepare_invoke_context(prompt, None, None, None, None, None, False, None, None, None)
-    assert capsys.readouterr().err == ""
+    err_ignore = capsys.readouterr().err
+    assert "[PEER-COOLDOWN]" not in err_ignore
+    assert "[PEER-LOCAL-GUARD] Skipping local models: prompt" in err_ignore
     monkeypatch.delenv("CCBA_PEER_IGNORE_COOLDOWN")
 
     # 4. Fail-open logs [PEER-COOLDOWN] failing open
@@ -1973,15 +1975,15 @@ def test_local_resume_context_guard_filters_large_parent_sessions(
         session_root=sess_root,
     ) == ["grok-4.7", "gemini-4-carbon-high"]
 
-    # Boundary checks: Ca A (30875 <= 56000) and exact 56000 keep local; 56001 drops local
+    # Boundary checks: Ca A (30875 <= 64000) and exact 64000 keep local; 64001 drops local
     for sid_b, inp_b, out_b, exp_est, exp_cands in (
         ("11111111-aaaa-bbbb-cccc-000000000010", 26211, 4664, 30875, cands),
-        ("11111111-aaaa-bbbb-cccc-000000000011", 50000, 6000, 56000, cands),
+        ("11111111-aaaa-bbbb-cccc-000000000011", 58000, 6000, 64000, cands),
         (
             "11111111-aaaa-bbbb-cccc-000000000012",
-            50001,
+            58001,
             6000,
-            56001,
+            64001,
             ["grok-4.7", "gemini-4-carbon-high"],
         ),
     ):
@@ -1999,6 +2001,119 @@ def test_local_resume_context_guard_filters_large_parent_sessions(
             )
             == exp_cands
         )
+
+    # Cross-model grok* parent strips session.reasoningTokens for local-coder (Q1)
+    sid_grok = "11111111-aaaa-bbbb-cccc-000000000020"
+    _write_usage_payload(
+        sid_grok,
+        {
+            "session": {"primaryModelId": "grok-4.7-build", "reasoningTokens": 26986},
+            "turns": [
+                {
+                    "inputTokens": 72191,
+                    "outputTokens": 10013,
+                    "reasoningTokens": 8610,
+                    "modelCalls": 1,
+                    "modelUsage": {"grok-4.7-build": {"inputTokens": 72191}},
+                }
+            ],
+        },
+    )
+    assert estimate_parent_session_context_tokens(sid_grok, session_root=sess_root) == 82204
+    assert (
+        estimate_parent_session_context_tokens(
+            sid_grok, session_root=sess_root, for_local_cross_model=True
+        )
+        == 55218
+    )
+    assert (
+        _apply_local_size_guard(
+            cands,
+            prompt_bytes=100,
+            explicit_model=False,
+            resume_session_id=sid_grok,
+            session_root=sess_root,
+        )
+        == cands
+    )
+
+    # Non-grok last turn (e.g. grok -> copilot -> local) MUST NOT double-subtract session.reasoningTokens
+    sid_mixed = "11111111-aaaa-bbbb-cccc-000000000021"
+    _write_usage_payload(
+        sid_mixed,
+        {
+            "session": {"primaryModelId": "grok-4.7-build", "reasoningTokens": 38000},
+            "turns": [
+                {
+                    "inputTokens": 135336,
+                    "outputTokens": 918,
+                    "reasoningTokens": 0,
+                    "modelCalls": 2,
+                    "modelUsage": {"copilot-gpt-4-1": {"inputTokens": 135336}},
+                }
+            ],
+        },
+    )
+    assert (
+        estimate_parent_session_context_tokens(
+            sid_mixed, session_root=sess_root, for_local_cross_model=True
+        )
+        == 68586
+    )
+    assert _apply_local_size_guard(
+        cands,
+        prompt_bytes=100,
+        explicit_model=False,
+        resume_session_id=sid_mixed,
+        session_root=sess_root,
+    ) == ["grok-4.7", "gemini-4-carbon-high"]
+
+    # Local-coder -> local-coder subtracts only last_turn reasoningTokens; corrupt huge sess rsn falls back safely
+    sid_local_p = "11111111-aaaa-bbbb-cccc-000000000022"
+    _write_usage_payload(
+        sid_local_p,
+        {
+            "session": {"primaryModelId": "local-coder", "reasoningTokens": 18000},
+            "turns": [
+                {
+                    "primaryModelId": "local-coder",
+                    "inputTokens": 44000,
+                    "outputTokens": 4800,
+                    "reasoningTokens": 4300,
+                    "modelCalls": 1,
+                }
+            ],
+        },
+    )
+    assert (
+        estimate_parent_session_context_tokens(
+            sid_local_p, session_root=sess_root, for_local_cross_model=True
+        )
+        == 44500
+    )
+
+    sid_corrupt = "11111111-aaaa-bbbb-cccc-000000000023"
+    _write_usage_payload(
+        sid_corrupt,
+        {
+            "session": {"primaryModelId": "grok-4.7-build", "reasoningTokens": 999999},
+            "turns": [
+                {
+                    "primaryModelId": "grok-4.7-build",
+                    "inputTokens": 50000,
+                    "outputTokens": 5000,
+                    "reasoningTokens": 4000,
+                    "modelCalls": 1,
+                }
+            ],
+        },
+    )
+    assert (
+        estimate_parent_session_context_tokens(
+            sid_corrupt, session_root=sess_root, for_local_cross_model=True
+        )
+        == 51000
+    )
 
     # Small parent session (2500 <= 56000), missing usage.json, explicit model, all-local, and disabled=0
     sid_small = "11111111-aaaa-bbbb-cccc-000000000003"

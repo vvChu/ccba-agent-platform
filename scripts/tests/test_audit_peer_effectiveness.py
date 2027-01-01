@@ -495,6 +495,146 @@ class TestAuditPeerEffectiveness(unittest.TestCase):
             self.assertIn("Median Chain Wall (incl. Failover) (s)", md)
             self.assertIn("325.0", md)
 
+    def test_enrich_fix_commits_with_pr_bodies_recovers_squash_merged_trailers(self) -> None:
+        """Recover Escaped-From-PR from merged PR bodies while ignoring none and pre-baseline."""
+        from unittest.mock import patch
+
+        from scripts.governance.audit_peer_effectiveness import _enrich_fix_commits_with_pr_bodies
+
+        baseline = datetime.datetime(2026, 11, 10, 17, 0, tzinfo=datetime.timezone.utc)
+        cutoff = datetime.datetime(2026, 12, 21, 15, 0, tzinfo=datetime.timezone.utc)
+        commits = [
+            {
+                "sha": "b700f709aaaa",
+                "ts": cutoff + datetime.timedelta(days=8),
+                "subject": "fix(ccba-harness): harden peer auto-resume (#1199)",
+                "body": "",
+                "files": [
+                    "packages/ccba-harness/src/ccba_harness/peer.py",
+                    "packages/ccba-harness/tests/test_peer_post_upgrade_hardening.py",
+                ],
+            },
+            {
+                "sha": "57316514bbbb",
+                "ts": cutoff + datetime.timedelta(days=7),
+                "subject": "fix(ccba-harness): close peer review cost leaks (#1196)",
+                "body": "",
+                "files": ["packages/ccba-harness/src/ccba_harness/peer.py"],
+            },
+            {
+                "sha": "00001111cccc",
+                "ts": baseline - datetime.timedelta(days=5),
+                "subject": "fix(legacy): pre-baseline fix (#400)",
+                "body": "",
+                "files": ["packages/ccba-harness/src/ccba_harness/peer.py"],
+            },
+        ]
+        pr_map = {
+            1199: "- **Escaped-From-PR**: `#1194`\n- **Prior-Reviewed-By**: `grok`\n",
+            1196: "- **Escaped-From-PR**: `none`\n- **Prior-Reviewed-By**: `none`\n",
+            400: "- **Escaped-From-PR**: `#399`\n- **Prior-Reviewed-By**: `grok`\n",
+        }
+        enriched = _enrich_fix_commits_with_pr_bodies(
+            Path("."),
+            commits,
+            baseline_utc=baseline,
+            fetch_pr_bodies=False,
+            pr_bodies_by_number=pr_map,
+        )
+        res = _analyze_escaped_defects(enriched, cutoff, 14)
+        self.assertEqual(len(res["confirmed_tagged"]), 1)
+        self.assertEqual(res["confirmed_tagged"][0]["sha"], "b700f709")
+        self.assertEqual(res["confirmed_tagged"][0]["escaped_from_pr"], "#1194")
+        self.assertEqual(res["confirmed_tagged"][0]["prior_reviewed_by"], "grok")
+        self.assertTrue(res["confirmed_tagged"][0]["has_regression_guard"])
+        self.assertEqual(res["confirmed_missing_regression_test"], 0)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir(parents=True)
+            with patch(
+                "scripts.governance.audit_peer_effectiveness._parse_git_commits",
+                return_value=commits,
+            ):
+                rep = evaluate_peer_effectiveness(
+                    [root],
+                    cutoff="2026-12-21T22:00:00+07:00",
+                    baseline_since="2026-11-11T00:00:00+07:00",
+                    use_git=True,
+                    pr_bodies_by_number=pr_map,
+                )
+            self.assertEqual(len(rep["escaped_defects"]["confirmed_tagged"]), 1)
+
+    def test_fetch_pr_bodies_batch_gh_and_graceful_fallback(self) -> None:
+        """Batch-fetch via gh pr list when --fetch-pr-bodies is set and warn on failure."""
+        import io
+        import subprocess
+        from unittest.mock import patch
+
+        from scripts.governance.audit_peer_effectiveness import (
+            _enrich_fix_commits_with_pr_bodies,
+            main,
+        )
+
+        cutoff = datetime.datetime(2026, 12, 21, 15, 0, tzinfo=datetime.timezone.utc)
+        commits = [
+            {
+                "sha": "b700f709aaaa",
+                "ts": cutoff + datetime.timedelta(days=8),
+                "subject": "fix(ccba-harness): harden peer auto-resume (#1199)",
+                "body": "",
+                "files": ["tests/test_reg.py"],
+            }
+        ]
+        gh_payload = json.dumps(
+            [{"number": 1199, "body": "Escaped-From-PR: #1194\nPrior-Reviewed-By: grok"}]
+        )
+        ok_proc = subprocess.CompletedProcess(
+            args=["gh"], returncode=0, stdout=gh_payload, stderr=""
+        )
+        with patch(
+            "scripts.governance.audit_peer_effectiveness.subprocess.run", return_value=ok_proc
+        ) as m_run:
+            enriched = _enrich_fix_commits_with_pr_bodies(
+                Path("."), commits, baseline_utc=None, fetch_pr_bodies=True
+            )
+            self.assertEqual(m_run.call_count, 1)
+            self.assertIn("Escaped-From-PR: #1194", enriched[0]["body"])
+
+        fail_proc = subprocess.CompletedProcess(
+            args=["gh"], returncode=1, stdout="", stderr="gh offline"
+        )
+        stderr_buf = io.StringIO()
+        with (
+            patch(
+                "scripts.governance.audit_peer_effectiveness.subprocess.run", return_value=fail_proc
+            ),
+            patch("sys.stderr", stderr_buf),
+        ):
+            fallback = _enrich_fix_commits_with_pr_bodies(
+                Path("."), commits, baseline_utc=None, fetch_pr_bodies=True
+            )
+            self.assertEqual(fallback[0]["body"], "")
+            self.assertIn("[WARN]", stderr_buf.getvalue())
+
+        with TemporaryDirectory() as tmp:
+            out_buf = io.StringIO()
+            with (
+                patch("sys.stdout", out_buf),
+                patch(
+                    "scripts.governance.audit_peer_effectiveness._parse_git_commits",
+                    return_value=commits,
+                ),
+                patch(
+                    "scripts.governance.audit_peer_effectiveness.subprocess.run",
+                    return_value=ok_proc,
+                ),
+            ):
+                rc = main(["--roots", tmp, "--fetch-pr-bodies", "--format", "json"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out_buf.getvalue())
+            self.assertEqual(len(parsed["escaped_defects"]["confirmed_tagged"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

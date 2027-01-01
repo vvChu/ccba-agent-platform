@@ -496,6 +496,7 @@ def test_build_grok_cmd_mapping(tmp_path):
         "qwen-local",
         "--always-approve",
         "--no-subagents",
+        "--no-memory",
         "--max-turns",
         "1",
         "--disallowed-tools",

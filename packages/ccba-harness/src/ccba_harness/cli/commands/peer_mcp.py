@@ -16,10 +16,18 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ccba_harness._peer_progress import build_stderr_progress_handler, extract_progress_token
+from ccba_harness._peer_runtime import (
+    acquire_runtime_active_lease,
+    maybe_auto_sync_runtime,
+    resolve_peer_runtime_src,
+    sync_peer_runtime,
+)
 from ccba_harness._peer_sync import infer_workspace_root_from_prompt
 
 _PACKAGE_SRC_DIR = Path(__file__).resolve().parents[3]
 _CALL_CTX = threading.local()
+_RUNTIME_SYNC_LOCK = threading.Lock()
+_ACTIVE_DISPATCHES = 0
 
 _PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _PROFILES = [
@@ -193,13 +201,14 @@ def _build_cli_argv(args: Any, specs: tuple[FlagSpec, ...]) -> list[str]:
 
 
 def _build_subprocess_env() -> dict[str, str]:
-    """Build subprocess environment preserving proxy settings and prioritizing workspace src."""
+    """Build subprocess environment preserving proxy settings and prioritizing runtime/workspace src."""
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
     env["CCBA_PEER_MCP_MANAGED"] = "1"
-    if (_PACKAGE_SRC_DIR / "ccba_harness").is_dir():
-        src_str = str(_PACKAGE_SRC_DIR)
+    src_dir = resolve_peer_runtime_src(_PACKAGE_SRC_DIR)
+    if (src_dir / "ccba_harness").is_dir():
+        src_str = str(src_dir)
         parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
         if not parts or parts[0] != src_str:
             env["PYTHONPATH"] = os.pathsep.join([src_str, *parts])
@@ -403,20 +412,34 @@ def _drain_proc_streams(
 
 def _run_cli_subprocess(subcmd: str, argv: list[str]) -> tuple[int, str, str]:
     """Run `python -m ccba_harness <subcmd>` in a fresh subprocess so disk code edits take effect."""
-    cmd, env = [sys.executable, "-m", "ccba_harness", subcmd, *argv], _build_subprocess_env()
-    req_id = getattr(_CALL_CTX, "req_id", None)
-    cancel_reg: _CancelRegistry | None = getattr(_CALL_CTX, "cancel_reg", None)
-    on_stderr_line: Callable[[str], None] | None = getattr(_CALL_CTX, "on_stderr_line", None)
-    if cancel_reg is None:
-        return _drain_proc_streams(_popen(cmd, env), on_stderr_line)
+    global _ACTIVE_DISPATCHES
+    with contextlib.ExitStack() as stack:
+        with _RUNTIME_SYNC_LOCK:
+            if _ACTIVE_DISPATCHES == 0:
+                maybe_auto_sync_runtime(_PACKAGE_SRC_DIR)
+            stack.enter_context(acquire_runtime_active_lease())
+            _ACTIVE_DISPATCHES += 1
+            cmd = [sys.executable, "-m", "ccba_harness", subcmd, *argv]
+            env = _build_subprocess_env()
+        try:
+            req_id = getattr(_CALL_CTX, "req_id", None)
+            cancel_reg: _CancelRegistry | None = getattr(_CALL_CTX, "cancel_reg", None)
+            on_stderr_line: Callable[[str], None] | None = getattr(
+                _CALL_CTX, "on_stderr_line", None
+            )
+            if cancel_reg is None:
+                return _drain_proc_streams(_popen(cmd, env), on_stderr_line)
 
-    proc_or_none = cancel_reg.spawn_or_aborted(req_id, cmd, env)
-    if proc_or_none is None:
-        return 130, "", "[CANCELLED] Request cancelled before subprocess launch."
-    try:
-        return _drain_proc_streams(proc_or_none, on_stderr_line)
-    finally:
-        cancel_reg.unregister(req_id)
+            proc_or_none = cancel_reg.spawn_or_aborted(req_id, cmd, env)
+            if proc_or_none is None:
+                return 130, "", "[CANCELLED] Request cancelled before subprocess launch."
+            try:
+                return _drain_proc_streams(proc_or_none, on_stderr_line)
+            finally:
+                cancel_reg.unregister(req_id)
+        finally:
+            with _RUNTIME_SYNC_LOCK:
+                _ACTIVE_DISPATCHES = max(0, _ACTIVE_DISPATCHES - 1)
 
 
 def _execute_tool(
@@ -614,8 +637,46 @@ def run_peer_mcp_cli(args_list: Sequence[str] | None = None) -> int:
         prog="ccba-harness peer-mcp",
         description="Stdio Model Context Protocol (MCP) server for Level-2 peer dispatch and co-review.",
     )
+    parser.add_argument(
+        "--sync-runtime",
+        action="store_true",
+        help="Initialize or fast-update the detached sparse ccba-peer runtime worktree and exit.",
+    )
+    parser.add_argument(
+        "--runtime-dir",
+        type=Path,
+        default=None,
+        help="Override target runtime worktree directory (default: XDG state dir).",
+    )
+    parser.add_argument(
+        "--hub-root",
+        type=Path,
+        default=None,
+        help="Override Hub git repository root for --sync-runtime.",
+    )
+    parser.add_argument(
+        "--ref",
+        type=str,
+        default="origin/main",
+        help="Target git ref to detach-checkout during --sync-runtime (default: origin/main).",
+    )
     try:
-        parser.parse_args(args_list)
+        ns = parser.parse_args(args_list)
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else 0
+    if ns.sync_runtime:
+        try:
+            result = sync_peer_runtime(
+                package_src_dir=_PACKAGE_SRC_DIR,
+                runtime_dir=ns.runtime_dir,
+                hub_root=ns.hub_root,
+                ref=ns.ref,
+                init_if_missing=True,
+                skip_if_busy=False,
+            )
+        except (OSError, RuntimeError, TimeoutError, subprocess.SubprocessError) as exc:
+            sys.stderr.write(f"[PEER-RUNTIME-ERROR] {exc}\n")
+            return 1
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        return 0
     return serve_peer_mcp()

@@ -618,3 +618,38 @@ def test_arch_audit_post_impl_diff_vs_pre_impl_anchors_and_dry_run(tmp_path: Pat
     assert mode_plan == "anchors_partial"
     assert "[AUTO-INJECTED ANCHOR EXCERPTS]" in enriched_plan
     assert "[AUTO-INJECTED DIFF SUMMARY]" not in enriched_plan
+
+
+def test_signoff_rubric_lock_phase_and_local_40kb_ceiling(tmp_path: Path) -> None:
+    """Verify [SIGNOFF RUBRIC LOCK] matches code vs plan phase and enforces <= 40,960 B on local."""
+    from ccba_harness._peer_profiles import CODE_REVIEW_SYSTEM_PROMPT
+
+    p = tmp_path / "prompt_signoff.md"
+    raw_small = "---\nrequest_id: req-s1\n---\nSignoff delta.\n"
+    opts_code: dict[str, Any] = {
+        "max_turns": 4,
+        "tools": ["read_file"],
+        "system_prompt": CODE_REVIEW_SYSTEM_PROMPT,
+        "effective_profile": "signoff_diff",
+        "workspace_root": tmp_path,
+    }
+    rendered_code = ctx_mod.render_prompt_with_context_and_budget(
+        raw_small, p, opts_code, is_local=True
+    )
+    assert "[SIGNOFF RUBRIC LOCK]" in rendered_code
+    assert "Blocking Rule (Code Review):" in rendered_code
+
+    opts_plan = {**opts_code, "system_prompt": AUDIT_BASE_SYSTEM_PROMPT}
+    rendered_plan = ctx_mod.render_prompt_with_context_and_budget(
+        raw_small, p, opts_plan, is_local=True
+    )
+    assert "[SIGNOFF RUBRIC LOCK]" in rendered_plan
+    assert "Blocking Rule (Plan Audit):" in rendered_plan
+
+    # Near-40KB raw prompt on local falls back to raw so trailer never breaks 40,960 B hard ceiling
+    raw_near_cap = "A" * (DEFAULT_LOCAL_PROMPT_MAX_BYTES - 100)
+    rendered_cap = ctx_mod.render_prompt_with_context_and_budget(
+        raw_near_cap, p, opts_code, is_local=True
+    )
+    assert rendered_cap == raw_near_cap
+    assert len(rendered_cap.encode("utf-8")) <= DEFAULT_LOCAL_PROMPT_MAX_BYTES

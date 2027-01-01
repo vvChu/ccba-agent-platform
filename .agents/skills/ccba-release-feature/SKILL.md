@@ -13,7 +13,7 @@ user-invocable: true
 disable-model-invocation: true
 command: /ccba-release-feature
 metadata:
-  version: "1.3.16"
+  version: "1.3.17"
   author: "CCBA Hub"
 triggers:
 - release
@@ -60,7 +60,7 @@ Tích hợp mã nguồn (merge PR), đối soát review, đóng issue và dọn 
 3. **Review Gate:** Kiểm tra `reviewRequests`/`reviews` xong rồi chạy `python "${CCBA_HUB_PATH:-../ccba-agent-platform}/scripts/validation/audit_pr_comments.py"`. Giải trình vào `.md/knowledge/reports/walkthrough.md` kèm `review_id` (`RULE-4.10`).
 4. **Chiến lược Merge (`RULE-2.21`):**
    - Nhờ `Base-Ancestor` (`verify-ccba-*/SKILL.md` neo `sync_commit` + `covered_sha256` LF), dùng `gh pr merge --squash --delete-branch` an toàn cho toàn bộ PR; hậu kiểm `git merge-base --is-ancestor -- <sync_commit>^{commit} HEAD`.
-   - *Ngoại lệ `git worktree` cô lập (`RULE-4.21`):* chạy `gh pr merge [PR_NUMBER] --squash` (không kèm `--delete-branch`), tháo worktree sau merge và **chỉ** xóa nhánh khi merge thoát mã `0` (`gh pr merge [PR_NUMBER] --squash && git branch -D <branch> && git push origin --delete <branch>` nếu `delete_branch_on_merge=false`; cấm chạy xóa nhánh rời khi merge fail để tránh GitHub auto-close PR). REST fallback: `merge_method=squash` (Mục 5.4 L3).
+   - *Ngoại lệ `git worktree` cô lập (`RULE-4.21`):* chạy `gh pr merge [PR_NUMBER] --squash` (không kèm `--delete-branch`), tháo worktree sau merge và **chỉ** xóa nhánh khi merge thoát mã `0` (`gh pr merge [PR_NUMBER] --squash && git branch -D <branch> && git push origin --delete <branch>` nếu `delete_branch_on_merge=false`; cấm chạy xóa nhánh rời khi merge fail để tránh GitHub auto-close PR). REST fallback: `merge_method=squash` (Mục 5.4 L3; với PR `fix:`/`revert:` có `Escaped-From-PR: #<id>` trong PR body, bắt buộc truyền kèm `commit_message` chứa `Escaped-From-PR` và `Prior-Reviewed-By` để không bị rơi trailer khi squash-merge).
 **Tiêu chí hoàn thành:** CI xanh, `audit_pr_comments.py` sạch, PR đã merge.
 
 ---
@@ -76,7 +76,7 @@ Lấy `git log origin/<default_branch>..HEAD --oneline`, ghi tóm tắt thay đ�
    ```bash
    python -c "from scripts.eval.process_safety import ensure_single_instance; ensure_single_instance('pytest')"
    ```
-   *(Spoke: gọi `scripts/eval/process_safety.py` qua `$CCBA_HUB_PATH` — xem Mục 7 L3.)* Đồng bộ `<default_branch>` (`git pull` nếu sạch, hoặc `git fetch --prune origin <default_branch>:<default_branch>`), `git branch -D [feature_branch_name] && git fetch --prune`.
+   *(Spoke: gọi `scripts/eval/process_safety.py` qua `$CCBA_HUB_PATH` — xem Mục 7 L3.)* Đồng bộ `<default_branch>` (`git pull` nếu sạch, hoặc `git fetch --prune origin <default_branch>:<default_branch>`), `git branch -D [feature_branch_name] && git fetch --prune`. Nếu phát hành tại Hub, chạy thêm `ccba-harness peer-mcp --sync-runtime` để đồng bộ detached runtime worktree cho MCP `ccba-peer` lên `origin/main`.
 2. Dọn nhánh remote đã merge 100% và chạy `sync_spoke.py --spoke [spoke_path] --sync-item ccba-release-feature --apply` (nếu tại Hub).
 3. Đóng `.md/knowledge/issues/issue-XXX.md` (`status: closed`), cập nhật `.agents/proposals/`, và chạy `python scripts/governance/compile_catalog.py`.
 4. Tạo PR `docs/walkthrough-pr-[PR_NUMBER]` (nếu tracked) kèm `door-triage --enforce-tradeoff-card` + `validate_docs.py`, khôi phục stash (`references/release_scripts_and_recovery.md`).

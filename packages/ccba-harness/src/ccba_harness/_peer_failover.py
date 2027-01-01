@@ -321,13 +321,12 @@ def _select_dispatch_candidates(
     )
     from ._peer_session_discovery import filter_high_risk_signoff_non_reasoning  # noqa: PLC0415
 
-    peer_dir = prompt_path.parent if prompt_path is not None else None
     risk_filtered = filter_high_risk_signoff_non_reasoning(
         fork_filtered,
         eff_resume,
         profile=profile,
         explicit_model=explicit_model,
-        peer_dir=peer_dir,
+        peer_dir=prompt_path.parent if prompt_path is not None else None,
         cwd=cwd,
         emit_log=True,
     )
@@ -339,6 +338,7 @@ def _select_dispatch_candidates(
         cwd=cwd,
         target_files=target_files,
         emit_log=True,
+        profile=profile,
     )
     _emit_cooldown_logs(sized, explicit_model=explicit_model, profile=profile)
     cands = filter_candidates_for_dispatch(
@@ -350,10 +350,9 @@ def _select_dispatch_candidates(
         profile=profile,
         target_files=target_files,
     )
-    selected, _ = apply_session_sticky_affinity(
+    return apply_session_sticky_affinity(
         cands, eff_resume, explicit_model=explicit_model, emit_log=True, cwd=cwd, profile=profile
-    )
-    return selected
+    )[0]
 
 
 def prepare_invoke_context(
@@ -489,26 +488,19 @@ def resolve_parent_session_model(
 
 
 def estimate_parent_session_context_tokens(
-    session_id: str | None, session_root: Path | None = None, cwd: Path | None = None
+    session_id: str | None,
+    session_root: Path | None = None,
+    cwd: Path | None = None,
+    *,
+    for_local_cross_model: bool = False,
 ) -> int | None:
     """Estimate latest-turn context tokens from parent session usage.json (fail-open None)."""
     data = _load_session_usage_data(session_id, session_root=session_root, cwd=cwd)
     if data is None:
         return None
-    turns = data.get("turns")
-    src = (
-        turns[-1]
-        if isinstance(turns, list) and turns and isinstance(turns[-1], dict)
-        else (data.get("session") if isinstance(data.get("session"), dict) else None)
-    )
-    if src is None:
-        return None
-    inp = _safe_int(src.get("inputTokens"))
-    outp = _safe_int(src.get("outputTokens"))
-    if inp <= 0 and outp <= 0:
-        return None
-    calls = max(1, _safe_int(src.get("modelCalls")))
-    return (inp // calls) + outp
+    from ._peer_session_discovery import compute_usage_context_tokens  # noqa: PLC0415
+
+    return compute_usage_context_tokens(data, for_local_cross_model=for_local_cross_model)
 
 
 def apply_session_sticky_affinity(
@@ -619,6 +611,7 @@ def filter_candidates_for_dispatch(
         cwd=cwd,
         target_files=target_files,
         emit_log=False,
+        profile=profile,
     )
     if not sized or explicit_model or is_cooldown_ignored():
         return sized

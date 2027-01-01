@@ -24,8 +24,8 @@ DEFAULT_REFUSAL_COOLDOWN_SECONDS = 1800.0
 DEFAULT_FORK_BLOAT_WARN_TOKENS = 100_000
 DEFAULT_FUTURE_TIMESTAMP_WARN_SECONDS = 60.0
 DEFAULT_LOCAL_PROMPT_MAX_BYTES = 40_960
-DEFAULT_LOCAL_RESUME_MAX_TOKENS = 56_000
-DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES = 160_000  # Tunable byte-budget heuristic for local GPU cap
+DEFAULT_LOCAL_RESUME_MAX_TOKENS = 64_000
+DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES = 384_000  # 384 KB target_files budget for 128K local window
 _LOCAL_MODEL_PREFIXES: tuple[str, ...] = tuple(  # ccba:allow-raw-model
     "qwen-local local- rag-core rag-light qwen-3. qwen3. tier-local".split()
 )
@@ -372,14 +372,25 @@ _EXCLUDED_ARTIFACT_EXACT_NAMES: frozenset[str] = frozenset(
     {"uv.lock", "package-lock.json", "pnpm-lock.yaml"}
 )
 _EXCLUDED_ARTIFACT_SUFFIXES: tuple[str, ...] = (".lock", ".min.js", ".min.css", ".map")
+_EXCLUDED_TARGET_BUDGET_EXACT_PATHS: frozenset[str] = frozenset(
+    {
+        ".md/knowledge/log.md",
+        ".md/knowledge/index.md",
+        ".md/knowledge/reports/walkthrough.md",
+    }
+)
+
+
+def _normalize_peer_rel_path(rel: str) -> str:
+    norm = str(rel or "").strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.lstrip("/").lower()
 
 
 def is_excluded_peer_artifact_path(rel: str) -> bool:
     """Return True for peer-exchange artifacts, lockfiles, docs/index.html, and minified assets."""
-    norm = str(rel or "").strip().replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    norm_low = norm.lstrip("/").lower()
+    norm_low = _normalize_peer_rel_path(rel)
     if (
         norm_low == ".md/peer_exchange"
         or norm_low.startswith(".md/peer_exchange/")
@@ -388,6 +399,18 @@ def is_excluded_peer_artifact_path(rel: str) -> bool:
         return True
     name = PurePosixPath(norm_low).name
     return name in _EXCLUDED_ARTIFACT_EXACT_NAMES or name.endswith(_EXCLUDED_ARTIFACT_SUFFIXES)
+
+
+def is_excluded_target_budget_path(rel: str) -> bool:
+    """Return True for excluded peer artifacts plus append-only LLM-Wiki logs/catalogs."""
+    norm_low = _normalize_peer_rel_path(rel)
+    if is_excluded_peer_artifact_path(norm_low):
+        return True
+    return (
+        norm_low in _EXCLUDED_TARGET_BUDGET_EXACT_PATHS
+        or norm_low == ".md/knowledge/archive"
+        or norm_low.startswith(".md/knowledge/archive/")
+    )
 
 
 def compute_target_files_bytes(
@@ -408,7 +431,7 @@ def compute_target_files_bytes(
         try:
             cand = (root_res / raw).resolve()
             rel_posix = cand.relative_to(root_res).as_posix()
-            if is_excluded_peer_artifact_path(rel_posix):
+            if is_excluded_target_budget_path(rel_posix):
                 continue
             if cand.is_file():
                 total += cand.stat().st_size
@@ -424,14 +447,15 @@ def _exceeds_local_safety_limits(
     session_root: Path | None,
     cwd: Path | None,
     target_files: Sequence[str] | None,
-) -> tuple[bool, bool, int, int]:
-    """Evaluate prompt, resume-context, and target_files byte predicates for local guard."""
+    profile: str | None = None,
+) -> str | None:
+    """Return a skip reason when prompt, resume-context, or target_files exceed local guard."""
     max_bytes = int(
         _env_float("CCBA_PEER_LOCAL_PROMPT_MAX_BYTES", float(DEFAULT_LOCAL_PROMPT_MAX_BYTES))
     )
-    over_prompt = prompt_bytes is not None and prompt_bytes > max_bytes
-    over_resume = False
-    if not over_prompt and resume_session_id:
+    if prompt_bytes is not None and prompt_bytes > max_bytes:
+        return f"prompt {prompt_bytes} B > {max_bytes} B"
+    if resume_session_id:
         max_resume_tokens = int(
             _env_float("CCBA_PEER_LOCAL_RESUME_MAX_TOKENS", float(DEFAULT_LOCAL_RESUME_MAX_TOKENS))
         )
@@ -439,21 +463,25 @@ def _exceeds_local_safety_limits(
             from ._peer_failover import estimate_parent_session_context_tokens  # noqa: PLC0415
 
             est = estimate_parent_session_context_tokens(
-                resume_session_id, session_root=session_root, cwd=cwd
+                resume_session_id,
+                session_root=session_root,
+                cwd=cwd,
+                for_local_cross_model=True,
             )
-            over_resume = est is not None and est > max_resume_tokens
+            if est is not None and est > max_resume_tokens:
+                sid_short = str(resume_session_id).strip()[:8]
+                return f"resumed session {sid_short} context ~{est} > {max_resume_tokens} tokens"
     max_target_bytes = int(
         _env_float(
             "CCBA_PEER_LOCAL_TARGET_FILES_MAX_BYTES", float(DEFAULT_LOCAL_TARGET_FILES_MAX_BYTES)
         )
     )
-    target_bytes = (
-        compute_target_files_bytes(target_files, cwd)
-        if (max_target_bytes > 0 and target_files and cwd is not None)
-        else 0
-    )
-    over_targets = max_target_bytes > 0 and target_bytes > max_target_bytes
-    return (over_prompt or over_resume), over_targets, target_bytes, max_target_bytes
+    is_signoff = str(profile or "").strip().lower() == "signoff_diff"
+    if not is_signoff and max_target_bytes > 0 and target_files and cwd is not None:
+        target_bytes = compute_target_files_bytes(target_files, cwd)
+        if target_bytes > max_target_bytes:
+            return f"target_files {target_bytes} B > {max_target_bytes} B"
+    return None
 
 
 def _apply_local_size_guard(
@@ -466,24 +494,24 @@ def _apply_local_size_guard(
     cwd: Path | None = None,
     target_files: Sequence[str] | None = None,
     emit_log: bool = False,
+    profile: str | None = None,
 ) -> list[str]:
     """Drop local models when prompt, target_files, or parent context exceed local safety limits."""
     if not candidates or explicit_model:
         return list(candidates)
-    over_base, over_targets, target_bytes, max_target_bytes = _exceeds_local_safety_limits(
+    reason = _exceeds_local_safety_limits(
         prompt_bytes=prompt_bytes,
         resume_session_id=resume_session_id,
         session_root=session_root,
         cwd=cwd,
         target_files=target_files,
+        profile=profile,
     )
-    if over_base or over_targets:
+    if reason is not None:
         filtered = [c for c in candidates if not is_local_model(c)]
         if filtered:
-            if emit_log and over_targets and not over_base and len(filtered) < len(candidates):
-                sys.stderr.write(
-                    f"[PEER-LOCAL-GUARD] Skipping local models: target_files {target_bytes} B > {max_target_bytes} B.\n"
-                )
+            if emit_log and len(filtered) < len(candidates):
+                sys.stderr.write(f"[PEER-LOCAL-GUARD] Skipping local models: {reason}.\n")
                 sys.stderr.flush()
             return filtered
     return list(candidates)

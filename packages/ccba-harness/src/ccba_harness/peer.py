@@ -232,7 +232,7 @@ def build_grok_cmd(
     disable_web_search: bool = False,
 ) -> list[str]:
     """Constructs canonical grok CLI command list for headless execution (ADR-0063 / ADR-0064)."""
-    cmd = ["grok", "-m", model, "--always-approve", "--no-subagents"]
+    cmd = ["grok", "-m", model, "--always-approve", "--no-subagents", "--no-memory"]
     if resume_session_id:
         cmd.extend(["--resume", resume_session_id])
         if fork_session:

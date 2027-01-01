@@ -5,6 +5,8 @@ Validates Level-2 peer dispatch flags, dry-run output, and error handling (ADR-0
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from ccba_harness.cli import main, run_peer_dispatch_cli
@@ -994,3 +996,60 @@ def test_invoke_grok_cli_propagates_cwd_to_popen(tmp_path, monkeypatch: pytest.M
         peer_mod.invoke_grok_cli(prompt_flat, model="grok-4.7", workspace_root=explicit_dir) is True
     )
     assert seen_cwds == [str(repo.resolve()), None, str(explicit_dir.resolve())]
+
+
+def test_dry_run_target_files_and_signoff_parity_for_dispatch_and_co_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify --dry-run passes target_files & profile to size guard across dispatch & co-review."""
+    from ccba_harness.cli.commands.peer import run_peer_co_review_cli
+
+    monkeypatch.setenv("CCBA_PEER_COOLDOWN_FILE", str(tmp_path / ".ccba_quota_cooldown.json"))
+    repo = tmp_path / "repo"
+    pe = repo / ".md" / "peer_exchange"
+    pe.mkdir(parents=True)
+    (repo / "huge.py").write_bytes(b"x" * 385_000)
+
+    prompt = pe / "prompt_grok_target_parity.md"
+    env = PeerPromptEnvelope(
+        request_id="req-target-parity-001",
+        from_agent="antigravity",
+        to_agent="grok",
+        request_type="review",
+        subject="Target parity",
+        timestamp="2026-12-31T11:30:00+07:00",
+        output_path=".md/peer_exchange/grok_target_parity.md",
+        target_files=["huge.py"],
+    )
+    prompt.write_text(render_prompt_header(env) + "Review body", encoding="utf-8")
+
+    # 1. code_review --dry-run drops local-coder when target_files > 384,000 B
+    rc_cr = run_peer_dispatch_cli(
+        ["--prompt-file", str(prompt), "--profile", "code_review", "--root", str(repo), "--dry-run"]
+    )
+    assert rc_cr == 0
+    out_cr = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out_cr
+
+    # 2. signoff_diff --dry-run exempts target_files and keeps local-coder first
+    rc_sd = run_peer_dispatch_cli(
+        [
+            "--prompt-file",
+            str(prompt),
+            "--profile",
+            "signoff_diff",
+            "--root",
+            str(repo),
+            "--dry-run",
+        ]
+    )
+    assert rc_sd == 0
+    out_sd = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped:" not in out_sd
+    assert "[DRY-RUN] Model: local-coder" in out_sd
+
+    # 3. peer-co-review --dry-run also drops local-coder when target_files > 384,000 B
+    rc_co = run_peer_co_review_cli(["--prompt-file", str(prompt), "--root", str(repo), "--dry-run"])
+    assert rc_co == 0
+    out_co = capsys.readouterr().out
+    assert "[DRY-RUN] Size-Guard Dropped: local-coder" in out_co
