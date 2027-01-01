@@ -107,6 +107,14 @@ def _build_annex_and_part_windows(
                         annex_win[m_a.group(1)] = (ps, pe)
             except Exception:
                 pass
+    # Clamp sequential annex windows (`annex[i].pe <= annex[i+1].ps`) matching `write_annexes_catalog_v25`
+    if len(annex_win) >= 2:
+        ordered_anx = sorted(annex_win.items(), key=lambda kv: (kv[1][0], kv[0]))
+        for i in range(len(ordered_anx) - 1):
+            k_cur, (ps_cur, pe_cur) = ordered_anx[i]
+            nxt_ps = ordered_anx[i + 1][1][0]
+            if nxt_ps >= ps_cur and pe_cur > nxt_ps:
+                annex_win[k_cur] = (ps_cur, nxt_ps)
     return annex_win, part_win
 
 
@@ -259,6 +267,11 @@ def locate_table_spans_v25(
         bv3 = _make_ngrams(norm_vi_tokens(full_probe_txt), 3, limit=240)
         ba3 = _make_ngrams(fold_ascii_tokens(full_probe_txt), 3, limit=240)
         bv2 = _make_ngrams(norm_vi_tokens(full_probe_txt), 2, limit=120)
+        fn_txt = " ".join(str(x) for x in (tbl.get("footnotes") or []))
+        tail_txt = clean_okf_snippet(" ".join(" ".join(r) for r in rows[-4:]) + " " + fn_txt)
+        tail_eq_tags = set(re.findall(r"\([A-ZĐ0-9]+\.[0-9]+\)", tail_txt))
+        tail_v3 = set(_make_ngrams(norm_vi_tokens(tail_txt), 3, limit=80))
+        sec_head_re = re.compile(r"^(?:\d+\.\d+(?:\.\d+)+|[A-Z]\.\d+(?:\.\d+)+)\s+\S")
         min_cont_hits = max(2, min(5, len(bv3) // 16))
         max_tbl_pages = max(1, len(rows) // 6 + 2)
         pe_cap = min(total, own_win[1]) if own_win is not None else total
@@ -272,11 +285,17 @@ def locate_table_spans_v25(
                 and cap_asc_pat.search(index.ascii_pages[p_i])
                 and ("tiep" in index.ascii_pages[p_i] or "ket thuc" in index.ascii_pages[p_i])
             )
+            top_pg_v3 = set(_make_ngrams(norm_vi_tokens(raw_pg[:420]), 3, limit=120))
+            tail_hit = bool(
+                tail_eq_tags and sum(1 for t in tail_eq_tags if t in raw_pg[:700]) >= 2
+            ) or (bool(tail_v3) and sum(1 for g in tail_v3 if g in top_pg_v3) >= 2)
             if not has_cont:
                 if pg_lines and any(_MAJOR_BOUNDARY_LINE_RE.match(ln) for ln in pg_lines[:3]):
                     break
+                if pg_lines and not tail_hit and any(sec_head_re.match(ln) for ln in pg_lines[:6]):
+                    break
                 m_other_tbl = any_tbl_head_re.search(raw_pg)
-                if m_other_tbl:
+                if m_other_tbl and not tail_hit:
                     other_tok = (
                         re.sub(
                             r"^(?:bảng|biểu|table)\s+(?:số\s+)?",
@@ -306,7 +325,12 @@ def locate_table_spans_v25(
             v3_h = sum(1 for g in bv3 if g in index.norm_3grams[p_i])
             a3_h = sum(1 for g in ba3 if g in index.ascii_3grams[p_i])
             v2_h = sum(1 for g in bv2 if g in index.norm_2grams[p_i])
-            if max(v3_h, a3_h) >= min_cont_hits or has_cont or (len(bv3) < 6 and v2_h >= 4):
+            if (
+                max(v3_h, a3_h) >= min_cont_hits
+                or has_cont
+                or tail_hit
+                or (len(bv3) < 6 and v2_h >= 4)
+            ):
                 pe = pno
             else:
                 break
