@@ -17,9 +17,9 @@ gpi:
 metadata:
   author: CCBA
   version: 1.0.0
-sync_commit: "ed2f4bf2591556d547839e9f4656769e48439ae0"
+sync_commit: "b3033805cfa18e7e5ff0bc6cfee3b1c2cb957e58"
 covered_sha256:
-  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "a6dfeb2f65c449023768945eae51414919a6fc951648ac96990239fd0a608e62"
+  packages/ccba-legal-intel/src/ccba_legal/__init__.py: "102443f5b0493fede5384e98d36bfe03835e07a0ec278cc1b48db2883f22cc31"
   packages/ccba-legal-intel/src/ccba_legal/ast_parser.py: "86fcd0a7631f8592e996e0d6661e5c7a7f42dd16f672cf159808afd3da67c2aa"
   packages/ccba-legal-intel/src/ccba_legal/currency_resolver.py: "5a6d4c1def2cc62c3da43948b094b27199a485ffacebfd92a47fbded16b15e3e"
   packages/ccba-legal-intel/src/ccba_legal/grounding.py: "0891436babc5d48f3334e85aff59cdd577d9ab0d7bea0ad803727d2686e5f5ce"
@@ -46,8 +46,8 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-leg
 
 ## 🏛️ Platform-Aware Architecture Posture
 
-- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `188` lazy-loaded Public Deep Seams trong `ccba_legal.__all__` / `_LAZY_EXPORTS` cùng `5` module logic pháp lý lõi In-Process tương ứng với kỹ năng `ccba-legal-intel`.
-- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `ed2f4bf2591556d547839e9f4656769e48439ae0` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
+- **Seam Capability Posture**: `package-bound`. Bảo vệ trực tiếp `191` lazy-loaded Public Deep Seams trong `ccba_legal.__all__` / `_LAZY_EXPORTS` cùng `5` module logic pháp lý lõi In-Process tương ứng với kỹ năng `ccba-legal-intel`.
+- **Version Anchor (`sync_commit` & `covered_sha256`)**: Neo tại commit `b3033805cfa18e7e5ff0bc6cfee3b1c2cb957e58` kèm mã băm SHA-256 chuẩn hóa LF bảo vệ toàn bộ `5` tệp `covered_paths`.
 - **Giới Hạn Phạm Vi (`Scope & Limitations`)**:
   - Khóa `5` tệp lõi In-Process (`__init__.py`, `ast_parser.py`, `currency_resolver.py`, `grounding.py`, `vbhn_engine.py`) chạy `< 0.3s` hoàn toàn trong bộ nhớ, tách biệt khỏi các module phụ thuộc trình duyệt Chrome CDP (`cdp.py`, `crawler/`) hoặc Google Drive (`gdrive_vault.py`, `sync/`).
   - Tuân thủ `ADR-0059`: chỉ sử dụng các số hiệu văn bản công báo thực trong `ROLE_SPEC_TABLE` (`135/2025/QH15`, `50/2014/QH13`, `55/2024/QH15`, `105/2025/NĐ-CP`) và truyền `DeltaPatch` in-memory vào `VBHNEngine.merge_documents()` để kiểm định deterministic không gọi LLM hay sinh mock công báo.
@@ -59,7 +59,7 @@ Bộ kỹ năng kiểm định tự động chuyên biệt cho package `ccba-leg
 ```mermaid
 flowchart TD
     B1["1. Clean-Slate Pre-flight\n(Kiểm tra 5 tệp covered_paths ccba-legal-intel)"] --> B2["2. In-Process Sandbox\n(TemporaryDirectory + Cô Lập Registry Cache)"]
-    B2 --> B3["3. Seam Readiness Barrier\n(Nạp 188 PEP 562 _LAZY_EXPORTS & __all__ không sleep)"]
+    B2 --> B3["3. Seam Readiness Barrier\n(Nạp 191 PEP 562 _LAZY_EXPORTS & __all__ không sleep)"]
     B3 --> B4["4. Evidence-Capture Pytest\n(Hợp đồng 6 tính năng + 4 Statechart Bug-Path Replay)"]
     B4 --> B5["5. Guaranteed Cleanup\n(Dọn sạch TemporaryDirectory & Cache trong finally)"]
 ```
@@ -71,7 +71,7 @@ flowchart TD
 - Khởi tạo vùng làm việc tạm `TemporaryDirectory(prefix="verify_ccba_legal_intel_")`, thiết lập `PYTHONPATH` và biến `CCBA_LEGAL_INTEL_SANDBOX` trong process thuần **không kết nối TVPL, Google Drive hay AI Gateway**.
 
 ### 3. Deterministic Seam Readiness Barrier
-- Kiểm tra nạp thẳng bảng `188` Public Deep Seams trong `ccba_legal.__all__` khớp 1:1 với `_LAZY_EXPORTS`, cùng khả năng phân giải `LegalGroundingGate`, `DynamicStatutoryResolver`, `ASTParser`, `DeltaPatch`, `VBHNEngine` bằng lệnh con Python sạch; cấm dùng `time.sleep(N)`.
+- Kiểm tra nạp thẳng bảng `191` Public Deep Seams trong `ccba_legal.__all__` khớp 1:1 với `_LAZY_EXPORTS`, cùng khả năng phân giải `LegalGroundingGate`, `DynamicStatutoryResolver`, `ASTParser`, `DeltaPatch`, `VBHNEngine` bằng lệnh con Python sạch; cấm dùng `time.sleep(N)`.
 
 ### 4. Evidence-Capture Pytest & Statechart `v0.15.42` (`Bug-Path Replay`)
 - Thực thi `test_legal_intel_suite.py` đối chiếu toàn bộ `6` tính năng trong `features/INDEX.md` và mô hình hóa luồng chuyển trạng thái bằng `stateDiagram-v2` ($18 \le 20$ cạnh, vượt qua 5 Anti-Lie invariants):

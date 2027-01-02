@@ -36,8 +36,8 @@ def test_ccba_legal_all_and_lazy_exports_ast_parity() -> None:
         for elt in all_node.elts
         if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
     ]
-    assert len(all_symbols) == 188
-    assert len(set(all_symbols)) == 188
+    assert len(all_symbols) == 191
+    assert len(set(all_symbols)) == 191
 
     lazy_keys = {
         k.value for k in lazy_node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)
