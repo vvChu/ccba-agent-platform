@@ -38,6 +38,11 @@ from ._vision_tiny_preprocessor import (
     normalize_latex_nfc,
     unfold_two_up_parallel_table,
 )
+from ._visual_fidelity_round5_v25 import (
+    apply_verified_formula_and_table_overrides_v25,
+    normalize_markdown_inline_tables_and_headings_v25,
+    rehydrate_broken_grid_tables_from_docx_v25,
+)
 from .archetype_scanner import DocumentArchetype, FullDocStructuralScanner, detect_document_pipeline
 from .docx_sanitizer import DocxCanonicalSanitizer
 from .omml import omml_to_latex
@@ -80,6 +85,9 @@ __all__ = [
     "merge_duplicate_continuation_tables_v25",
     "prune_trailing_orphan_columns_v25",
     "repair_span_and_group_rows_v25",
+    "rehydrate_broken_grid_tables_from_docx_v25",
+    "apply_verified_formula_and_table_overrides_v25",
+    "normalize_markdown_inline_tables_and_headings_v25",
     "normalize_staged_tables_json_v25",
     "write_table_json_v25",
     "write_tables_catalog_v25",

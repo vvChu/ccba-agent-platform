@@ -231,13 +231,20 @@ def normalize_staged_tables_json_v25(tables_dir: Path) -> int:
             else j_dict.get("part_id")
         )
         unit = cat_entry.get("unit") if cat_entry.get("unit") is not None else j_dict.get("unit")
-        merged_raw_fns = [
-            *normalize_footnotes_list(cat_entry.get("footnotes")),
-            *normalize_footnotes_list(j_dict.get("footnotes")),
-            *md_post_notes.get(stem, []),
-            *md_post_notes.get(table_id, []),
-        ]
-        fns = order_and_normalize_footnotes_v25(merged_raw_fns)
+        if j_dict.get("footnotes_source") == "docx_verified" and normalize_footnotes_list(
+            j_dict.get("footnotes")
+        ):
+            fns = order_and_normalize_footnotes_v25(
+                normalize_footnotes_list(j_dict.get("footnotes"))
+            )
+        else:
+            merged_raw_fns = [
+                *normalize_footnotes_list(cat_entry.get("footnotes")),
+                *normalize_footnotes_list(j_dict.get("footnotes")),
+                *md_post_notes.get(stem, []),
+                *md_post_notes.get(table_id, []),
+            ]
+            fns = order_and_normalize_footnotes_v25(merged_raw_fns)
         keep_br = cat_entry.get("keep_soft_br_rows") or j_dict.get("keep_soft_br_rows")
         keep_br_list = [int(x) for x in keep_br] if isinstance(keep_br, list) and keep_br else None
 
