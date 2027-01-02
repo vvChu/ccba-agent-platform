@@ -14,7 +14,7 @@ from typing import Any
 from ._table_schema_v25 import build_table_rows_dicts
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-_FIG_IMG_TOKEN_RE = re.compile(r"\[Sơ\s+đồ:\s*(figures/images/([^\]]+\.(?:png|jpg|jpeg|svg)))\]")
+_FIG_IMG_REF_RE = re.compile(r"\[Sơ\s+đồ:\s*(figures/images/([^\]]+\.(?:png|jpg|jpeg|svg)))\]")
 _BAR_LAMBDA_SUB_RE = re.compile(r"(?<!\\bar\{)\\lambda\s*(_\{(?:uw|uf,1|ufc|uf|x|y)\})")
 _TAU_BF_GLUE_RE = re.compile(r"(\\tau\s*=\s*\\frac\{V\}\{2t_w\s*h_w\})\s*b_\{f\}\$")
 _SUB_BASE_RE = re.compile(r"^[A-Z]$")
@@ -98,7 +98,7 @@ def apply_figure_image_formula_overrides(bundle_dir: Path, sha_to_latex: dict[st
                     ltx = _lookup_latex(m.group(1))
                     return f"${ltx}$" if ltx else m.group(0)
 
-                upd = _FIG_IMG_TOKEN_RE.sub(_repl, cell)
+                upd = _FIG_IMG_REF_RE.sub(_repl, cell)
                 if upd != cell:
                     r[ci] = upd
                     dirty = True

@@ -56,7 +56,7 @@ _FULL_TBL_CAPTION_RE = re.compile(
 )
 _GFM_SEP_RE = re.compile(r"^:?-{3,}:?$")
 _NOTE_SPLIT_RE = re.compile(r"(?<=\S)\s+(?=CHÚ\s+THÍCH\s+\d+\s*:)", re.IGNORECASE)
-_MANGLED_TOKEN_RE = re.compile(r"\[MTEF|OLE_ERROR", re.IGNORECASE)
+_MANGLED_TAG_RE = re.compile(r"\[MTEF|OLE_ERROR", re.IGNORECASE)
 
 
 def _norm_cell_text(val: str) -> str:
@@ -281,7 +281,7 @@ def _can_use_docx_table_replacement(cur_rows: list[list[str]], ext_item: dict[st
     if _is_duplicate_header_row(ext_h, ext_r[0]):
         return False
     for row in ext_r:
-        if any(_MANGLED_TOKEN_RE.search(str(c)) for c in row):
+        if any(_MANGLED_TAG_RE.search(str(c)) for c in row):
             return False
     return True
 
